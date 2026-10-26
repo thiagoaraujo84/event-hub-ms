@@ -77,8 +77,8 @@ Adotar **Database per Service**: cada serviço é dono dos seus dados. Em desenv
 
 | Serviço | Dados próprios |
 |---|---|
-| Núcleo | eventos, atividades, organizações, `organization_member` |
-| Inscrições | inscrições, `activity_capacity` e `organization_member` (réplicas, ADR-009), lista de espera, check-ins, `outbox`, `processed_events` |
+| Núcleo | eventos, atividades, organizações, `organization_member` (com tombstones e versão), `outbox` |
+| Inscrições | inscrições (com `version` e `correlation_id`), `activity_capacity` e `organization_member` (réplicas versionadas, ADR-009), lista de espera, check-ins, `outbox`, `processed_events` |
 | Pagamentos | tentativas de pagamento, vínculo com identificadores Asaas (cobrança e `customer` por `participantId`), `outbox`, `processed_events` |
 | Notificações | estado e tentativas de entrega, `processed_events` |
 | Certificados | réplica de presenças e horários, elegibilidade, certificados emitidos, `processed_events` |
@@ -113,10 +113,12 @@ Consultas e comandos interativos precisam de resposta imediata. Notificações, 
 
 ### Decisão
 - **HTTP/REST** para consultas e comandos de cliente (via Nginx → Gateway → serviço). Serviços NÃO DEVEM chamar-se por HTTP no caminho crítico da inscrição.
-- **RabbitMQ (Publish/Subscribe)** para toda comunicação entre serviços: eventos de domínio e o par comando/resultado da Saga de pagamento (`PaymentRequested`, `PaymentApproved`, `PaymentRejected`).
-- Exchange do tipo **topic** por domínio (`core.events`, `registrations.events`, `payments.events`); cada consumidor tem fila própria.
-- Consumidores DEVEM ser idempotentes (deduplicação por `eventId`, ADR-008), com retry por backoff e **dead-letter queue por consumidor** para mensagens que excedem as tentativas.
-- Circuit Breaker NÃO é adotado: não há chamada HTTP síncrona entre serviços no caminho crítico. A chamada de Pagamentos ao Asaas usa timeout e retry limitado, descritos no PRD §17.
+- **RabbitMQ (Publish/Subscribe)** para toda comunicação entre serviços: eventos de domínio e o par comando/resultado da Saga de pagamento (`payment.requested.v1`, `payment.approved.v1`, `payment.rejected.v1`). `payment.requested.v1` é um **comando** (endereçado só a Pagamentos), publicado na exchange do produtor (`registrations.events`) para manter uma topologia por produtor; apenas a fila de Pagamentos tem binding para ele.
+- Exchange do tipo **topic** por domínio (`core.events`, `registrations.events`, `payments.events`); cada consumidor tem fila própria e durável (`<serviço>.<domínio>`).
+- Consumidores DEVEM ser idempotentes (deduplicação por `messageId`, ADR-008).
+- **Retry com backoff e DLQ por consumidor.** O RabbitMQ não tem backoff nativo, então a topologia usa filas de retry com TTL e dead-letter exchange. Ao falhar, o consumidor republica a mensagem em `<fila>.retry.<n>` (TTL de 5 s, 30 s e 2 min, configuráveis) e confirma a original; cada fila de retry devolve a mensagem à fila principal por dead-letter quando o TTL expira. A tentativa é contada pelo cabeçalho `x-death`; esgotadas as três, a mensagem é publicada em `<fila>.dlq`, onde fica retida para análise e reprocessamento manual. Os consumidores declaram essa topologia ao subir, e Java (Spring AMQP) e Python (`aio-pika`) DEVEM implementar a mesma.
+- A ordem de **consumo** NÃO é garantida: retry, reentrega e DLQ a reordenam. Por isso os eventos que alimentam réplicas e projeções carregam `aggregateId` e `aggregateVersion` (ADR-008).
+- Circuit Breaker NÃO é adotado: não há chamada HTTP síncrona entre serviços no caminho crítico. A chamada de Pagamentos ao Asaas usa timeout e retry limitado, descritos no PRD §16.
 
 ### Alternativas consideradas
 1. Apenas HTTP síncrono.
@@ -127,12 +129,13 @@ Escolhida a terceira.
 
 ### Consequências
 **Positivas:** desacoplamento temporal; tolerância a indisponibilidade de consumidores; escala independente.
-**Negativas:** consistência eventual; monitoramento de filas e DLQ; idempotência obrigatória; o participante obtém o link de pagamento por consulta (a resposta inicial da inscrição não o contém).
+**Negativas:** consistência eventual; monitoramento de filas e DLQ; idempotência obrigatória; ordem de consumo não garantida, o que exige versionamento nos eventos de réplica; o participante obtém o link de pagamento por consulta (a resposta inicial da inscrição não o contém).
 
 ### Validação
 - Um evento `registration.confirmed.v1` é consumido por Notificações e Relatórios de forma independente.
 - Com Notificações parada, a inscrição continua confirmada; ao restaurar, as mensagens pendentes são processadas.
-- Mensagem repetida não gera efeito duplicado; mensagem venenosa chega à DLQ.
+- Mensagem repetida não gera efeito duplicado; mensagem venenosa percorre as filas de retry com os atrasos configurados e chega à DLQ.
+- Mensagens reordenadas pelo retry não deixam a réplica em estado antigo (ADR-008).
 
 ---
 
@@ -149,11 +152,14 @@ Usar **Keycloak** com OpenID Connect e tokens JWT.
 - **Nginx** é a entrada pública: `/auth/` → Keycloak, `/api/` → Gateway, `/` → Frontend. Faz terminação TLS quando aplicável.
 - **Spring Cloud Gateway** valida o JWT (assinatura, expiração, emissor) por JWKS e roteia para os serviços. Os dois componentes são mantidos porque cumprem papéis distintos: o Nginx é a borda de rede e o Gateway concentra a política de API.
 - Os serviços DEVEM validar novamente o JWT e aplicar autorização de negócio. Não confiar em cabeçalhos de identidade enviados pelo cliente.
-- **Validação do JWT nos serviços.** Java: `spring-security-oauth2-resource-server` com `jwk-set-uri` interno (`http://keycloak:8080/auth/realms/eventhub/protocol/openid-connect/certs`) e validação do `iss` contra a URL pública do realm, pois a descoberta por `issuer-uri` falharia dentro do contêiner (`localhost:8080` seria o próprio serviço). Python: PyJWT com `PyJWKClient` e cache de chaves. Os papéis são lidos de `realm_access.roles`. O `aud` NÃO é validado, porque o Keycloak não o inclui por padrão para clientes customizados; risco aceito: um token válido do realm é aceito por qualquer serviço, e a autorização por papel e por dono do recurso limita o dano.
+- **Validação do JWT nos serviços.** Java: `spring-security-oauth2-resource-server` com `jwk-set-uri` interno (`http://keycloak:8080/auth/realms/eventhub/protocol/openid-connect/certs`) e validação do `iss` contra a URL pública do realm, pois a descoberta por `issuer-uri` falharia dentro do contêiner (`localhost:8080` seria o próprio serviço). Python: PyJWT com `PyJWKClient` e cache de chaves. Os papéis são lidos de `realm_access.roles`. O `aud` NÃO é validado, porque o Keycloak não o inclui por padrão para clientes customizados; risco aceito: um token válido do realm é aceito por qualquer serviço, e a autorização por papel e por dono do recurso limita o dano. Um *audience mapper* no realm eliminaria esse risco com baixo custo e pode ser adotado depois.
+- **Keycloak atrás do Nginx.** `KC_HTTP_RELATIVE_PATH=/auth` (o caminho `/auth` não é o padrão do Keycloak atual), `KC_HOSTNAME` com a URL pública completa (`http://localhost:<porta>/auth`), `KC_HOSTNAME_BACKCHANNEL_DYNAMIC=true` e `KC_PROXY_HEADERS=xforwarded`. Assim o `iss` dos tokens sempre usa a URL pública, e as chamadas internas (JWKS, Admin API) usam `keycloak:8080`.
+- **Roteamento por caminho no Gateway.** `GET /api/registrations/{id}/payment` é roteado para **Pagamentos**, em rota declarada antes de `/api/registrations/**` (Inscrições); Pagamentos autoriza pelo `participantId` recebido em `payment.requested.v1`. `GET /api/activities/{id}/availability` é de Inscrições; as demais rotas de atividades são do Núcleo. O frontend compõe as respostas, sem HTTP entre serviços.
 - Fluxo do Frontend: **Authorization Code com PKCE**. O realm é versionado como JSON exportado, com usuários de seed (sem credenciais reais).
 - Papéis (realm roles): `PARTICIPANT`, `ORGANIZER`, `ADMIN`. `ADMIN` gerencia organizações e consulta dados, sem poder editar eventos de outras organizações.
 - O e-mail do usuário é o login no Keycloak. Notificações resolve o destinatário pelo `sub` (identificador do usuário) via Admin REST API, com um cliente confidencial de service account e a role `view-users`; os eventos não carregam e-mail (ADR-008).
 - Nome, CPF/CNPJ e endereço do usuário são atributos obrigatórios do perfil no Keycloak. Pagamentos os lê por `sub` com uma service account própria (role `view-users`) para criar o cliente no Asaas e NÃO os persiste. Cada serviço usa credenciais distintas e somente leitura.
+- O CPF/CNPJ é validado, **incluindo os dígitos verificadores**, por uma **SPI de validador do User Profile** do Keycloak, em módulo Maven próprio (`keycloak-spi/`) copiado para `/opt/keycloak/providers/` da imagem. O atributo `cpfCnpj` do realm passa a usar esse validador em vez de apenas o padrão de formato. A SPI DEVE ser compilada para a versão de Java do contêiner do Keycloak (a verificar na implementação) e é entregue em spec própria; até lá o realm valida só o formato.
 - O vínculo organizador↔organização NÃO fica no Keycloak: reside no Núcleo (`organization_member`), chaveado pelo `sub` do JWT. O Núcleo é a fonte de verdade da propriedade de eventos.
 
 ### Alternativas consideradas
@@ -172,7 +178,8 @@ Escolhida a terceira; a quarta foi descartada por misturar dado de domínio com 
 - Obter token pelo fluxo configurado.
 - Requisições sem token, com token inválido ou com papel insuficiente são recusadas (401/403).
 - Organizador de uma organização não altera evento de outra.
-- Roteamento de `/auth/`, `/api/` e `/` verificado.
+- Roteamento de `/auth/`, `/api/` e `/` verificado, incluindo a rota de pagamento por inscrição.
+- Cadastro com CPF/CNPJ de dígitos verificadores inválidos é recusado pelo Keycloak (T25).
 
 ---
 
@@ -187,11 +194,12 @@ Uma inscrição paga só é confirmada após pagamento aprovado; pagamento recus
 Implementar a **Saga orquestrada por Inscrições**, comunicando-se com Pagamentos exclusivamente por RabbitMQ:
 
 1. Inscrições reserva a vaga atomicamente (ADR-007) e grava `PENDING_PAYMENT` com `expiresAt`, publicando `payment.requested.v1` pela outbox (ADR-006), com chave idempotente baseada em `registrationId`.
-2. Pagamentos consome o evento, cria a cobrança no Asaas Sandbox, persiste o identificador externo e permanece aguardando o webhook. A criação da cobrança NÃO confirma nada.
-3. O webhook autenticado e deduplicado de aprovação faz Pagamentos publicar `payment.approved.v1`; recusa ou expiração publica `payment.rejected.v1`.
+2. Pagamentos consome o evento, garante o `customer` e cria a cobrança no Asaas Sandbox com `externalReference = registrationId` e `billingType = UNDEFINED` (o pagador escolhe a forma de pagamento na fatura), persiste o identificador externo e o `invoiceUrl`, e aguarda o webhook. O Asaas não documenta chave de idempotência para cobranças; por isso, após timeout, Pagamentos consulta por `externalReference` antes de recriar. A criação da cobrança NÃO confirma nada.
+3. O webhook autenticado e deduplicado (pelo `id` do evento do Asaas) faz Pagamentos publicar `payment.approved.v1` quando recebe `PAYMENT_CONFIRMED` ou `PAYMENT_RECEIVED`, e `payment.rejected.v1` quando recebe `PAYMENT_OVERDUE` (expirou) ou `PAYMENT_CREDIT_CARD_CAPTURE_REFUSED` (recusa, só para cartão). Os demais eventos são ignorados. O endpoint responde **200** para eventos ignorados, duplicados ou já processados, porque o Asaas interrompe a fila do webhook após 15 falhas consecutivas; só token inválido recebe 401.
 4. Inscrições consome o resultado idempotentemente: aprovado → `CONFIRMED` e `registration.confirmed.v1`; rejeitado ou expirado → libera a vaga e muda o estado (`PAYMENT_REJECTED` ou `EXPIRED`).
-5. `expiresAt = min(agora + TTL, limite da atividade)`, e o vencimento da cobrança no Asaas é a data de `expiresAt` (PRD, RN08). Um job de expiração em Inscrições libera reservas vencidas sem resultado e publica `registration.expired.v1`; Pagamentos então cancela a cobrança. Como o `dueDate` do Asaas tem precisão de dia, resta uma janela de corrida: resultado tardio para inscrição já expirada ou cancelada DEVE ser ignorado e registrado (WARN), sem confirmar.
-6. Notificações, Relatórios e Certificados processam os eventos de forma independente.
+5. `expiresAt = min(agora + TTL, limite da atividade)`, e o vencimento da cobrança no Asaas é a data de `expiresAt` no fuso `America/Sao_Paulo` (PRD, RN08; em UTC, uma inscrição feita à noite viraria a data do dia seguinte). Um job de expiração em Inscrições libera reservas vencidas sem resultado e publica `registration.expired.v1`. Como o `dueDate` do Asaas tem precisão de dia, resta uma janela de corrida: resultado tardio para inscrição já expirada ou cancelada DEVE ser ignorado e registrado (WARN), sem confirmar.
+6. Ao consumir `registration.expired.v1` ou `registration.cancelled.v1`, Pagamentos vai a `CANCELLED`: se o pagamento ainda está em `PENDING_CREATION`, **aborta a criação** (sem chamar o Asaas, o que evita uma cobrança pagável órfã); se está em `CHARGE_CREATED`, remove a cobrança (`DELETE /v3/payments/{id}`, que não estorna). Para um `registrationId` desconhecido (mensagem fora de ordem), registra um pagamento `CANCELLED`, para que o `payment.requested.v1` atrasado seja ignorado. `PAYMENT_DELETED` recebido para um pagamento já `CANCELLED` não tem efeito.
+7. Notificações, Relatórios e Certificados processam os eventos de forma independente.
 
 Todos os estados são persistidos; todas as operações são idempotentes. A máquina de estados completa está no PRD §8.2.
 
@@ -210,8 +218,10 @@ A quarta foi descartada para manter a inscrição independente da disponibilidad
 
 ### Validação
 - Pagamentos aprovado, recusado, expirado e com timeout/indisponibilidade do provedor, com resultado esperado em cada caso.
-- Webhook repetido e webhook com segredo inválido sem efeito indevido.
+- Webhook repetido e webhook com segredo inválido sem efeito indevido; evento ignorado responde 200.
 - Evento `payment.approved.v1` após a expiração não confirma a inscrição; a cobrança é cancelada ao expirar.
+- `registration.expired.v1` recebido com o pagamento em `PENDING_CREATION` não cria cobrança; recebido antes de `payment.requested.v1`, deixa um pagamento `CANCELLED`.
+- Após timeout, a cobrança não é duplicada (consulta por `externalReference`).
 - `expiresAt` nunca excede o limite da atividade e o `dueDate` da cobrança é a data de `expiresAt`.
 - Com RabbitMQ ou Pagamentos indisponível, a inscrição permanece `PENDING_PAYMENT` e é recuperável.
 
@@ -222,15 +232,15 @@ A quarta foi descartada para manter a inscrição independente da disponibilidad
 **Status:** Aceita
 
 ### Contexto
-Gravar o estado de negócio e publicar a mensagem em operações separadas pode perder eventos (ADR-005 depende de `payment.requested`, `payment.approved` e `registration.confirmed`).
+Gravar o estado de negócio e publicar a mensagem em operações separadas pode perder eventos. ADR-005 depende de `payment.requested`, `payment.approved` e `registration.confirmed`; Inscrições depende de `activity.published` para aceitar inscrições e de `organization.member-added` para autorizar o check-in. Perder qualquer um desses quebra funcionalidade, não só relatório.
 
 ### Decisão
-Implementar **Transactional Outbox** em **Inscrições e Pagamentos**:
-- A mudança de estado e a linha de `outbox` são gravadas na mesma transação local.
+Implementar **Transactional Outbox** em **Núcleo, Inscrições e Pagamentos**:
+- A mudança de estado e a linha de `outbox` são gravadas na mesma transação local. A linha tem `message_id`, `aggregate_id`, `aggregate_version`, `type`, `payload`, `correlation_id`, `created_at` e `published_at`.
 - **Implementação própria, sem biblioteca.** Um publicador `@Scheduled` lê lotes da tabela `outbox` com `SELECT ... FOR UPDATE SKIP LOCKED`, publica no RabbitMQ e marca as linhas como publicadas na transação do lote. Intervalo e tamanho do lote são configuráveis. A entrega é **pelo menos uma vez** (uma falha entre a publicação e o commit republica o lote); os consumidores deduplicam (ADR-008).
 - A ordem de publicação segue a ordem de gravação por agregado enquanto houver **um único publicador por serviço**, que é o caso do protótipo. Com várias réplicas, particionar por agregado seria necessário e fica como evolução.
 
-Núcleo publica eventos `activity.*` com a mesma técnica DEVERIA, mas isso é opcional no protótipo; se omitido, registrar a limitação no PRD.
+- **Garantia de entrega ao broker.** O publicador DEVE usar *publisher confirms*, mensagens persistentes (`delivery_mode=2`), exchanges e filas duráveis, e `mandatory=true`. Uma linha só é marcada como publicada **depois do confirm** do broker. Nack, timeout ou mensagem não roteável (devolvida pelo broker) mantêm a linha pendente e geram log de nível ERROR.
 
 ### Alternativas consideradas
 1. Publicar diretamente após o commit, sem outbox.
@@ -248,6 +258,7 @@ CDC foi descartado por exigir infraestrutura adicional. O Spring Modulith foi de
 ### Validação
 - Parar o publicador, criar inscrição, reiniciar e confirmar que o evento sai.
 - Parar o RabbitMQ, confirmar que a inscrição foi gravada, restaurar e confirmar a publicação.
+- Mensagem não roteável ou nack do broker mantém a linha pendente, sem marcá-la como publicada (T29).
 
 ---
 
@@ -271,7 +282,9 @@ UPDATE activity_capacity
 - Se afetar 0, não há vaga: a inscrição vai para a lista de espera, se habilitada, ou é rejeitada.
 - Cancelamento, expiração e recusa decrementam `reserved` na mesma transação que muda o estado da inscrição. Promoção da lista de espera segue FIFO.
 - Uma `CHECK (reserved >= 0 AND reserved <= capacity)` no banco serve como rede de segurança.
-- Reduzir a capacidade abaixo de `reserved` DEVE ser rejeitado.
+- **Vagas ocupadas** são as inscrições `PENDING_PAYMENT` e `CONFIRMED`: `reserved` é a soma das duas. `WAITLISTED` não ocupa vaga.
+- **Alteração de capacidade** (vinda de `activity.updated.v1`). O Núcleo edita a capacidade mas não conhece `reserved`; por isso Inscrições é a autoridade. Se a nova capacidade for menor que `reserved`, Inscrições grava `capacity = reserved`, registra WARN e publica `activity.capacity-conflict.v1`; o Núcleo aceita a edição como solicitada. Sem esse tratamento, a `CHECK` faria o consumidor falhar, a mensagem iria para a DLQ e a réplica ficaria divergente. Se a capacidade aumentar, Inscrições promove da lista de espera, em FIFO, até preencher as vagas novas.
+- **Unicidade no banco.** Um índice único parcial `(participant_id, activity_id) WHERE status IN ('WAITLISTED','PENDING_PAYMENT','CONFIRMED')` garante uma inscrição ativa por atividade (RF05); um índice único `(participant_id, idempotency_key)` garante a idempotência do `POST`.
 
 ### Alternativas consideradas
 1. `SELECT ... FOR UPDATE` na atividade.
@@ -283,7 +296,9 @@ UPDATE activity_capacity
 **Negativas:** contador precisa permanecer consistente com as inscrições; linha quente por atividade sob alta concorrência.
 
 ### Validação
-- Teste com N requisições simultâneas, com N próximo e muito acima da capacidade: `reserved` nunca excede `capacity` e o número de inscrições ativas é igual a `reserved`.
+- Teste com N requisições simultâneas, com N próximo e muito acima da capacidade: `reserved` nunca excede `capacity` e o número de inscrições `PENDING_PAYMENT` mais `CONFIRMED` é igual a `reserved`.
+- Capacidade reduzida abaixo de `reserved`: `capacity` passa a `reserved`, há WARN e `activity.capacity-conflict.v1`. Capacidade aumentada promove a fila (T27).
+- Duas solicitações do mesmo participante para a mesma atividade não criam duas inscrições ativas.
 
 ---
 
@@ -299,18 +314,31 @@ Todo evento usa um **envelope JSON**:
 
 ```json
 {
-  "eventId": "uuid",
+  "messageId": "uuid",
   "type": "registration.confirmed.v1",
   "occurredAt": "2026-01-01T12:00:00Z",
   "correlationId": "uuid",
-  "registrationId": "uuid",
+  "aggregateId": "uuid",
+  "aggregateVersion": 3,
   "payload": { }
 }
 ```
 
+- `messageId` identifica a **mensagem** e é também a propriedade `message_id` do AMQP. NÃO se confunde com o `eventId` do payload de `event.*`, que identifica o evento acadêmico.
 - `type` carrega a versão (`.v1`). Mudança compatível mantém a versão (apenas campos opcionais novos); mudança incompatível cria `.v2` e o produtor publica as duas durante a migração.
+- `aggregateId` e `aggregateVersion` identificam o agregado e sua versão monotônica. O produtor incrementa a versão **na mesma transação** da mudança de estado e da linha de `outbox`. Identificadores de domínio (como `registrationId`) ficam no payload, quando aplicáveis.
 - O payload é mínimo e NÃO DEVE conter dados pessoais além de identificadores.
-- Consumidores DEVEM ignorar campos desconhecidos e deduplicar por `eventId` na tabela `processed_events`.
+- Consumidores DEVEM ignorar campos desconhecidos e deduplicar por `messageId` na tabela `processed_events`.
+- **Regra de ordem para réplicas e projeções.** Como a ordem de consumo não é garantida (ADR-003), o consumidor aplica um evento **somente se** `aggregateVersion` for maior que a versão local do agregado, e descarta os demais sem erro. Remoções são mantidas como *tombstones* com a versão, para que um evento antigo reprocessado não ressuscite o dado. Isso exige que os eventos de réplica carreguem o **estado completo** do agregado, e não deltas.
+
+| Agregado | `aggregateId` | Produtor |
+|---|---|---|
+| Atividade | `activityId` | Núcleo |
+| Vínculo organizador↔organização | `organizationId:userId` (por vínculo; por organização, um evento descartaria outro) | Núcleo |
+| Inscrição | `registrationId` | Inscrições |
+| Pagamento | `paymentId` | Pagamentos |
+
+Relatórios guarda o **último estado por inscrição** e calcula os indicadores por agregação em consulta, sem contadores incrementais, que seriam corrompidos por eventos fora de ordem.
 - O catálogo de eventos e seus payloads é mantido no PRD §9.
 - O contrato executável de cada tipo de evento é um **JSON Schema** em `contracts/events/<type>.json` (por exemplo, `registration.confirmed.v1.json`). Produtores e consumidores, em Java e em Python, DEVEM validar seus payloads contra o mesmo arquivo nos testes. Não há geração de código a partir dos schemas.
 
@@ -328,6 +356,7 @@ A terceira foi descartada por exigir infraestrutura adicional; a segunda, por ac
 ### Validação
 - Consumidores Java e Python processam os mesmos eventos de exemplo.
 - Evento com campo desconhecido é aceito; evento duplicado é ignorado.
+- `organization.member-removed.v1` consumido antes de `member-added.v1`, e `activity.updated.v1` antigo reprocessado depois de um mais novo, deixam a réplica no estado correto (T28).
 
 ---
 
@@ -340,9 +369,12 @@ O check-in exige saber se o participante tem inscrição `CONFIRMED`. Inscriçõ
 
 ### Decisão
 1. **Check-in pertence a Inscrições.** A presença é um atributo da inscrição confirmada (`checkedInAt`), sem novo estado. O check-in é idempotente e publica `registration.checked-in.v1` para Certificados e Relatórios.
-2. **Réplica local.** O Núcleo publica `activity.published.v1`, `activity.updated.v1` e `activity.cancelled.v1`. Inscrições mantém `activity_capacity` (capacidade, preço, janela de inscrição) a partir deles e NÃO consulta o Núcleo por HTTP ao inscrever.
+2. **Réplica local.** O Núcleo publica `activity.published.v1`, `activity.updated.v1` e `activity.cancelled.v1`, com o estado completo da atividade. Inscrições mantém `activity_capacity` (capacidade, preço, janela de inscrição, `version`) a partir deles e NÃO consulta o Núcleo por HTTP ao inscrever. Capacidade alterada segue o ADR-007.
 3. **Vínculo de organização.** O Núcleo publica `organization.member-added.v1` e `organization.member-removed.v1`. Inscrições (para autorizar o check-in) e Relatórios (para filtrar indicadores) mantêm réplica de `organization_member`; nenhum dos dois consulta o Núcleo por HTTP.
-4. **Certificados** mantém réplica de presenças (de `checked-in`) e de horários de término (de `activity.*`). Elegível = check-in válido na atividade e atividade já encerrada; unicidade por `(participantId, activityId)`.
+4. **Aplicação nas réplicas.** Todas as réplicas e projeções seguem a regra de versão do ADR-008 (aplicar só se `aggregateVersion` for maior; manter tombstones).
+5. **Cancelamento de atividade.** Ao consumir `activity.cancelled.v1`, Inscrições fecha a atividade para novas inscrições e muda todas as inscrições `WAITLISTED`, `PENDING_PAYMENT` e `CONFIRMED` dela para `CANCELLED` (motivo `ACTIVITY_CANCELLED`), publicando um `registration.cancelled.v1` por inscrição; Pagamentos remove as cobranças pendentes e Notificações avisa os participantes. Não há promoção da fila. **Não há reembolso** (PRD §4): inscrições pagas e confirmadas são canceladas sem devolução automática do valor.
+6. **Certificados** mantém réplica de presenças (de `checked-in`) e de horários de término (de `activity.*`). Elegível = check-in válido na atividade e atividade já encerrada; unicidade por `(participantId, activityId)`. Não há evento de término de atividade, então um **job agendado** (intervalo configurável) avalia as atividades com `endsAt` já vencido e emite os certificados de forma idempotente.
+7. **Notificações** não mantém réplica de atividades, e os payloads trazem só identificadores; portanto a mensagem não consegue citar o nome da atividade. A limitação é aceita enquanto o canal for simulado.
 
 ### Alternativas consideradas
 1. Check-in no Núcleo (exigiria consultar Inscrições, quebrando ADR-002).
@@ -352,12 +384,13 @@ O check-in exige saber se o participante tem inscrição `CONFIRMED`. Inscriçõ
 
 ### Consequências
 **Positivas:** sem chamada síncrona entre serviços; check-in sem projeção extra.
-**Negativas:** Inscrições concentra mais responsabilidades; atividade recém-publicada só aceita inscrição depois que o evento é processado (consistência eventual).
+**Negativas:** Inscrições concentra mais responsabilidades; atividade recém-publicada só aceita inscrição depois que o evento é processado (consistência eventual); cancelar uma atividade cancela inscrições pagas sem reembolso automático; o job de Certificados atrasa a emissão até a sua próxima execução.
 
 ### Validação
 - Check-in duplicado não duplica presença; participante sem inscrição `CONFIRMED` é recusado.
 - Atividade publicada passa a aceitar inscrição após o evento ser consumido.
-- Certificado só é emitido após o término da atividade e uma única vez por `(participantId, activityId)`.
+- Certificado só é emitido após o término da atividade e uma única vez por `(participantId, activityId)`, mesmo com o job executando mais de uma vez.
+- Cancelar uma atividade cancela todas as inscrições ativas dela, remove as cobranças pendentes e não promove a fila (T30).
 
 ---
 
@@ -373,6 +406,7 @@ Implementar o **Frontend Web com Next.js (React)**, servido pelo Nginx em `/`.
 
 - O frontend é apenas cliente: NÃO DEVE conter regra de negócio nem persistência de dados de domínio. Toda chamada passa por `/api/` (Nginx → Spring Cloud Gateway), nunca diretamente a um serviço.
 - Autenticação por **Authorization Code com PKCE** contra o Keycloak, como cliente público (ADR-004). O frontend NÃO DEVE conter segredos, chaves do Asaas nem credenciais.
+- O aplicativo roda **somente no cliente**: os tokens ficam no navegador, e o Next.js serve apenas o shell da aplicação. NÃO DEVE haver NextAuth, BFF nem Route Handlers que guardem segredo, pois isso tornaria o cliente confidencial e invalidaria a decisão do ADR-004.
 - A interface exibe o estado da inscrição obtido por consulta à API, pois o resultado do pagamento é assíncrono (ADR-005). Não presume confirmação.
 - O escopo funcional da UI é definido no PRD (requisitos de interface). A UI NÃO DEVE ser pré-requisito para validar os fluxos de negócio: todo fluxo DEVE ser exercitável diretamente pela API.
 
@@ -403,6 +437,8 @@ O RQ06 exige rastrear uma inscrição pelos componentes e diagnosticar falhas. O
 - Todos os logs DEVEM ser JSON, uma linha por registro, com os campos `timestamp`, `level`, `service`, `correlationId`, `registrationId` (quando houver) e `message`.
 - **Java:** logging estruturado nativo do Spring Boot (`logging.structured.format.console=logstash`), que exige Spring Boot 3.4 ou superior. **Python:** `structlog`. Nenhuma biblioteca de log adicional.
 - **Propagação do `correlationId`:** o cabeçalho `X-Correlation-Id` é gerado no Gateway (UUID) quando ausente ou inválido, inclusive nas requisições do webhook do Asaas. Cada serviço o lê, o coloca no contexto de log (MDC em Java, `contextvars` em Python) e o repassa. Produtores o copiam para o campo `correlationId` do envelope do evento (ADR-008); consumidores o restauram no contexto de log ao processar a mensagem.
+- **O `correlationId` é persistido**, para sobreviver aos pontos em que não há requisição do cliente: na inscrição (`registrations.correlation_id`), no pagamento (copiado de `payment.requested.v1`) e em cada linha da `outbox`. O webhook do Asaas chega sem o cabeçalho e recebe um identificador novo no Gateway; Pagamentos localiza o pagamento pelo `id` da cobrança e **restaura o `correlationId` persistido** antes de qualquer outro log ou evento. O job de expiração usa o `correlationId` da inscrição. Sem isso, o rastreio de uma inscrição paga quebraria no meio da Saga.
+- O Gateway é a variante WebMVC (ADR-012), então o MDC basta; não é preciso propagação de contexto reativa.
 - Logs NÃO DEVEM conter dados pessoais (nome, CPF/CNPJ, endereço, e-mail) nem segredos.
 - Rastreamento distribuído (traces e spans) não é adotado.
 
@@ -418,6 +454,7 @@ O RQ06 exige rastrear uma inscrição pelos componentes e diagnosticar falhas. O
 ### Validação
 - Uma inscrição paga, do pedido HTTP ao evento consumido por Notificações (Python), gera logs com o mesmo `correlationId` em todos os serviços envolvidos (T13).
 - Requisição sem `X-Correlation-Id` recebe um novo no Gateway.
+- O webhook e o job de expiração de uma inscrição paga logam o mesmo `correlationId` do pedido original (T32).
 - Busca automatizada não encontra dados pessoais nos logs (T26).
 
 ---
