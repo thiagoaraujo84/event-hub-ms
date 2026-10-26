@@ -9,7 +9,7 @@ EventHub — plataforma de gerenciamento de eventos acadêmicos e profissionais,
 | Documento | Conteúdo |
 |---|---|
 | [docs/PRD.md](docs/PRD.md) | Requisitos funcionais e de qualidade, regras de negócio, máquinas de estado, catálogo de eventos, testes e matriz de rastreabilidade |
-| [docs/ADR.md](docs/ADR.md) | Decisões de arquitetura (ADR-001 a ADR-010) |
+| [docs/ADR.md](docs/ADR.md) | Decisões de arquitetura (ADR-001 a ADR-011) |
 | [docs/Arquitetura-Diagrama-C4-N2.mmd](docs/Arquitetura-Diagrama-C4-N2.mmd) | Diagrama de contêineres (Mermaid) |
 | [docs/Trabalho_2_EventHub_Microsservicos.docx](docs/Trabalho_2_EventHub_Microsservicos.docx) | Enunciado original |
 

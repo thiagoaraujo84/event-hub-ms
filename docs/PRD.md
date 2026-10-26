@@ -292,7 +292,7 @@ Estados no serviço Pagamentos: `PENDING_CREATION`, `CHARGE_CREATED`, `APPROVED`
 
 ## 9. Eventos e contratos
 
-O envelope e as regras de versionamento estão no ADR-008. Todos os eventos incluem `eventId`, `type`, `occurredAt`, `correlationId` e, quando aplicável, `registrationId`. O payload DEVE ser mínimo e sem dados pessoais além de identificadores. Os serviços que usam outbox (ADR-006) são Inscrições e Pagamentos.
+O envelope e as regras de versionamento estão no ADR-008. Todos os eventos incluem `eventId`, `type`, `occurredAt`, `correlationId` e, quando aplicável, `registrationId`. O payload DEVE ser mínimo e sem dados pessoais além de identificadores. Os serviços que usam outbox (ADR-006) são Inscrições e Pagamentos. O contrato executável de cada evento é o JSON Schema correspondente em `contracts/events/` (ADR-008), validado nos testes dos produtores e dos consumidores.
 
 | Evento (`type`) | Produtor | Consumidores | Payload mínimo |
 |---|---|---|---|
@@ -336,7 +336,7 @@ Serviços em tecnologias diferentes comunicam-se por contratos explícitos.
 
 ### RQ06 — Observabilidade · P1
 Rastrear uma inscrição entre os componentes e diagnosticar falhas.
-**Verificação mínima:** logs estruturados (JSON) com `correlationId` e `registrationId`, estado da inscrição, erros e eventos publicados e consumidos; o `correlationId` é propagado do pedido HTTP para os eventos.
+**Verificação mínima:** logs estruturados (JSON) com `correlationId` e `registrationId`, estado da inscrição, erros e eventos publicados e consumidos; o `correlationId` é propagado do pedido HTTP para os eventos. O cabeçalho é `X-Correlation-Id`, gerado no Gateway quando ausente (ADR-011).
 
 ### RQ07 — Segurança · P1
 Operações protegidas exigem autenticação e autorização; segredos não ficam no repositório nem nos logs.
@@ -461,7 +461,7 @@ Os testes automatizados de pagamento usam um **stub do Asaas** que dispara o web
 | RQ03 | Notificações, Relatórios | 003 | T09 |
 | RQ04 | Inscrições, Pagamentos | 005, 006, 007 | T04–T08, T15 |
 | RQ05 | Todos | 003, 008 | T13 |
-| RQ06 | Todos | 008 | T13 |
+| RQ06 | Todos | 008, 011 | T13 |
 | RQ07 | Todos | 004 | T11, T12, T21, T26 |
 | RQ08 | Infraestrutura | 002 | T14 |
 

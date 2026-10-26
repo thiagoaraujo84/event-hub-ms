@@ -21,6 +21,7 @@ Este documento é normativo. As palavras DEVE, NÃO DEVE, DEVERIA e PODE são us
 | ADR-008 | Contrato e versionamento de eventos | Aceita |
 | ADR-009 | Check-in em Inscrições e réplica local de dados de atividade | Aceita |
 | ADR-010 | Interface web com Next.js | Aceita |
+| ADR-011 | Observabilidade: logs estruturados e correlationId | Aceita |
 
 ---
 
@@ -147,6 +148,7 @@ Usar **Keycloak** com OpenID Connect e tokens JWT.
 - **Nginx** é a entrada pública: `/auth/` → Keycloak, `/api/` → Gateway, `/` → Frontend. Faz terminação TLS quando aplicável.
 - **Spring Cloud Gateway** valida o JWT (assinatura, expiração, emissor) por JWKS e roteia para os serviços. Os dois componentes são mantidos porque cumprem papéis distintos: o Nginx é a borda de rede e o Gateway concentra a política de API.
 - Os serviços DEVEM validar novamente o JWT e aplicar autorização de negócio. Não confiar em cabeçalhos de identidade enviados pelo cliente.
+- **Validação do JWT nos serviços.** Java: `spring-security-oauth2-resource-server` com `jwk-set-uri` interno (`http://keycloak:8080/auth/realms/eventhub/protocol/openid-connect/certs`) e validação do `iss` contra a URL pública do realm, pois a descoberta por `issuer-uri` falharia dentro do contêiner (`localhost:8080` seria o próprio serviço). Python: PyJWT com `PyJWKClient` e cache de chaves. Os papéis são lidos de `realm_access.roles`. O `aud` NÃO é validado, porque o Keycloak não o inclui por padrão para clientes customizados; risco aceito: um token válido do realm é aceito por qualquer serviço, e a autorização por papel e por dono do recurso limita o dano.
 - Fluxo do Frontend: **Authorization Code com PKCE**. O realm é versionado como JSON exportado, com usuários de seed (sem credenciais reais).
 - Papéis (realm roles): `PARTICIPANT`, `ORGANIZER`, `ADMIN`. `ADMIN` gerencia organizações e consulta dados, sem poder editar eventos de outras organizações.
 - O e-mail do usuário é o login no Keycloak. Notificações resolve o destinatário pelo `sub` (identificador do usuário) via Admin REST API, com um cliente confidencial de service account e a role `view-users`; os eventos não carregam e-mail (ADR-008).
@@ -224,8 +226,8 @@ Gravar o estado de negócio e publicar a mensagem em operações separadas pode 
 ### Decisão
 Implementar **Transactional Outbox** em **Inscrições e Pagamentos**:
 - A mudança de estado e a linha de `outbox` são gravadas na mesma transação local.
-- Um publicador por polling envia as linhas pendentes ao RabbitMQ e as marca como publicadas. A entrega é **pelo menos uma vez**; os consumidores deduplicam (ADR-008).
-- A ordem de publicação segue a ordem de gravação por agregado.
+- **Implementação própria, sem biblioteca.** Um publicador `@Scheduled` lê lotes da tabela `outbox` com `SELECT ... FOR UPDATE SKIP LOCKED`, publica no RabbitMQ e marca as linhas como publicadas na transação do lote. Intervalo e tamanho do lote são configuráveis. A entrega é **pelo menos uma vez** (uma falha entre a publicação e o commit republica o lote); os consumidores deduplicam (ADR-008).
+- A ordem de publicação segue a ordem de gravação por agregado enquanto houver **um único publicador por serviço**, que é o caso do protótipo. Com várias réplicas, particionar por agregado seria necessário e fica como evolução.
 
 Núcleo publica eventos `activity.*` com a mesma técnica DEVERIA, mas isso é opcional no protótipo; se omitido, registrar a limitação no PRD.
 
@@ -233,9 +235,10 @@ Núcleo publica eventos `activity.*` com a mesma técnica DEVERIA, mas isso é o
 1. Publicar diretamente após o commit, sem outbox.
 2. Publicar antes do commit.
 3. Change Data Capture (ex.: Debezium).
-4. Outbox com polling (escolhida).
+4. Outbox com polling, implementação própria (escolhida).
+5. Spring Modulith (event publication registry com externalização AMQP).
 
-CDC foi descartado por exigir infraestrutura adicional.
+CDC foi descartado por exigir infraestrutura adicional. O Spring Modulith foi descartado porque liga o domínio a `ApplicationEvent`, não garante ordem por agregado e esconde o mecanismo que o projeto precisa demonstrar e defender.
 
 ### Consequências
 **Positivas:** nenhum evento crítico perdido por falha entre commit e publicação.
@@ -308,17 +311,18 @@ Todo evento usa um **envelope JSON**:
 - O payload é mínimo e NÃO DEVE conter dados pessoais além de identificadores.
 - Consumidores DEVEM ignorar campos desconhecidos e deduplicar por `eventId` na tabela `processed_events`.
 - O catálogo de eventos e seus payloads é mantido no PRD §9.
+- O contrato executável de cada tipo de evento é um **JSON Schema** em `contracts/events/<type>.json` (por exemplo, `registration.confirmed.v1.json`). Produtores e consumidores, em Java e em Python, DEVEM validar seus payloads contra o mesmo arquivo nos testes. Não há geração de código a partir dos schemas.
 
 ### Alternativas consideradas
-1. Envelope JSON próprio (escolhida).
+1. Envelope JSON próprio, com um JSON Schema por tipo validado nos testes (escolhida).
 2. CloudEvents 1.0.
 3. Avro ou Protobuf com schema registry.
 
-A terceira foi descartada por exigir infraestrutura adicional; a segunda, por acrescentar campos e dependência sem benefício no escopo.
+A terceira foi descartada por exigir infraestrutura adicional; a segunda, por acrescentar campos e dependência sem benefício no escopo. A geração de classes e modelos a partir dos schemas foi descartada por adicionar duas ferramentas de geração ao build.
 
 ### Consequências
 **Positivas:** contrato simples e legível nas duas linguagens; rastreabilidade por `correlationId`.
-**Negativas:** sem validação automática de schema; disciplina manual de compatibilidade.
+**Negativas:** o schema é validado nos testes, não em runtime; a compatibilidade entre versões depende de disciplina e de revisão.
 
 ### Validação
 - Consumidores Java e Python processam os mesmos eventos de exemplo.
@@ -384,6 +388,36 @@ Implementar o **Frontend Web com Next.js (React)**, servido pelo Nginx em `/`.
 - Login pelo Keycloak e consulta de atividades pela UI através de `/api/`.
 - Inscrição paga exibe `PENDING_PAYMENT` e só passa a `CONFIRMED` após o resultado do pagamento.
 - Os mesmos fluxos funcionam por chamada direta à API, sem a UI.
+
+---
+
+## ADR-011 — Observabilidade: logs estruturados e correlationId
+
+**Status:** Aceita
+
+### Contexto
+O RQ06 exige rastrear uma inscrição pelos componentes e diagnosticar falhas. Os serviços usam duas linguagens, então o formato dos logs e a propagação do identificador de correlação precisam ser os mesmos nas duas.
+
+### Decisão
+- Todos os logs DEVEM ser JSON, uma linha por registro, com os campos `timestamp`, `level`, `service`, `correlationId`, `registrationId` (quando houver) e `message`.
+- **Java:** logging estruturado nativo do Spring Boot (`logging.structured.format.console=logstash`), que exige Spring Boot 3.4 ou superior. **Python:** `structlog`. Nenhuma biblioteca de log adicional.
+- **Propagação do `correlationId`:** o cabeçalho `X-Correlation-Id` é gerado no Gateway (UUID) quando ausente ou inválido, inclusive nas requisições do webhook do Asaas. Cada serviço o lê, o coloca no contexto de log (MDC em Java, `contextvars` em Python) e o repassa. Produtores o copiam para o campo `correlationId` do envelope do evento (ADR-008); consumidores o restauram no contexto de log ao processar a mensagem.
+- Logs NÃO DEVEM conter dados pessoais (nome, CPF/CNPJ, endereço, e-mail) nem segredos.
+- Rastreamento distribuído (traces e spans) não é adotado.
+
+### Alternativas consideradas
+1. Logging nativo do Spring + `structlog` (escolhida).
+2. Logstash Logback Encoder + `python-json-logger`: mesmo resultado com duas dependências a mais.
+3. OpenTelemetry com `traceId`: exige coletor e backend de traces, e o RQ06 só pede logs com identificador de correlação.
+
+### Consequências
+**Positivas:** formato único e legível nas duas linguagens, sem dependência nova; um único identificador liga requisição, evento e log do consumidor.
+**Negativas:** sem visão de latência por etapa; a correlação depende de cada serviço propagar o cabeçalho e o campo do evento.
+
+### Validação
+- Uma inscrição paga, do pedido HTTP ao evento consumido por Notificações (Python), gera logs com o mesmo `correlationId` em todos os serviços envolvidos (T13).
+- Requisição sem `X-Correlation-Id` recebe um novo no Gateway.
+- Busca automatizada não encontra dados pessoais nos logs (T26).
 
 ---
 
