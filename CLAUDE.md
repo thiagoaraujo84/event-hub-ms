@@ -14,7 +14,7 @@ Leia nesta ordem antes de qualquer mudança:
 
 1. `.specify/memory/constitution.md` — regras permanentes (propriedade de dados, idempotência, invariantes de consistência, test-first, Gitflow). Prevalece sobre as demais práticas.
 2. `docs/PRD.md` — requisitos (RF, RI, RN, RQ), máquinas de estado, catálogo de eventos, cenários de teste T01–T26 e matriz de rastreabilidade.
-3. `docs/ADR.md` — ADR-001 a ADR-010.
+3. `docs/ADR.md` — ADR-001 a ADR-011.
 4. `docs/Arquitetura-Diagrama-C4-N2.mmd` — diagrama de contêineres; DEVE refletir PRD e ADR.
 
 `docs/Trabalho_2_EventHub_Microsservicos.docx` é o enunciado original (origem dos requisitos; não editar).
