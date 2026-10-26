@@ -2,7 +2,7 @@
 
 EventHub — plataforma de gerenciamento de eventos acadêmicos e profissionais, baseada em microsserviços. Projeto da disciplina Arquitetura de Software (Trabalho 2, Wave 4).
 
-**Status:** fase de especificação. Ainda não há código; os documentos abaixo são a especificação normativa do sistema.
+**Status:** fase de especificação. Ainda não há código dos serviços; os documentos abaixo são a especificação normativa do sistema. A infraestrutura local (PostgreSQL, RabbitMQ, Keycloak e Nginx) já sobe com Docker Compose.
 
 ## Documentação
 
@@ -27,4 +27,23 @@ Infraestrutura local: Nginx, Spring Cloud Gateway, Keycloak, RabbitMQ e PostgreS
 
 ## Execução e testes
 
-As instruções de execução, a configuração (`.env.example`) e os testes serão adicionados junto com a implementação (RQ08).
+Requisito: Docker com Compose. Cerca de 4 GB livres no disco virtual do Docker.
+
+```sh
+cp .env.example .env          # ajuste se necessário; o .env não é versionado
+docker compose up -d --wait   # sobe PostgreSQL, RabbitMQ, Keycloak e Nginx
+docker compose down -v        # derruba e apaga os dados locais
+```
+
+| O quê | Onde |
+|---|---|
+| Entrada pública (Nginx) | http://localhost:8080 (`PUBLIC_PORT`) |
+| Keycloak (realm `eventhub`) | http://localhost:8080/auth |
+| RabbitMQ (gerenciamento) | http://localhost:15672 |
+| PostgreSQL | `localhost:5432`; um banco e um usuário por serviço |
+
+Usuários de seed do realm, todos com a senha `SEED_USER_PASSWORD` do `.env`: `participant@eventhub.local`, `organizer@eventhub.local` e `admin@eventhub.local`. O administrador do Keycloak (realm `master`) usa `KEYCLOAK_ADMIN_USER` e `KEYCLOAK_ADMIN_PASSWORD`.
+
+Enquanto Gateway e Frontend não existirem no Compose, `/` e `/api/` respondem 502 no Nginx; `/auth/` funciona.
+
+As instruções de teste serão adicionadas junto com a implementação (RQ08).
