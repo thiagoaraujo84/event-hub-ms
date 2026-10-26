@@ -82,6 +82,12 @@ estruturados (JSON) e propagar `correlationId` e `registrationId` de ponta a pon
   - `hotfix/*`: criada a partir de `main` para correção urgente; integrada a `main` e a `develop`.
 - Nenhuma branch DEVE receber commits diretos em `main` ou `develop`; mudanças chegam por pull
   request.
+- **Especificação por fatia vertical, não por serviço.** Cada spec do Spec Kit DEVE cobrir uma
+  capacidade de negócio de ponta a ponta (por exemplo, inscrição gratuita com reserva atômica, ou
+  inscrição paga com Saga e Outbox), mesmo que atravesse vários serviços. NÃO DEVE existir uma spec
+  por microsserviço. Cada spec DEVE listar os requisitos (RF, RN, RQ), os ADRs e os testes (T01–T26)
+  que cobre. A pasta de um serviço é criada junto com o primeiro código que uma spec exigir dele,
+  e NÃO antes.
 - Commits usam prefixos convencionais (`docs:`, `chore:`, `feat:`, `fix:`, `test:`).
 - Mudança que altere comportamento DEVE atualizar, no mesmo PR, o PRD, os ADRs e o diagrama
   afetados, e a matriz de rastreabilidade (PRD §15).
@@ -102,4 +108,4 @@ princípio ou seção, ou ampliação material; PATCH para esclarecimentos e cor
 **Conformidade:** todo PR e revisão DEVE verificar aderência aos Princípios I–VI. Desvios DEVEM
 ser justificados no PR e, se permanentes, formalizados por emenda ou ADR.
 
-**Version**: 1.0.0 | **Ratified**: 2026-10-26 | **Last Amended**: 2026-10-26
+**Version**: 1.1.0 | **Ratified**: 2026-10-26 | **Last Amended**: 2026-10-26
