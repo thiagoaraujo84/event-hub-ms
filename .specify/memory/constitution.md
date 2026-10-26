@@ -56,7 +56,8 @@ estruturados (JSON) e propagar `correlationId` e `registrationId` de ponta a pon
 
 - **Stack:** Java/Spring Boot (Núcleo, Inscrições, Pagamentos); Python/FastAPI (Notificações,
   Certificados, Relatórios); Next.js (frontend); Keycloak; Spring Cloud Gateway atrás do Nginx;
-  RabbitMQ; PostgreSQL com bancos separados por serviço; Docker Compose.
+  RabbitMQ; PostgreSQL com bancos separados por serviço; Docker Compose. Versões e bibliotecas
+  estão fixadas no ADR-012 e NÃO DEVEM ser trocadas sem emendá-lo.
 - **Provedor de pagamento:** somente o Asaas Sandbox. O ambiente de Produção NÃO DEVE ser chamado.
 - **Fora de escopo:** estorno e reembolso, Kubernetes, nuvem paga, alta disponibilidade de produção
   e canal real de notificação.
@@ -108,4 +109,4 @@ princípio ou seção, ou ampliação material; PATCH para esclarecimentos e cor
 **Conformidade:** todo PR e revisão DEVE verificar aderência aos Princípios I–VI. Desvios DEVEM
 ser justificados no PR e, se permanentes, formalizados por emenda ou ADR.
 
-**Version**: 1.1.0 | **Ratified**: 2026-10-26 | **Last Amended**: 2026-10-26
+**Version**: 1.1.1 | **Ratified**: 2026-10-26 | **Last Amended**: 2026-10-26

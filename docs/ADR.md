@@ -22,6 +22,7 @@ Este documento é normativo. As palavras DEVE, NÃO DEVE, DEVERIA e PODE são us
 | ADR-009 | Check-in em Inscrições e réplica local de dados de atividade | Aceita |
 | ADR-010 | Interface web com Next.js | Aceita |
 | ADR-011 | Observabilidade: logs estruturados e correlationId | Aceita |
+| ADR-012 | Stack tecnológico e versões | Aceita |
 
 ---
 
@@ -421,8 +422,74 @@ O RQ06 exige rastrear uma inscrição pelos componentes e diagnosticar falhas. O
 
 ---
 
+## ADR-012 — Stack tecnológico e versões
+
+**Status:** Aceita
+
+### Contexto
+A primeira spec exige fixar linguagens, versões e bibliotecas para que os serviços Java e Python sigam as mesmas convenções. As versões abaixo foram verificadas na documentação oficial em outubro de 2026.
+
+### Decisão
+
+**Serviços Java (Núcleo, Inscrições, Pagamentos) e Gateway**
+
+| Item | Escolha |
+|---|---|
+| Linguagem | Java 25 (LTS); imagem `eclipse-temurin:25` |
+| Framework | Spring Boot 4.1.x |
+| Release train | Spring Cloud 2025.1.x ("Oakwood"; suporta Boot 4.1.x a partir da 2025.1.2) |
+| Modelo web | Spring MVC com virtual threads (JDBC é bloqueante) |
+| Gateway | Spring Cloud Gateway Server WebMVC (`spring-cloud-starter-gateway-server-webmvc`) |
+| Build | Maven com Maven Wrapper; POM pai único com os BOMs do Spring Boot e do Spring Cloud |
+| Acesso a dados | Spring `JdbcClient` com SQL explícito |
+| Migrações | Flyway, SQL puro |
+| RabbitMQ | Spring AMQP |
+| Testes | JUnit 5 e Testcontainers (PostgreSQL e RabbitMQ) |
+
+**Serviços Python (Notificações, Certificados, Relatórios)**
+
+| Item | Escolha |
+|---|---|
+| Linguagem | Python 3.13; imagem `python:3.13-slim` |
+| Gerenciador | uv, com lockfile |
+| Web e validação | FastAPI e Pydantic v2 |
+| Acesso a dados | SQLAlchemy 2 e Alembic |
+| RabbitMQ | `aio-pika`, com loop de consumo, ack/nack, retry e DLQ escritos pelo projeto |
+| Testes | pytest e Testcontainers |
+
+**Frontend:** Next.js 16.x (ADR-010). A versão do Node é fixada na spec do frontend.
+
+Bibliotecas já decididas em outros ADRs: `spring-security-oauth2-resource-server` e PyJWT (ADR-004), logging nativo do Spring Boot e `structlog` (ADR-011), JSON Schema em `contracts/events/` (ADR-008).
+
+### Alternativas consideradas
+1. Java 21 LTS: já instalado na máquina de desenvolvimento, mas é uma LTS mais antiga.
+2. Gradle com Kotlin DSL: builds mais rápidos, porém com DSL a aprender e convenções compartilhadas a manter nos quatro módulos.
+3. Spring Data JPA: menos código para CRUD, mas a reserva (ADR-007) e a outbox (ADR-006) são SQL explícito, e o mapeamento objeto-relacional esconde o comportamento transacional que o projeto precisa demonstrar.
+4. Spring Cloud Gateway Server WebFlux: variante mais madura, mas é um segundo modelo de programação (reativo) para um único componente.
+5. FastStream em Python: oferece validação Pydantic e AsyncAPI, mas a opção de retry foi removida na versão 0.6.0 (a documentação a chama de erro de design), o backoff precisaria ser escrito à mão do mesmo jeito, e a biblioteca é 0.x com quebra de API entre versões.
+6. `psycopg` 3 com migrações SQL puras em Python: consistente com `JdbcClient` e Flyway, mas exige um executor de migrações e mais mapeamento manual.
+7. Python 3.14: mais recente, porém sem verificação de wheels estáveis para as dependências escolhidas.
+
+### Consequências
+**Positivas:** SQL explícito nos dois lados, o que combina com ADR-006 e ADR-007; um único modelo de programação (servlet com virtual threads) nos quatro módulos Java; poucas bibliotecas "mágicas" a defender.
+**Negativas:**
+- Spring Boot 4.x é uma geração recente, e parte do material de terceiros ainda cobre a 3.x.
+- A máquina de desenvolvimento tem Java 21 e não tem Maven nem JDK 25; fora do Docker é preciso instalar o JDK 25, e o Maven Wrapper dispensa instalar o Maven.
+- Retry com backoff e DLQ precisam ser escritos nas duas linguagens (Spring AMQP e `aio-pika`) segundo uma topologia RabbitMQ comum (ADR-003).
+- Mapeamento manual de linhas para objetos em Java e em Python.
+
+### Validação
+- Cada serviço constrói a partir do zero dentro do Docker (`./mvnw` e `uv sync --frozen`).
+- Reserva atômica e outbox executam como SQL explícito, cobertos por testes com PostgreSQL real (T08 e T15).
+- Java e Python consomem os mesmos eventos de exemplo (T13).
+
+---
+
 ## Referências técnicas
 
+- Spring Boot: https://docs.spring.io/spring-boot/
+- Spring Cloud: https://spring.io/projects/spring-cloud
+- uv: https://docs.astral.sh/uv/
 - Next.js: https://nextjs.org/docs
 - Docker Compose: https://docs.docker.com/compose/
 - Keycloak: https://www.keycloak.org/documentation
