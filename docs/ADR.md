@@ -408,7 +408,7 @@ Implementar o **Frontend Web com Next.js (React)**, servido pelo Nginx em `/`.
 - Autenticação por **Authorization Code com PKCE** contra o Keycloak, como cliente público (ADR-004). O frontend NÃO DEVE conter segredos, chaves do Asaas nem credenciais.
 - O aplicativo roda **somente no cliente**: os tokens ficam no navegador, e o Next.js serve apenas o shell da aplicação. NÃO DEVE haver NextAuth, BFF nem Route Handlers que guardem segredo, pois isso tornaria o cliente confidencial e invalidaria a decisão do ADR-004.
 - A interface exibe o estado da inscrição obtido por consulta à API, pois o resultado do pagamento é assíncrono (ADR-005). Não presume confirmação.
-- O escopo funcional da UI é definido no PRD (requisitos de interface). A UI NÃO DEVE ser pré-requisito para validar os fluxos de negócio: todo fluxo DEVE ser exercitável diretamente pela API.
+- O escopo funcional da UI é definido no PRD (requisitos de interface). A UI NÃO DEVE ser pré-requisito para validar os fluxos de negócio: todo fluxo DEVE ser exercitável diretamente pela API. A UI é entregue em fatias, junto com o backend de cada fluxo (specs S12 a S14, PRD §12.1), e não no fim do projeto.
 
 ### Alternativas consideradas
 1. Sem UI, apenas API documentada (OpenAPI) e coleção de requisições.
@@ -416,13 +416,14 @@ Implementar o **Frontend Web com Next.js (React)**, servido pelo Nginx em `/`.
 3. Next.js (escolhida).
 
 ### Consequências
-**Positivas:** interface demonstrável para a banca; Next.js oferece roteamento e build prontos.
+**Positivas:** interface demonstrável para a banca; Next.js oferece roteamento e build prontos; a primeira fatia (S12) valida cedo o fluxo OIDC com PKCE atrás do Nginx.
 **Negativas:** mais um contêiner para construir e operar; escopo adicional não exigido pelo enunciado; o fluxo OIDC no navegador precisa de URLs de redirecionamento corretas atrás do Nginx.
 
 ### Validação
 - Login pelo Keycloak e consulta de atividades pela UI através de `/api/`.
 - Inscrição paga exibe `PENDING_PAYMENT` e só passa a `CONFIRMED` após o resultado do pagamento.
 - Os mesmos fluxos funcionam por chamada direta à API, sem a UI.
+- Login, jornada do participante, pagamento e cancelamento são cobertos por testes de ponta a ponta no navegador (T33, T34, T35).
 
 ---
 

@@ -205,7 +205,7 @@ Disponibilizar aos organizadores indicadores de inscrições, pagamentos, ocupa�
 - Falha temporária em Relatórios não bloqueia inscrições.
 - Os dados são alimentados por eventos e têm consistência eventual; a API e a UI DEVEM informar o instante da última atualização.
 
-### RI01 — Interface web mínima · P2 · Planejado
+### RI01 — Interface web mínima · P1 (jornada principal) / P2 (check-in e indicadores) · Planejado
 Prover uma interface web (Next.js, ADR-010) para os fluxos principais.
 
 **Critérios de aceite**
@@ -214,6 +214,7 @@ Prover uma interface web (Next.js, ADR-010) para os fluxos principais.
 - Organizador: criar e publicar evento e atividade, registrar check-in, ver indicadores.
 - A UI exibe `PENDING_PAYMENT` enquanto o pagamento não for confirmado e atualiza o estado por consulta.
 - Todo fluxo da UI DEVE ser exercitável diretamente pela API.
+- **Prioridade:** a jornada principal (login, criação e publicação de evento e atividade, consulta, inscrição, estado, pagamento e cancelamento) é P1 e é entregue em fatias, junto com o backend de cada fluxo (S12 a S14, §12.1). As telas de check-in e de indicadores acompanham as specs S8 e S10 e a prioridade de RF09 e RF11 (P2).
 
 ## 7. Regras de negócio críticas
 
@@ -392,8 +393,8 @@ Cada serviço DEVE expor uma API documentada em OpenAPI e uma verificação de s
 
 Todos os requisitos estão no escopo, com as prioridades indicadas em §6 e §10. Em caso de pressão de prazo, o corte DEVE seguir esta ordem, e cada corte DEVE ser declarado no relatório:
 
-1. **P1 — nunca cortar:** RF01–RF05, RF06 (capacidade), RF07; RQ03–RQ08; fluxo de inscrição paga ponta a ponta; teste de concorrência; falha de Notificações; autenticação; Docker Compose.
-2. **P2 — cortar do último para o primeiro:** RI01 (UI) → RF11 (Relatórios) → RF10 (Certificados) → RF09 (Check-in) → RF06 (lista de espera) → RF08 (Notificações, exceto a demonstração de RQ03) → RQ01–RQ02.
+1. **P1 — nunca cortar:** RF01–RF05, RF06 (capacidade), RF07, RI01 (jornada principal); RQ03–RQ08; fluxo de inscrição paga ponta a ponta; teste de concorrência; falha de Notificações; autenticação; Docker Compose.
+2. **P2 — cortar do último para o primeiro:** RF11 (Relatórios) → RF10 (Certificados) → RF09 (Check-in) → RF06 (lista de espera) → RF08 (Notificações, exceto a demonstração de RQ03) → RQ01–RQ02.
 
 O alerta do escopo se mantém: implementar seis serviços completos com UI, Asaas, outbox e lista de espera é o maior risco de prazo do projeto (§14).
 
@@ -414,10 +415,13 @@ A implementação é organizada por **spec**, isto é, por fatia vertical que en
 | **S9** | Certificados | RF10, RN06 | T20 | P2 | S8 |
 | **S10** | Relatórios | RF11 | (T09, isolamento) | P2 | S2 |
 | **S11** | Cadastro com validação de CPF/CNPJ (SPI do Keycloak) | RF01 | T25 | P2 | S1 |
-| **S12** | Interface web | RI01 | (T13, via API) | P2 | S2 |
+| **S12** | Interface web A: login, logout e área do organizador (criar e publicar evento e atividade) | RI01 | T33 | P1 | S1 |
+| **S13** | Interface web B: jornada do participante (consulta, disponibilidade, inscrição gratuita e estado) | RI01 | T34 | P1 | S2 |
+| **S14** | Interface web C: pagamento e cancelamento pelo participante | RI01 | T35 | P1 | S3, S4 |
 
-- **Ordem sugerida:** S1, S2, S6, S4, S5, S3 e depois S7 a S12. O Python (S6) entra cedo para provar a interoperabilidade Java e Python (RQ05) antes do fim.
-- **Ordem de corte (§12):** UI (S12) → Relatórios (S10) → Certificados (S9) → Check-in (S8) → lista de espera (parte da S3) → Notificações (S6, exceto a demonstração do RQ03). Cortar uma spec é remover uma linha desta tabela e declarar o corte no relatório.
+- **Ordem sugerida:** S1; depois S2 e S12 **em paralelo** (a UI A depende só da S1); S13; S6; S4; S5; S3; S14; e em seguida S7 a S11. A primeira fatia da UI (S12) valida cedo o fluxo OIDC com PKCE atrás do Nginx (ADR-010), e o Python (S6) entra cedo para provar a interoperabilidade Java e Python (RQ05).
+- **UI por fatias:** a UI é entregue junto com o backend de cada fluxo (S12 a S14), não no fim. As telas de check-in e de indicadores fazem parte das specs S8 e S10.
+- **Ordem de corte (§12):** Relatórios (S10, com a tela de indicadores) → Certificados (S9) → Check-in (S8, com a tela) → lista de espera (parte da S3) → Notificações (S6, exceto a demonstração do RQ03). As specs S12 a S14 são P1 e não entram no corte. Cortar uma spec é remover uma linha desta tabela e declarar o corte no relatório.
 - **Testes transversais** (T11, T12, T21, T26, T32) valem como critério de aceite em toda spec que os toca, além da primeira em que aparecem.
 - **Fora de spec:** o RQ01 (implantação independente) e o RQ02 (escalabilidade seletiva) são evidências para o relatório, não funcionalidades.
 - **Regra de cobertura:** todo teste (§13) e todo RF, RN e RQ de funcionalidade tem ao menos uma spec (coluna "Spec" do §15). Ao criar, dividir ou remover uma spec, a matriz DEVE ser atualizada no mesmo PR.
@@ -460,6 +464,9 @@ Os testes automatizados de pagamento usam um **stub do Asaas** que dispara o web
 | T30 | Cancelamento de atividade | Inscrições ativas viram `CANCELLED` (`ACTIVITY_CANCELLED`), cobranças removidas, fila sem promoção | Teste |
 | T31 | Expiração antes da criação da cobrança | `registration.expired` com o pagamento em `PENDING_CREATION` não cria cobrança; recebido antes de `payment.requested`, deixa o pagamento `CANCELLED` | Teste com stub |
 | T32 | `correlationId` no webhook e no job de expiração | Logs de webhook, evento e expiração trazem o mesmo `correlationId` do pedido original | Logs correlacionados |
+| T33 | UI: login, logout e área do organizador | Login e logout pelo Keycloak (PKCE) atrás do Nginx; organizador cria e publica evento e atividade pela UI; usuário sem o papel não acessa a área do organizador | Teste de ponta a ponta no navegador |
+| T34 | UI: jornada do participante | Participante consulta atividades e disponibilidade, inscreve-se em atividade gratuita e vê o estado `CONFIRMED`; atividade lotada exibe indisponibilidade | Teste de ponta a ponta no navegador |
+| T35 | UI: pagamento e cancelamento | Inscrição paga exibe `PENDING_PAYMENT` e o link da fatura, só passa a `CONFIRMED` após o resultado do pagamento, e o participante cancela pela UI | Teste de ponta a ponta no navegador |
 
 ## 14. Riscos, restrições e questões em aberto
 
@@ -499,7 +506,7 @@ Os testes automatizados de pagamento usam um **stub do Asaas** que dispara o web
 | RF09 | Inscrições | 009 | T19 | S8 |
 | RF10 | Certificados | 009 | T20 | S9 |
 | RF11 | Relatórios | 003, 008 | T09 (isolamento), T13 | S10 |
-| RI01 | Frontend | 010 | T13 (via API) | S12 |
+| RI01 | Frontend | 010 | T33, T34, T35 (e os fluxos via API, T13) | S12, S13, S14 |
 | RN01 | Inscrições | 007 | T08 | S2 |
 | RN02, RN03 | Inscrições, Pagamentos | 005 | T04, T06, T07 | S4, S5 |
 | RN04 | Inscrições | 007, 009 | T18 | S3 |

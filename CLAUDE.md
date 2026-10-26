@@ -13,7 +13,7 @@ Infraestrutura local: `cp .env.example .env && docker compose up -d --wait`; `do
 Leia nesta ordem antes de qualquer mudança:
 
 1. `.specify/memory/constitution.md` — regras permanentes (propriedade de dados, idempotência, invariantes de consistência, test-first, Gitflow). Prevalece sobre as demais práticas.
-2. `docs/PRD.md` — requisitos (RF, RI, RN, RQ), máquinas de estado, catálogo de eventos, cenários de teste T01–T32, plano de specs (§12.1) e matriz de rastreabilidade (com a coluna "Spec").
+2. `docs/PRD.md` — requisitos (RF, RI, RN, RQ), máquinas de estado, catálogo de eventos, cenários de teste T01–T35, plano de specs (§12.1) e matriz de rastreabilidade (com a coluna "Spec").
 3. `docs/ADR.md` — ADR-001 a ADR-012.
 4. `docs/Arquitetura-Diagrama-C4-N2.mmd` — diagrama de contêineres; DEVE refletir PRD e ADR.
 
