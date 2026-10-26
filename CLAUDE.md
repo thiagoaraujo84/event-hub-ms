@@ -4,7 +4,9 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Estado do repositório
 
-Fase de especificação: não há código, build, lint nem testes ainda. O conteúdo é `docs/` (em português), `.specify/` (Spec Kit) e `.claude/skills/speckit-*`. Comandos de execução e teste só existirão com a implementação; não presuma nenhum.
+Fase de especificação: não há código dos serviços, build, lint nem testes ainda. O conteúdo é `docs/` (em português), `.specify/` (Spec Kit), `.claude/skills/speckit-*` e a infraestrutura local em `docker-compose.yml` + `infra/`. Comandos de teste só existirão com a implementação; não presuma nenhum.
+
+Infraestrutura local: `cp .env.example .env && docker compose up -d --wait`; `docker compose down -v` apaga os dados. O Compose só tem PostgreSQL, RabbitMQ, Keycloak e Nginx. O realm do Keycloak (`infra/keycloak/eventhub-realm.json`) é importado só na criação do banco; para reimportar após editar, use `down -v`. Os placeholders `${...}` do realm vêm do ambiente do contêiner do Keycloak. Bancos: `infra/postgres/init/01-databases.sh` roda apenas com o volume vazio.
 
 ## Fonte de verdade
 
