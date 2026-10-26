@@ -13,7 +13,7 @@ Infraestrutura local: `cp .env.example .env && docker compose up -d --wait`; `do
 Leia nesta ordem antes de qualquer mudança:
 
 1. `.specify/memory/constitution.md` — regras permanentes (propriedade de dados, idempotência, invariantes de consistência, test-first, Gitflow). Prevalece sobre as demais práticas.
-2. `docs/PRD.md` — requisitos (RF, RI, RN, RQ), máquinas de estado, catálogo de eventos, cenários de teste T01–T26 e matriz de rastreabilidade.
+2. `docs/PRD.md` — requisitos (RF, RI, RN, RQ), máquinas de estado, catálogo de eventos, cenários de teste T01–T32 e matriz de rastreabilidade.
 3. `docs/ADR.md` — ADR-001 a ADR-012.
 4. `docs/Arquitetura-Diagrama-C4-N2.mmd` — diagrama de contêineres; DEVE refletir PRD e ADR.
 
@@ -30,10 +30,10 @@ Versões e bibliotecas (ADR-012): Java 25, Spring Boot 4.1 e Spring Cloud 2025.1
 Pontos que só aparecem lendo vários documentos:
 
 - **Serviços não se chamam por HTTP.** HTTP é só cliente → Nginx → Gateway → serviço. Toda integração entre serviços é por eventos RabbitMQ (envelope versionado, ADR-008). Por isso não há Circuit Breaker.
-- **Saga orquestrada por Inscrições** (ADR-005): `payment.requested` → Pagamentos → `payment.approved/rejected` → Inscrições. Inscrições é dona do estado final; Pagamentos é dono da cobrança e do vínculo com o Asaas. Outbox em Inscrições e Pagamentos (ADR-006).
+- **Saga orquestrada por Inscrições** (ADR-005): `payment.requested` → Pagamentos → `payment.approved/rejected` → Inscrições. Inscrições é dona do estado final; Pagamentos é dono da cobrança e do vínculo com o Asaas. Outbox em Núcleo, Inscrições e Pagamentos, com publisher confirms (ADR-006).
 - **Check-in pertence a Inscrições** (ADR-009), não ao Núcleo.
-- **Réplicas locais por evento**: Inscrições replica `activity_capacity` e `organization_member`; Certificados replica presenças e horários. Ninguém lê banco alheio.
-- **Reserva de vaga** é um `UPDATE` condicional em contador (ADR-007); `expiresAt = min(agora + TTL, limite da atividade)` e o `dueDate` da cobrança Asaas é a data de `expiresAt` (RN08). O `dueDate` do Asaas só tem precisão de dia, então Pagamentos cancela a cobrança ao receber `registration.expired/cancelled`.
+- **Réplicas locais por evento**: Inscrições replica `activity_capacity` e `organization_member`; Certificados replica presenças e horários. Ninguém lê banco alheio. A ordem de consumo não é garantida (o retry por filas TTL reordena), então réplicas e projeções aplicam um evento só se `aggregateVersion` for maior que o local; o identificador da mensagem no envelope é `messageId` (`eventId` nos payloads `event.*` é o evento acadêmico).
+- **Reserva de vaga** é um `UPDATE` condicional em contador (ADR-007); `expiresAt = min(agora + TTL, limite da atividade)` e o `dueDate` da cobrança Asaas é a data de `expiresAt` (RN08). O `dueDate` do Asaas só tem precisão de dia, então Pagamentos vai a `CANCELLED` ao receber `registration.expired/cancelled` (aborta a criação da cobrança ou a remove no Asaas).
 - **Dados pessoais** (nome, CPF/CNPJ, endereço, e-mail) ficam só no Keycloak. Notificações e Pagamentos os leem por `sub` com service accounts próprias e somente leitura; nunca circulam em eventos nem em logs.
 - **Webhook do Asaas** (`/api/webhooks/asaas`) é a única rota sem JWT, autenticada pelo cabeçalho `asaas-access-token`. Testes automatizados usam um stub do Asaas; túnel público só na demonstração.
 

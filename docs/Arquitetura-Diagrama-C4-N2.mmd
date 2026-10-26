@@ -8,7 +8,7 @@ config:
 ---
 flowchart TB
  subgraph Services["Contêineres de negócio"]
-        core["Núcleo<br>Java / Spring Boot<br>Eventos, atividades, organizações<br>e vínculo organizador↔organização"]
+        core["Núcleo<br>Java / Spring Boot<br>Eventos, atividades, organizações<br>e vínculo organizador↔organização<br>(Outbox)"]
         registrations["Inscrições<br>Java / Spring Boot<br>Vagas, reservas, estados, lista de espera,<br>check-in e Saga de pagamento<br>(Outbox)"]
         payments["Pagamentos<br>Java / Spring Boot<br>Tentativas e integração Asaas<br>(Outbox)"]
         notifications["Notificações<br>Python / FastAPI<br>Consumidor assíncrono"]
@@ -21,7 +21,7 @@ flowchart TB
         keycloak["Keycloak<br>OIDC / JWT"]
         gateway["API Gateway<br>Spring Cloud Gateway<br>Validação JWT e roteamento"]
         Services
-        rabbit[("RabbitMQ<br>Eventos assíncronos<br>Exchanges topic, retry e DLQ")]
+        rabbit[("RabbitMQ<br>Eventos assíncronos<br>Exchanges topic, retry (filas com TTL) e DLQ")]
         postgres[("PostgreSQL<br>Bancos separados por serviço")]
   end
     participant["Usuário"] -- HTTPS --> nginx
@@ -29,24 +29,25 @@ flowchart TB
     nginx -- "/auth/*" --> keycloak
     nginx -- "/api/*" --> gateway
     gateway -- "OIDC discovery / JWKS (chaves públicas)" --> keycloak
-    gateway -- "HTTP/REST (JWT validado)" --> core & registrations & payments & notifications & certificates & reports
+    gateway -- "HTTP/REST (JWT validado) — /api/registrations/{id}/payment vai para Pagamentos" --> core & registrations & payments & notifications & certificates & reports
 
     payments -- "HTTPS: criar/cancelar cobrança" --> asaas["Asaas Sandbox<br>API externa de pagamentos"]
     asaas -- "Webhook de status (demo)" --> tunnel["Túnel público<br>ngrok / cloudflared<br>somente na demonstração"]
     tunnel -- "/api/webhooks/asaas (sem JWT; token de webhook)" --> nginx
     stub["Stub do Asaas<br>somente nos testes automatizados"] -. "Simula cobrança e webhooks" .-> payments
 
-    core -- "event.* / activity.* / organization.member-*" --> rabbit
-    registrations -- "registration.* / payment.requested (via Outbox)" --> rabbit
+    core -- "event.* / activity.* / organization.member-* (via Outbox)" --> rabbit
+    registrations -- "registration.* / activity.capacity-conflict / payment.requested (via Outbox)" --> rabbit
     payments -- "payment.approved / payment.rejected (via Outbox)" --> rabbit
 
     rabbit -- "activity.* / organization.member-* / payment.approved / payment.rejected" --> registrations
     rabbit -- "payment.requested / registration.cancelled / registration.expired" --> payments
     notifications -- "Admin API: e-mail (login) por userId (service account)" --> keycloak
     payments -- "Admin API: nome, CPF/CNPJ e endereço por userId (service account)" --> keycloak
-    rabbit -- "event.* / activity.cancelled / registration.* / payment.*" --> notifications
+    rabbit -- "event.* / activity.cancelled / activity.capacity-conflict / registration.* / payment.*" --> notifications
     rabbit -- "activity.* / registration.checked-in" --> certificates
     rabbit -- "event.* / activity.* / organization.member-* / registration.* / payment.*" --> reports
+    rabbit -- "activity.capacity-conflict" --> reports
 
     core -. "Persistência própria" .-> postgres
     registrations -. "Persistência própria, réplicas, outbox" .-> postgres
