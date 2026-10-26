@@ -14,7 +14,7 @@ Leia nesta ordem antes de qualquer mudança:
 
 1. `.specify/memory/constitution.md` — regras permanentes (propriedade de dados, idempotência, invariantes de consistência, test-first, Gitflow). Prevalece sobre as demais práticas.
 2. `docs/PRD.md` — requisitos (RF, RI, RN, RQ), máquinas de estado, catálogo de eventos, cenários de teste T01–T26 e matriz de rastreabilidade.
-3. `docs/ADR.md` — ADR-001 a ADR-011.
+3. `docs/ADR.md` — ADR-001 a ADR-012.
 4. `docs/Arquitetura-Diagrama-C4-N2.mmd` — diagrama de contêineres; DEVE refletir PRD e ADR.
 
 `docs/Trabalho_2_EventHub_Microsservicos.docx` é o enunciado original (origem dos requisitos; não editar).
@@ -24,6 +24,8 @@ Mudar um comportamento exige atualizar, no mesmo PR, PRD + ADR + diagrama + matr
 ## Arquitetura (visão geral)
 
 Seis microsserviços por capacidade de negócio: Núcleo, Inscrições, Pagamentos (Java/Spring Boot); Notificações, Certificados, Relatórios (Python/FastAPI). Mais Next.js, Keycloak, Nginx → Spring Cloud Gateway, RabbitMQ e PostgreSQL (um banco por serviço).
+
+Versões e bibliotecas (ADR-012): Java 25, Spring Boot 4.1 e Spring Cloud 2025.1, com Maven Wrapper, `JdbcClient` (sem JPA) e Flyway; Python 3.13 com uv, FastAPI, SQLAlchemy 2 + Alembic e `aio-pika` (sem FastStream). Spring MVC com virtual threads, inclusive no Gateway (variante WebMVC).
 
 Pontos que só aparecem lendo vários documentos:
 
