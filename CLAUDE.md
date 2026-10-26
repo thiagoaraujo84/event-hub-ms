@@ -39,6 +39,8 @@ Pontos que só aparecem lendo vários documentos:
 
 As skills `/speckit-*` estão em `.claude/skills/`; templates e scripts em `.specify/`. A constituição já está ratificada (v1.0.0). Não edite templates versionados em `.specify/templates/` ao rodar `/speckit-constitution`.
 
+A extensão oficial `git` está instalada: o hook `before_specify` cria a branch `feature/NNN-nome` (prefixo em `.specify/extensions/git/git-config.yml`, `branch_prefix: "feature"`). Ela cria a branch a partir da branch atual, então rode `/speckit-specify` com `develop` atualizada e checada. A pasta da spec (`specs/NNN-nome`) é independente da branch e não leva o prefixo.
+
 ## Fluxo de Git
 
 Gitflow: `main`, `develop`, `feature/*`, `chore/*`, `release/*`, `hotfix/*`. PRs vão para `develop` (exceto `release/*` e `hotfix/*`, que também vão para `main`). Commits convencionais (`docs:`, `chore:`, `feat:`, `fix:`, `test:`).
