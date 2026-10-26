@@ -397,6 +397,31 @@ Todos os requisitos estão no escopo, com as prioridades indicadas em §6 e §10
 
 O alerta do escopo se mantém: implementar seis serviços completos com UI, Asaas, outbox e lista de espera é o maior risco de prazo do projeto (§14).
 
+### 12.1 Plano de specs
+
+A implementação é organizada por **spec**, isto é, por fatia vertical que entrega um comportamento observável de ponta a ponta, e não por serviço. Uma spec pode atravessar vários serviços, e a pasta de um serviço só nasce com o primeiro código que uma spec exigir dele (constituição). Cada spec DEVE listar os RF, RN, RQ, ADRs e testes que cobre. O RF e a RN não são unidades de spec: um RF grande (RF05, RF06, RF07) se divide em mais de uma, e uma RN é um critério de aceite das fatias em que se aplica.
+
+| Spec | Entrega | RF / RN | Testes | Prioridade | Depende de |
+|---|---|---|---|---|---|
+| **S1** | Núcleo: eventos e atividades publicáveis (inclui Gateway, JWT, outbox e as convenções de logs e contratos) | RF02, RF03, RF01 (papéis), RN07 | T01, T11, T12, T14, T15, T21, T29 | P1 | — |
+| **S2** | Inscrição gratuita com reserva atômica | RF04, RF05, RF06 (capacidade), RN01 | T02, T08, T16, T28 | P1 | S1 |
+| **S3** | Cancelamento e lista de espera | RF05 (cancelar), RF06 (fila), RN04 | T18, T27 | P1 (cancelamento) / P2 (fila) | S2 |
+| **S4** | Inscrição paga: cobrança e confirmação | RF07, RN02 | T03, T04, T05, T26 | P1 | S2 |
+| **S5** | Recusa, expiração, provedor fora e pagamento tardio | RF07, RN02, RN03, RN08 | T06, T07, T17, T22, T23, T31, T32 | P1 | S4 |
+| **S6** | Notificações (primeiro serviço Python) | RF08, RN05 | T09, T10, T13, T24 | P2 (a demonstração do RQ03 é P1) | S2 |
+| **S7** | Cancelamento de atividade | RF03 (cancelar), §8.8 | T30 | P2 | S3, S5 |
+| **S8** | Check-in | RF09 | T19 | P2 | S2 |
+| **S9** | Certificados | RF10, RN06 | T20 | P2 | S8 |
+| **S10** | Relatórios | RF11 | (T09, isolamento) | P2 | S2 |
+| **S11** | Cadastro com validação de CPF/CNPJ (SPI do Keycloak) | RF01 | T25 | P2 | S1 |
+| **S12** | Interface web | RI01 | (T13, via API) | P2 | S2 |
+
+- **Ordem sugerida:** S1, S2, S6, S4, S5, S3 e depois S7 a S12. O Python (S6) entra cedo para provar a interoperabilidade Java e Python (RQ05) antes do fim.
+- **Ordem de corte (§12):** UI (S12) → Relatórios (S10) → Certificados (S9) → Check-in (S8) → lista de espera (parte da S3) → Notificações (S6, exceto a demonstração do RQ03). Cortar uma spec é remover uma linha desta tabela e declarar o corte no relatório.
+- **Testes transversais** (T11, T12, T21, T26, T32) valem como critério de aceite em toda spec que os toca, além da primeira em que aparecem.
+- **Fora de spec:** o RQ01 (implantação independente) e o RQ02 (escalabilidade seletiva) são evidências para o relatório, não funcionalidades.
+- **Regra de cobertura:** todo teste (§13) e todo RF, RN e RQ de funcionalidade tem ao menos uma spec (coluna "Spec" do §15). Ao criar, dividir ou remover uma spec, a matriz DEVE ser atualizada no mesmo PR.
+
 ## 13. Estratégia de testes e evidências
 
 Os testes automatizados de pagamento usam um **stub do Asaas** que dispara o webhook localmente. O Asaas Sandbox real é usado na demonstração e em testes de integração opcionais.
@@ -461,35 +486,35 @@ Os testes automatizados de pagamento usam um **stub do Asaas** que dispara o web
 
 ## 15. Matriz de rastreabilidade
 
-| Requisito | Serviço(s) | ADR | Testes |
-|---|---|---|---|
-| RF01 | Keycloak, Gateway, todos | 004 | T11, T12, T25 |
-| RF02 | Núcleo | 001, 004 | T12 |
-| RF03 | Núcleo, Inscrições (capacidade) | 001, 007, 009 | T01, T27, T30 |
-| RF04 | Núcleo, Inscrições (disponibilidade) | 001, 009 | T01 |
-| RF05 | Inscrições | 005, 007 | T02, T16 |
-| RF06 | Inscrições | 007, 009 | T08, T18, T27 |
-| RF07 | Inscrições, Pagamentos, Keycloak | 004, 005, 006 | T03–T07, T15, T17, T22, T23, T25, T26, T31 |
-| RF08 | Notificações, Keycloak | 003, 004, 008 | T09, T10, T24 |
-| RF09 | Inscrições | 009 | T19 |
-| RF10 | Certificados | 009 | T20 |
-| RF11 | Relatórios | 003, 008 | T09 (isolamento), T13 |
-| RI01 | Frontend | 010 | T13 (via API) |
-| RN01 | Inscrições | 007 | T08 |
-| RN02, RN03 | Inscrições, Pagamentos | 005 | T04, T06, T07 |
-| RN04 | Inscrições | 007, 009 | T18 |
-| RN05 | Inscrições, Notificações | 003, 005 | T09 |
-| RN06 | Certificados | 009 | T20 |
-| RN07 | Todos | 004 | T11, T12 |
-| RN08 | Inscrições, Pagamentos | 005 | T22, T23 |
-| RQ01 | Notificações, Certificados | 001 | T14 |
-| RQ02 | Inscrições, Núcleo | 001, 009 | evidência de arquitetura |
-| RQ03 | Notificações, Relatórios | 003 | T09 |
-| RQ04 | Núcleo, Inscrições, Pagamentos | 003, 005, 006, 007, 008 | T04–T08, T15, T28, T29, T31 |
-| RQ05 | Todos | 003, 008 | T13 |
-| RQ06 | Todos | 008, 011 | T13, T32 |
-| RQ07 | Todos | 004 | T11, T12, T21, T26 |
-| RQ08 | Infraestrutura | 002 | T14 |
+| Requisito | Serviço(s) | ADR | Testes | Spec |
+|---|---|---|---|---|
+| RF01 | Keycloak, Gateway, todos | 004 | T11, T12, T25 | S1, S11 |
+| RF02 | Núcleo | 001, 004 | T12 | S1 |
+| RF03 | Núcleo, Inscrições (capacidade) | 001, 007, 009 | T01, T27, T30 | S1, S7 |
+| RF04 | Núcleo, Inscrições (disponibilidade) | 001, 009 | T01 | S1, S2 |
+| RF05 | Inscrições | 005, 007 | T02, T16 | S2, S3 |
+| RF06 | Inscrições | 007, 009 | T08, T18, T27 | S2, S3 |
+| RF07 | Inscrições, Pagamentos, Keycloak | 004, 005, 006 | T03–T07, T15, T17, T22, T23, T25, T26, T31 | S4, S5 |
+| RF08 | Notificações, Keycloak | 003, 004, 008 | T09, T10, T24 | S6 |
+| RF09 | Inscrições | 009 | T19 | S8 |
+| RF10 | Certificados | 009 | T20 | S9 |
+| RF11 | Relatórios | 003, 008 | T09 (isolamento), T13 | S10 |
+| RI01 | Frontend | 010 | T13 (via API) | S12 |
+| RN01 | Inscrições | 007 | T08 | S2 |
+| RN02, RN03 | Inscrições, Pagamentos | 005 | T04, T06, T07 | S4, S5 |
+| RN04 | Inscrições | 007, 009 | T18 | S3 |
+| RN05 | Inscrições, Notificações | 003, 005 | T09 | S6 |
+| RN06 | Certificados | 009 | T20 | S9 |
+| RN07 | Todos | 004 | T11, T12 | S1, S8, S10 |
+| RN08 | Inscrições, Pagamentos | 005 | T22, T23 | S5 |
+| RQ01 | Notificações, Certificados | 001 | T14 | — (evidência) |
+| RQ02 | Inscrições, Núcleo | 001, 009 | evidência de arquitetura | — (evidência) |
+| RQ03 | Notificações, Relatórios | 003 | T09 | S6 |
+| RQ04 | Núcleo, Inscrições, Pagamentos | 003, 005, 006, 007, 008 | T04–T08, T15, T28, T29, T31 | S2, S4, S5 |
+| RQ05 | Todos | 003, 008 | T13 | S6 |
+| RQ06 | Todos | 008, 011 | T13, T32 | Todas (verificação em S5) |
+| RQ07 | Todos | 004 | T11, T12, T21, T26 | Todas (base em S1) |
+| RQ08 | Infraestrutura | 002 | T14 | S1 |
 
 ## 16. Integração com Asaas Sandbox
 
