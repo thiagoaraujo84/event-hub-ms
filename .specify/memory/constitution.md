@@ -1,50 +1,105 @@
-# [PROJECT_NAME] Constitution
-<!-- Example: Spec Constitution, TaskFlow Constitution, etc. -->
+# EventHub Constitution
 
 ## Core Principles
 
-### [PRINCIPLE_1_NAME]
-<!-- Example: I. Library-First -->
-[PRINCIPLE_1_DESCRIPTION]
-<!-- Example: Every feature starts as a standalone library; Libraries must be self-contained, independently testable, documented; Clear purpose required - no organizational-only libraries -->
+### I. Especificação Normativa Primeiro
+`docs/PRD.md` e `docs/ADR.md` são a fonte de verdade do sistema; o diagrama C4 em
+`docs/Arquitetura-Diagrama-C4-N2.mmd` DEVE refletir ambos. Código, testes e tarefas DEVEM
+rastrear requisitos (RF, RI, RN, RQ) pelos seus identificadores. Uma divergência entre código e
+especificação DEVE ser resolvida atualizando a especificação (ou um ADR substituto) antes de ser
+considerada válida. Decisões arquiteturais novas DEVEM ser registradas como ADR.
+*Rationale:* o trabalho é avaliado pela adequação e justificativa arquitetural; documentação
+divergente invalida a evidência.
 
-### [PRINCIPLE_2_NAME]
-<!-- Example: II. CLI Interface -->
-[PRINCIPLE_2_DESCRIPTION]
-<!-- Example: Every library exposes functionality via CLI; Text in/out protocol: stdin/args → stdout, errors → stderr; Support JSON + human-readable formats -->
+### II. Propriedade de Dados por Serviço (NON-NEGOTIABLE)
+Cada serviço é dono exclusivo dos seus dados (ADR-002). Um serviço NÃO DEVE ler ou escrever no
+banco de outro. Dados alheios chegam apenas por API ou por evento, como réplica ou projeção
+local. Cada serviço DEVE usar credenciais de banco próprias.
+*Rationale:* preserva autonomia e evolução independente; o acesso cruzado quebra a decomposição.
 
-### [PRINCIPLE_3_NAME]
-<!-- Example: III. Test-First (NON-NEGOTIABLE) -->
-[PRINCIPLE_3_DESCRIPTION]
-<!-- Example: TDD mandatory: Tests written → User approved → Tests fail → Then implement; Red-Green-Refactor cycle strictly enforced -->
+### III. Comunicação Assíncrona, Idempotente e Confiável
+Entre serviços, a comunicação DEVE ser por RabbitMQ (ADR-003); HTTP é reservado a clientes.
+Eventos DEVEM seguir o envelope versionado do ADR-008 e NÃO DEVEM conter dados pessoais além de
+identificadores. Todo consumidor e todo comando DEVEM ser idempotentes (deduplicação por
+`eventId` ou `Idempotency-Key`). Eventos críticos de Inscrições e Pagamentos DEVEM usar
+Transactional Outbox (ADR-006). Mudança incompatível de contrato DEVE criar nova versão do tipo.
+*Rationale:* entrega pelo menos uma vez exige idempotência; falha de um consumidor não pode
+afetar a operação principal.
 
-### [PRINCIPLE_4_NAME]
-<!-- Example: IV. Integration Testing -->
-[PRINCIPLE_4_DESCRIPTION]
-<!-- Example: Focus areas requiring integration tests: New library contract tests, Contract changes, Inter-service communication, Shared schemas -->
+### IV. Invariantes de Consistência (NON-NEGOTIABLE)
+- A ocupação NUNCA pode superar a capacidade; a reserva DEVE ser atômica no banco (ADR-007).
+- Uma inscrição paga SÓ pode ser confirmada após pagamento aprovado, confirmado por webhook
+  autenticado e processado de forma idempotente (ADR-005). Criar uma cobrança NUNCA confirma.
+- Toda transição de estado DEVE seguir as máquinas de estado do PRD §8; transições não listadas
+  DEVEM ser recusadas, e liberação de vaga ocorre na mesma transação da mudança de estado.
+- Falhas de Notificações, Relatórios ou Certificados NÃO DEVEM desfazer uma inscrição confirmada.
+*Rationale:* são as regras RN01–RN05 e RQ04; sua violação é falha do sistema, não de qualidade.
 
-### [PRINCIPLE_5_NAME]
-<!-- Example: V. Observability, VI. Versioning & Breaking Changes, VII. Simplicity -->
-[PRINCIPLE_5_DESCRIPTION]
-<!-- Example: Text I/O ensures debuggability; Structured logging required; Or: MAJOR.MINOR.BUILD format; Or: Start simple, YAGNI principles -->
+### V. Testes e Evidências (NON-NEGOTIABLE)
+Regras de negócio e invariantes de consistência DEVEM ter teste escrito antes da implementação,
+visto falhar e depois passar. Os cenários T01–T26 do PRD §13 DEVEM ser cobertos por testes
+reproduzíveis, incluindo concorrência, idempotência, falha de dependência e autorização. Testes
+automatizados de pagamento DEVEM usar o stub do Asaas, e NÃO DEVEM validar apenas comportamento
+de mocks. Teste que falha DEVE ser corrigido na causa raiz, mesmo que o código não seja o que o
+quebrou. Evidências (logs, resultados) DEVEM ser reproduzíveis.
+*Rationale:* o enunciado exige validação por teste; mocks isolados não provam consistência.
 
-## [SECTION_2_NAME]
-<!-- Example: Additional Constraints, Security Requirements, Performance Standards, etc. -->
+### VI. Segurança, Privacidade e Observabilidade
+Operações protegidas DEVEM exigir JWT válido e autorização de domínio em cada serviço; cabeçalhos
+de identidade vindos do cliente NÃO DEVEM ser confiados (ADR-004). Segredos DEVEM vir de variáveis
+de ambiente e NÃO DEVEM estar no repositório, em imagens, no frontend ou em logs. Nome, CPF/CNPJ,
+endereço e e-mail NÃO DEVEM aparecer em eventos, logs ou banco de Pagamentos. Logs DEVEM ser
+estruturados (JSON) e propagar `correlationId` e `registrationId` de ponta a ponta (RQ06).
+*Rationale:* RQ06 e RQ07; os dados de cadastro são dados pessoais sob a LGPD.
 
-[SECTION_2_CONTENT]
-<!-- Example: Technology stack requirements, compliance standards, deployment policies, etc. -->
+## Restrições Técnicas e de Escopo
 
-## [SECTION_3_NAME]
-<!-- Example: Development Workflow, Review Process, Quality Gates, etc. -->
+- **Stack:** Java/Spring Boot (Núcleo, Inscrições, Pagamentos); Python/FastAPI (Notificações,
+  Certificados, Relatórios); Next.js (frontend); Keycloak; Spring Cloud Gateway atrás do Nginx;
+  RabbitMQ; PostgreSQL com bancos separados por serviço; Docker Compose.
+- **Provedor de pagamento:** somente o Asaas Sandbox. O ambiente de Produção NÃO DEVE ser chamado.
+- **Fora de escopo:** estorno e reembolso, Kubernetes, nuvem paga, alta disponibilidade de produção
+  e canal real de notificação.
+- **Prioridades:** requisitos P1 NÃO DEVEM ser cortados; cortes de P2 seguem a ordem do PRD §12 e
+  DEVEM ser declarados no relatório. Funcionalidade apenas modelada NÃO DEVE ser apresentada como
+  implementada.
+- **Simplicidade:** não adicionar funcionalidade, abstração ou padrão não exigido por um requisito
+  ou ADR (YAGNI). Novas dependências DEVEM ser justificadas.
+- **Reprodutibilidade:** o ambiente DEVE subir do zero seguindo o README, com `.env.example` sem
+  segredos reais e dados de seed fictícios.
+- Cada serviço DEVE expor API documentada em OpenAPI e verificação de saúde.
 
-[SECTION_3_CONTENT]
-<!-- Example: Code review requirements, testing gates, deployment approval process, etc. -->
+## Fluxo de Desenvolvimento e Quality Gates
+
+- **Gitflow.** O repositório usa as branches:
+  - `main`: código entregue; cada versão entregue recebe uma tag. NÃO DEVE receber commits diretos.
+  - `develop`: integração contínua do próximo release.
+  - `feature/*`: criada a partir de `develop` e integrada de volta a `develop` por pull request.
+  - `chore/*`: criada a partir de `develop` para configuração e manutenção sem mudança de
+    comportamento (repositório, ferramentas, dependências, CI); integrada de volta a `develop` por
+    pull request.
+  - `release/*`: criada a partir de `develop` para estabilização; integrada a `main` e a `develop`.
+  - `hotfix/*`: criada a partir de `main` para correção urgente; integrada a `main` e a `develop`.
+- Nenhuma branch DEVE receber commits diretos em `main` ou `develop`; mudanças chegam por pull
+  request.
+- Commits usam prefixos convencionais (`docs:`, `chore:`, `feat:`, `fix:`, `test:`).
+- Mudança que altere comportamento DEVE atualizar, no mesmo PR, o PRD, os ADRs e o diagrama
+  afetados, e a matriz de rastreabilidade (PRD §15).
+- Antes do merge: todos os testes passam, nenhuma regra dos Princípios II–IV é violada, nenhum
+  segredo ou dado pessoal foi adicionado ao repositório, e o PR declara quais requisitos atende.
+- Complexidade adicional (novo serviço, novo componente de infraestrutura) DEVE ter ADR.
 
 ## Governance
-<!-- Example: Constitution supersedes all other practices; Amendments require documentation, approval, migration plan -->
 
-[GOVERNANCE_RULES]
-<!-- Example: All PRs/reviews must verify compliance; Complexity must be justified; Use [GUIDANCE_FILE] for runtime development guidance -->
+Esta constituição prevalece sobre outras práticas do projeto. Emendas exigem: proposta
+documentada, aprovação da equipe, atualização da versão e, quando alterar princípios, plano de
+migração para o que já foi produzido. Os ADRs registram decisões de arquitetura; a constituição
+registra as regras permanentes que elas devem respeitar, e ambos NÃO DEVEM se contradizer.
 
-**Version**: [CONSTITUTION_VERSION] | **Ratified**: [RATIFICATION_DATE] | **Last Amended**: [LAST_AMENDED_DATE]
-<!-- Example: Version: 2.1.1 | Ratified: 2025-06-13 | Last Amended: 2025-07-16 -->
+**Versionamento:** MAJOR para remoção ou redefinição incompatível de princípio; MINOR para novo
+princípio ou seção, ou ampliação material; PATCH para esclarecimentos e correções de redação.
+
+**Conformidade:** todo PR e revisão DEVE verificar aderência aos Princípios I–VI. Desvios DEVEM
+ser justificados no PR e, se permanentes, formalizados por emenda ou ADR.
+
+**Version**: 1.0.0 | **Ratified**: 2026-10-26 | **Last Amended**: 2026-10-26
