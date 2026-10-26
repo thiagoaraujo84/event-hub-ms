@@ -21,8 +21,9 @@ local. Cada serviço DEVE usar credenciais de banco próprias.
 Entre serviços, a comunicação DEVE ser por RabbitMQ (ADR-003); HTTP é reservado a clientes.
 Eventos DEVEM seguir o envelope versionado do ADR-008 e NÃO DEVEM conter dados pessoais além de
 identificadores. Todo consumidor e todo comando DEVEM ser idempotentes (deduplicação por
-`eventId` ou `Idempotency-Key`). Eventos críticos de Inscrições e Pagamentos DEVEM usar
-Transactional Outbox (ADR-006). Mudança incompatível de contrato DEVE criar nova versão do tipo.
+`messageId` ou `Idempotency-Key`). Réplicas e projeções DEVEM aplicar um evento só se o
+`aggregateVersion` for maior que o local (ADR-008). Eventos de Núcleo, Inscrições e Pagamentos
+DEVEM usar Transactional Outbox (ADR-006). Mudança incompatível de contrato DEVE criar nova versão do tipo.
 *Rationale:* entrega pelo menos uma vez exige idempotência; falha de um consumidor não pode
 afetar a operação principal.
 
@@ -37,7 +38,7 @@ afetar a operação principal.
 
 ### V. Testes e Evidências (NON-NEGOTIABLE)
 Regras de negócio e invariantes de consistência DEVEM ter teste escrito antes da implementação,
-visto falhar e depois passar. Os cenários T01–T26 do PRD §13 DEVEM ser cobertos por testes
+visto falhar e depois passar. Os cenários T01–T32 do PRD §13 DEVEM ser cobertos por testes
 reproduzíveis, incluindo concorrência, idempotência, falha de dependência e autorização. Testes
 automatizados de pagamento DEVEM usar o stub do Asaas, e NÃO DEVEM validar apenas comportamento
 de mocks. Teste que falha DEVE ser corrigido na causa raiz, mesmo que o código não seja o que o
@@ -86,7 +87,7 @@ estruturados (JSON) e propagar `correlationId` e `registrationId` de ponta a pon
 - **Especificação por fatia vertical, não por serviço.** Cada spec do Spec Kit DEVE cobrir uma
   capacidade de negócio de ponta a ponta (por exemplo, inscrição gratuita com reserva atômica, ou
   inscrição paga com Saga e Outbox), mesmo que atravesse vários serviços. NÃO DEVE existir uma spec
-  por microsserviço. Cada spec DEVE listar os requisitos (RF, RN, RQ), os ADRs e os testes (T01–T26)
+  por microsserviço. Cada spec DEVE listar os requisitos (RF, RN, RQ), os ADRs e os testes (T01–T32)
   que cobre. A pasta de um serviço é criada junto com o primeiro código que uma spec exigir dele,
   e NÃO antes.
 - Commits usam prefixos convencionais (`docs:`, `chore:`, `feat:`, `fix:`, `test:`).
@@ -109,4 +110,4 @@ princípio ou seção, ou ampliação material; PATCH para esclarecimentos e cor
 **Conformidade:** todo PR e revisão DEVE verificar aderência aos Princípios I–VI. Desvios DEVEM
 ser justificados no PR e, se permanentes, formalizados por emenda ou ADR.
 
-**Version**: 1.1.1 | **Ratified**: 2026-10-26 | **Last Amended**: 2026-10-26
+**Version**: 1.2.0 | **Ratified**: 2026-10-26 | **Last Amended**: 2026-10-26
