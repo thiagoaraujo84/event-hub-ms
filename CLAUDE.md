@@ -4,9 +4,11 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Estado do repositório
 
-Fase de especificação: não há código dos serviços, build, lint nem testes ainda. O conteúdo é `docs/` (em português), `.specify/` (Spec Kit), `.claude/skills/speckit-*` e a infraestrutura local em `docker-compose.yml` + `infra/`. Comandos de teste só existirão com a implementação; não presuma nenhum.
+Implementação por specs em andamento. Existe só o Frontend Web (`frontend/`, spec S12) e o contrato HTTP do Núcleo (`contracts/http/core.openapi.yaml`); os serviços de backend ainda não. O resto é `docs/` (em português), `specs/`, `.specify/` (Spec Kit), `.claude/skills/speckit-*` e a infraestrutura local em `docker-compose.yml` + `infra/`. Não presuma comandos de build ou teste dos serviços de backend.
 
-Infraestrutura local: `cp .env.example .env && docker compose up -d --wait`; `docker compose down -v` apaga os dados. O Compose só tem PostgreSQL, RabbitMQ, Keycloak e Nginx. O realm do Keycloak (`infra/keycloak/eventhub-realm.json`) é importado só na criação do banco; para reimportar após editar, use `down -v`. Os placeholders `${...}` do realm vêm do ambiente do contêiner do Keycloak. Bancos: `infra/postgres/init/01-databases.sh` roda apenas com o volume vazio.
+Frontend (em `frontend/`, Node 24): `npm test` (Vitest: unitários, componentes e contrato), `npm run lint`, `npm run check:types` (tipos gerados = contrato; regenere com `npm run gen:types`), `npm run build && npm run check:no-mock`, `npm run test:e2e:mocked` e `npm run test:e2e:integrated` (Playwright; o integrado é o aceite e precisa do stack real). O dublê MSW do Núcleo só roda em `next dev`; nunca vale como aceite.
+
+Infraestrutura local: `cp .env.example .env && docker compose up -d --wait`; `docker compose down -v` apaga os dados. O Compose tem PostgreSQL, RabbitMQ, Keycloak, Frontend (Nginx servindo a exportação estática) e Nginx de entrada. O realm do Keycloak (`infra/keycloak/eventhub-realm.json`) é importado só na criação do banco; para reimportar após editar, use `down -v`. Os placeholders `${...}` do realm vêm do ambiente do contêiner do Keycloak. Bancos: `infra/postgres/init/01-databases.sh` roda apenas com o volume vazio.
 
 ## Fonte de verdade
 

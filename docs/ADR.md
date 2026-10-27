@@ -161,6 +161,7 @@ Usar **Keycloak** com OpenID Connect e tokens JWT.
 - Nome, CPF/CNPJ e endereço do usuário são atributos obrigatórios do perfil no Keycloak. Pagamentos os lê por `sub` com uma service account própria (role `view-users`) para criar o cliente no Asaas e NÃO os persiste. Cada serviço usa credenciais distintas e somente leitura.
 - O CPF/CNPJ é validado, **incluindo os dígitos verificadores**, por uma **SPI de validador do User Profile** do Keycloak, em módulo Maven próprio (`keycloak-spi/`) copiado para `/opt/keycloak/providers/` da imagem. O atributo `cpfCnpj` do realm passa a usar esse validador em vez de apenas o padrão de formato. A SPI DEVE ser compilada para a versão de Java do contêiner do Keycloak (a verificar na implementação) e é entregue em spec própria; até lá o realm valida só o formato.
 - O vínculo organizador↔organização NÃO fica no Keycloak: reside no Núcleo (`organization_member`), chaveado pelo `sub` do JWT. O Núcleo é a fonte de verdade da propriedade de eventos.
+- **Realm de desenvolvimento.** Os usuários de seed têm `id` fixo (PRD §5.2), para que o seed do Núcleo vincule o organizador a uma organização. O cliente `eventhub-web` aceita também `http://localhost:3000/*` como redirect e `http://localhost:3000` como web origin, **somente para desenvolvimento** com `next dev` fora do Compose; o realm é local e não há realm de produção.
 
 ### Alternativas consideradas
 1. Autenticação em cada serviço.
@@ -341,6 +342,7 @@ Todo evento usa um **envelope JSON**:
 Relatórios guarda o **último estado por inscrição** e calcula os indicadores por agregação em consulta, sem contadores incrementais, que seriam corrompidos por eventos fora de ordem.
 - O catálogo de eventos e seus payloads é mantido no PRD §9.
 - O contrato executável de cada tipo de evento é um **JSON Schema** em `contracts/events/<type>.json` (por exemplo, `registration.confirmed.v1.json`). Produtores e consumidores, em Java e em Python, DEVEM validar seus payloads contra o mesmo arquivo nos testes. Não há geração de código a partir dos schemas.
+- **Contratos HTTP.** As APIs expostas pelo Gateway são descritas em OpenAPI 3.1 em `contracts/http/<serviço>.openapi.yaml` (primeiro: `core.openapi.yaml`, do Núcleo), com erros RFC 9457 (Problem Details) e `errors[{field, message}]` em validação. O produtor valida suas respostas e o consumidor valida o que recebe contra o mesmo arquivo nos testes. O frontend gera seus tipos TypeScript a partir do contrato (`openapi-typescript`) e confere no CI que estão atualizados.
 
 ### Alternativas consideradas
 1. Envelope JSON próprio, com um JSON Schema por tipo validado nos testes (escolhida).
@@ -408,6 +410,8 @@ Implementar o **Frontend Web com Next.js (React)**, servido pelo Nginx em `/`.
 - Autenticação por **Authorization Code com PKCE** contra o Keycloak, como cliente público (ADR-004). O frontend NÃO DEVE conter segredos, chaves do Asaas nem credenciais.
 - O aplicativo roda **somente no cliente**: os tokens ficam no navegador, e o Next.js serve apenas o shell da aplicação. NÃO DEVE haver NextAuth, BFF nem Route Handlers que guardem segredo, pois isso tornaria o cliente confidencial e invalidaria a decisão do ADR-004.
 - A interface exibe o estado da inscrição obtido por consulta à API, pois o resultado do pagamento é assíncrono (ADR-005). Não presume confirmação.
+- **Exportação estática** (`output: 'export'`): o build gera só HTML, CSS e JS, servidos por um Nginx no contêiner `frontend`. Sem servidor Node em produção, NextAuth, BFF e Route Handlers ficam impossíveis por construção. Identificadores vão na query string (`/organizer/event?id=…`).
+- **Dublê do Núcleo só em desenvolvimento.** A UI pode rodar com um dublê MSW que segue `contracts/http/core.openapi.yaml`, ligado apenas em `next dev` (`NEXT_PUBLIC_API_MOCKING=enabled`). No build, o módulo do dublê é trocado por um stub e `npm run check:no-mock` falha se o MSW aparecer no bundle. Testes contra o dublê são evidência de desenvolvimento; o aceite (T33–T35) roda contra o stack real.
 - O escopo funcional da UI é definido no PRD (requisitos de interface). A UI NÃO DEVE ser pré-requisito para validar os fluxos de negócio: todo fluxo DEVE ser exercitável diretamente pela API. A UI é entregue em fatias, junto com o backend de cada fluxo (specs S12 a S14, PRD §12.1), e não no fim do projeto.
 
 ### Alternativas consideradas
@@ -495,7 +499,7 @@ A primeira spec exige fixar linguagens, versões e bibliotecas para que os servi
 | RabbitMQ | `aio-pika`, com loop de consumo, ack/nack, retry e DLQ escritos pelo projeto |
 | Testes | pytest e Testcontainers |
 
-**Frontend:** Next.js 16.x (ADR-010). A versão do Node é fixada na spec do frontend.
+**Frontend:** Next.js 16.x (ADR-010) com exportação estática; Node.js 24 LTS no build (`node:24-alpine`) e npm com lockfile; HeroUI v3 sobre Tailwind CSS v4; `oidc-client-ts` + `react-oidc-context` (PKCE); testes com Vitest, Testing Library, MSW e Playwright (spec S12).
 
 Bibliotecas já decididas em outros ADRs: `spring-security-oauth2-resource-server` e PyJWT (ADR-004), logging nativo do Spring Boot e `structlog` (ADR-011), JSON Schema em `contracts/events/` (ADR-008).
 

@@ -80,6 +80,15 @@ services:
       retries: 15
       start_period: 30s
 
+  # Interface web (ADR-010): arquivos estáticos do Next.js, sem servidor Node.
+  frontend:
+    build: ./frontend
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q --spider http://127.0.0.1:3000/ || exit 1"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
   nginx:
     image: nginx:1.28-alpine
     volumes:
@@ -88,6 +97,8 @@ services:
       - "${PUBLIC_PORT:-8080}:80"
     depends_on:
       keycloak:
+        condition: service_healthy
+      frontend:
         condition: service_healthy
 
 volumes:
