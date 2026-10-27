@@ -27,6 +27,8 @@ Seis microsserviços por capacidade de negócio: Núcleo, Inscrições, Pagament
 
 Versões e bibliotecas (ADR-012): Java 25, Spring Boot 4.1 e Spring Cloud 2025.1, com Maven Wrapper, `JdbcClient` (sem JPA) e Flyway; Python 3.13 com uv, FastAPI, SQLAlchemy 2 + Alembic e `aio-pika` (sem FastStream). Spring MVC com virtual threads, inclusive no Gateway (variante WebMVC).
 
+Frontend: componentes com HeroUI v3 (React, sobre Tailwind CSS v4 e React Aria). Consulte a documentação em https://heroui.com/react/llms.txt (índice); para detalhes de componentes, https://heroui.com/react/llms-components.txt, e para padrões, https://heroui.com/react/llms-patterns.txt. Não use APIs da v2.
+
 Pontos que só aparecem lendo vários documentos:
 
 - **Serviços não se chamam por HTTP.** HTTP é só cliente → Nginx → Gateway → serviço. Toda integração entre serviços é por eventos RabbitMQ (envelope versionado, ADR-008). Por isso não há Circuit Breaker.
