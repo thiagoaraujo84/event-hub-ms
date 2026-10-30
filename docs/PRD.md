@@ -404,13 +404,13 @@ A implementação é organizada por **spec**, isto é, por fatia vertical que en
 
 | Spec | Entrega | RF / RN | Testes | Prioridade | Depende de |
 |---|---|---|---|---|---|
-| **S1** | Núcleo: eventos e atividades publicáveis (inclui Gateway, JWT, outbox e as convenções de logs e contratos) | RF02, RF03, RF01 (papéis), RN07 | T01, T11, T12, T14, T15, T21, T29 | P1 | — |
+| **S1** | Núcleo: eventos e atividades publicáveis (inclui Gateway, JWT, outbox e as convenções de logs e contratos) | RF02 (criar, editar, publicar), RF03 (criar, editar, publicar), RF01 (papéis), RN07 | T01, T11, T12, T14, T15, T21, T29 | P1 | — |
 | **S2** | Inscrição gratuita com reserva atômica | RF04, RF05, RF06 (capacidade), RN01 | T02, T08, T16, T28 | P1 | S1 |
 | **S3** | Cancelamento e lista de espera | RF05 (cancelar), RF06 (fila), RN04 | T18, T27 | P1 (cancelamento) / P2 (fila) | S2 |
 | **S4** | Inscrição paga: cobrança e confirmação | RF07, RN02 | T03, T04, T05, T26 | P1 | S2 |
 | **S5** | Recusa, expiração, provedor fora e pagamento tardio | RF07, RN02, RN03, RN08 | T06, T07, T17, T22, T23, T31, T32 | P1 | S4 |
 | **S6** | Notificações (primeiro serviço Python) | RF08, RN05 | T09, T10, T13, T24 | P2 (a demonstração do RQ03 é P1) | S2 |
-| **S7** | Cancelamento de atividade | RF03 (cancelar), §8.8 | T30 | P2 | S3, S5 |
+| **S7** | Cancelamento de evento e de atividade | RF02 (cancelar), RF03 (cancelar), §8.8 | T30 | P2 | S3, S5 |
 | **S8** | Check-in | RF09 | T19 | P2 | S2 |
 | **S9** | Certificados | RF10, RN06 | T20 | P2 | S8 |
 | **S10** | Relatórios | RF11 | (T09, isolamento) | P2 | S2 |
@@ -496,7 +496,7 @@ Os testes automatizados de pagamento usam um **stub do Asaas** que dispara o web
 | Requisito | Serviço(s) | ADR | Testes | Spec |
 |---|---|---|---|---|
 | RF01 | Keycloak, Gateway, todos | 004 | T11, T12, T25 | S1, S11 |
-| RF02 | Núcleo | 001, 004 | T12 | S1 |
+| RF02 | Núcleo | 001, 004 | T12 | S1, S7 |
 | RF03 | Núcleo, Inscrições (capacidade) | 001, 007, 009 | T01, T27, T30 | S1, S7 |
 | RF04 | Núcleo, Inscrições (disponibilidade) | 001, 009 | T01 | S1, S2 |
 | RF05 | Inscrições | 005, 007 | T02, T16 | S2, S3 |
