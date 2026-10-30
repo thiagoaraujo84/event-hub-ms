@@ -50,6 +50,7 @@ O trabalho acadêmico tem também um objetivo arquitetural: projetar e implement
 - Bancos de tecnologias diferentes por serviço.
 - Implementação de todos os padrões arquiteturais estudados.
 - Canal real de entrega de notificações (ver RF08).
+- **Gestão de organizações e vínculos:** não há operação para criar organizações nem vincular ou desvincular organizadores. Organizações e vínculos vêm dos dados de seed do Núcleo, que publicam `organization.member-added.v1` pela outbox (spec S1); `organization.member-removed.v1` permanece no catálogo e é tratado pelos consumidores (T28 o injeta), mas não tem produtor no protótipo.
 
 ## 5. Personas, papéis e autorização
 
@@ -61,7 +62,7 @@ Os papéis são realm roles do Keycloak (ADR-004).
 |---|---|
 | `PARTICIPANT` | Consulta eventos publicados e atividades; solicita, consulta e cancela as **próprias** inscrições; acompanha o pagamento; consulta os **próprios** certificados. |
 | `ORGANIZER` | Cria, edita, publica e cancela eventos e atividades **das organizações a que pertence**; registra check-in nos eventos dessas organizações; consulta indicadores desses eventos. |
-| `ADMIN` | Gerencia organizações e vínculos organizador↔organização; consulta dados. **NÃO DEVE** editar eventos de outras organizações nem agir como participante em nome de terceiros. |
+| `ADMIN` | Papel reservado à gestão de organizações e vínculos organizador↔organização; no protótipo essa gestão não tem operação, e organizações e vínculos vêm dos dados de seed do Núcleo (§4). **NÃO DEVE** editar eventos de outras organizações nem agir como participante em nome de terceiros. |
 
 ### 5.2 Autenticação e autorização
 
@@ -106,7 +107,8 @@ Permitir cadastrar atividades vinculadas a eventos, com horários, responsáveis
 **Critérios de aceite**
 - Uma atividade pertence a um evento.
 - Cada atividade tem horário, preço (zero = gratuita), capacidade, janela de inscrição e indicador `waitlistEnabled` próprios.
-- Dados inválidos ou incompatíveis com as regras de domínio são rejeitados (por exemplo, término antes do início, capacidade menor que 1, preço negativo).
+- Dados inválidos ou incompatíveis com as regras de domínio são rejeitados (por exemplo, término antes do início, capacidade menor que 1, preço negativo). A janela de inscrição é obrigatória, com `registrationOpensAt` < `registrationClosesAt` ≤ `startsAt`.
+- Uma atividade publicada é editável livremente até `registrationOpensAt`; a partir daí, só `capacity` e `registrationClosesAt` podem mudar, e alterar os demais campos é recusado como conflito de estado (409).
 - Publicar, alterar ou cancelar uma atividade publica `activity.*` (§9). Reduzir a capacidade abaixo das vagas já ocupadas é aceito pelo Núcleo (que não conhece as reservas), mas Inscrições mantém `capacity` igual às vagas ocupadas, registra WARN e publica `activity.capacity-conflict.v1` (ADR-007); a interface do organizador exibe o conflito.
 
 ### RF04 — Consulta e busca · P1 · Planejado
@@ -135,7 +137,7 @@ Respeitar o limite de vagas sob concorrência e permitir lista de espera quando 
 **Critérios de aceite**
 - O total de vagas reservadas e confirmadas nunca ultrapassa a capacidade (ADR-007).
 - Testes concorrentes com carga próxima e muito acima da capacidade não produzem overbooking.
-- Toda reserva pendente tem prazo de expiração `expiresAt = min(agora + REGISTRATION_TTL, limite da atividade)`, em que `REGISTRATION_TTL` é configurável (padrão 15 minutos) e o limite da atividade é `registrationClosesAt` (ou `startsAt`, se ausente). Se o prazo resultante já tiver passado, a inscrição é rejeitada com 422 (inscrições encerradas). A mesma regra vale para promoção da lista de espera.
+- Toda reserva pendente tem prazo de expiração `expiresAt = min(agora + REGISTRATION_TTL, limite da atividade)`, em que `REGISTRATION_TTL` é configurável (padrão 15 minutos) e o limite da atividade é `registrationClosesAt` (obrigatório e no máximo igual a `startsAt`, RF03). Se o prazo resultante já tiver passado, a inscrição é rejeitada com 422 (inscrições encerradas). A mesma regra vale para promoção da lista de espera.
 - Sem vaga e com lista de espera habilitada, a inscrição entra em `WAITLISTED`; sem lista de espera, a solicitação é rejeitada com 409.
 - Cancelamento, recusa ou expiração libera a vaga e promove o primeiro da fila (FIFO): atividade gratuita → `CONFIRMED`; paga → `PENDING_PAYMENT` com novo prazo e nova solicitação de pagamento.
 - Aumento de capacidade promove da lista de espera, em FIFO, até preencher as vagas novas (ADR-007).
@@ -225,7 +227,7 @@ Prover uma interface web (Next.js, ADR-010) para os fluxos principais.
 - **RN05 — Notificações desacopladas:** falhas de notificação não desfazem inscrição confirmada.
 - **RN06 — Certificados:** emitidos apenas após o término da atividade e para participantes com check-in.
 - **RN07 — Segurança:** participantes acessam os próprios dados; organizadores administram apenas eventos de suas organizações.
-- **RN08 — Prazo da cobrança:** o vencimento da cobrança coincide com o prazo de expiração da reserva (`expiresAt`), e esse prazo NÃO DEVE ultrapassar o limite definido pela atividade (`registrationClosesAt`, ou `startsAt` se ausente). Nenhuma cobrança permanece pagável além do prazo em que a vaga é mantida.
+- **RN08 — Prazo da cobrança:** o vencimento da cobrança coincide com o prazo de expiração da reserva (`expiresAt`), e esse prazo NÃO DEVE ultrapassar o limite definido pela atividade (`registrationClosesAt`). Nenhuma cobrança permanece pagável além do prazo em que a vaga é mantida.
 
 ## 8. Fluxos e máquinas de estado
 

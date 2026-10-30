@@ -10,11 +10,19 @@
 
 **Rastreabilidade** (PRD §12.1, constituição): RF02 (eventos, exceto cancelar evento, que é a S7) · RF03 (programação, exceto cancelar atividade, que é a S7) · RF01 (papéis e autorização) · RN07 · RQ06, RQ07, RQ08 (parte transversal) · ADR-002, ADR-004, ADR-006, ADR-008, ADR-009, ADR-011, ADR-012 · Testes: **T01** (parte do Núcleo), **T11, T12, T14, T15, T21, T29** · Prioridade: P1 · Depende de: nenhuma. É a base das specs S2, S11 e S12.
 
+## Clarifications
+
+### Session 2026-10-29
+
+- Q: A S1 entrega API do `ADMIN` para organizações e vínculos, ou eles vêm só do seed? → A: Só do seed (opção B). O seed grava `organization.member-added.v1` na outbox; não há API do `ADMIN` na S1.
+- Q: A janela de inscrição é obrigatória e o encerramento vai no máximo até o início da atividade? → A: Sim (opção A): `registrationOpensAt` e `registrationClosesAt` obrigatórios, com abertura < encerramento ≤ início da atividade; PRD (RF03, RN08) ajustado.
+- Q: Depois de publicada, quais campos da atividade continuam editáveis? → A: Opção C: edição livre até a abertura das inscrições (`registrationOpensAt`); a partir dela, só capacidade e encerramento das inscrições; PRD (RF03) ajustado.
+
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - Organizador cria, edita e publica eventos (Priority: P1)
 
-Um organizador autenticado, membro de uma organização, cria um evento com título, descrição pública e período. O evento nasce não publicado e só é visível aos membros da organização. O organizador pode editá-lo, publicá-lo (passando a aparecer na consulta pública). O cancelamento do evento é da S7.
+Um organizador autenticado, membro de uma organização, cria um evento com título, descrição pública e período. O evento nasce não publicado e só é visível aos membros da organização. O organizador pode editá-lo e publicá-lo (passando a aparecer na consulta pública). O cancelamento do evento é da S7.
 
 **Why this priority**: sem evento publicado não há atividade, inscrição nem interface a demonstrar. É a primeira fatia vertical do sistema.
 
@@ -42,11 +50,13 @@ Dentro de um evento, o organizador cadastra atividades com título, horário, pr
 **Acceptance Scenarios**:
 
 1. **Given** um evento da organização do organizador, **When** cadastra uma atividade com dados válidos, **Then** a atividade nasce não publicada e pertence ao evento.
-2. **Given** dados com término antes do início, capacidade menor que 1, preço negativo ou janela de inscrição invertida, **When** o organizador tenta salvar, **Then** a operação é recusada com um erro por campo e nada é persistido.
+2. **Given** dados com término antes do início, capacidade menor que 1, preço negativo, janela de inscrição ausente, invertida ou com encerramento depois do início da atividade, **When** o organizador tenta salvar, **Then** a operação é recusada com um erro por campo e nada é persistido.
 3. **Given** uma atividade não publicada de um evento publicado, **When** o organizador a publica, **Then** ela passa a constar da consulta pública e `activity.published.v1` é publicado com o estado completo da atividade.
 4. **Given** uma atividade em evento não publicado, **When** o organizador tenta publicá-la, **Then** a operação é recusada como conflito de estado.
-5. **Given** uma atividade publicada, **When** o organizador altera horário, preço, capacidade, janela ou lista de espera, **Then** `activity.updated.v1` é publicado com o estado completo e uma versão de agregado maior que a anterior.
-6. **Given** uma atividade fora do período do evento, **When** o organizador tenta salvá-la, **Then** a operação é recusada com erro no campo correspondente.
+5. **Given** uma atividade publicada cujas inscrições ainda não abriram, **When** o organizador altera qualquer campo com dados válidos, **Then** `activity.updated.v1` é publicado com o estado completo e uma versão de agregado maior que a anterior.
+6. **Given** uma atividade publicada cujas inscrições já abriram, **When** o organizador altera capacidade ou encerramento das inscrições com dados válidos, **Then** a alteração é aceita e `activity.updated.v1` é publicado.
+7. **Given** uma atividade publicada cujas inscrições já abriram, **When** o organizador tenta alterar título, horário, preço, abertura das inscrições ou lista de espera, **Then** a operação é recusada como conflito de estado (409) e nada muda.
+8. **Given** uma atividade fora do período do evento, **When** o organizador tenta salvá-la, **Then** a operação é recusada com erro no campo correspondente.
 
 ---
 
@@ -85,21 +95,20 @@ Toda operação, exceto a consulta pública de itens publicados (que ainda exige
 
 ---
 
-### User Story 5 - Administrador gerencia organizações e vínculos (Priority: P1)
+### User Story 5 - Organizador vê as próprias organizações, vindas do seed (Priority: P1)
 
-O administrador cria organizações e vincula ou desvincula organizadores a elas. O vínculo organizador↔organização é dado do Núcleo, define quem administra os eventos de cada organização e é publicado para os serviços que autorizam organizadores (Inscrições e Relatórios).
+Organizações e vínculos organizador↔organização vêm dos dados de seed do Núcleo; não há operação de administração nesta spec. O seed registra cada vínculo como `organization.member-added.v1` na outbox, para que os serviços que autorizam organizadores (Inscrições e Relatórios) construam suas réplicas. O organizador lista as organizações de que é membro.
 
-**Why this priority**: sem o vínculo, o organizador não consegue criar evento (RN07). Os dados de seed cobrem o uso inicial; a operação e os eventos `organization.*` são o que S2 replica.
+**Why this priority**: sem o vínculo, o organizador não consegue criar evento (RN07), e a S2 precisa dos eventos `organization.*` para replicar o vínculo.
 
-**Independent Test**: como `ADMIN`, criar uma organização, vincular um organizador e ver `organization.member-added.v1`; como esse organizador, listar as próprias organizações e criar um evento; desvincular e ver que a criação passa a ser recusada.
+**Independent Test**: subir o ambiente do zero, ver uma mensagem `organization.member-added.v1` por vínculo de seed na fila e, como o organizador de seed, listar as próprias organizações e criar um evento em uma delas.
 
 **Acceptance Scenarios**:
 
-1. **Given** um `ADMIN`, **When** cria uma organização com nome válido, **Then** ela passa a existir e pode receber membros.
-2. **Given** uma organização e um usuário com papel `ORGANIZER`, **When** o `ADMIN` os vincula, **Then** o usuário passa a administrar os eventos da organização e `organization.member-added.v1` é publicado.
-3. **Given** um vínculo existente, **When** o `ADMIN` o remove, **Then** o usuário perde o acesso e `organization.member-removed.v1` é publicado.
-4. **Given** um organizador, **When** lista as próprias organizações, **Then** recebe só aquelas de que é membro.
-5. **Given** um usuário sem papel `ADMIN`, **When** tenta criar organização ou vincular membros, **Then** é recusado com 403.
+1. **Given** o ambiente recém-criado, **When** o seed roda, **Then** as organizações e os vínculos de seed existem e cada vínculo é publicado como `organization.member-added.v1`.
+2. **Given** o seed já aplicado, **When** o Núcleo reinicia, **Then** o seed não duplica organizações, vínculos nem eventos.
+3. **Given** um organizador, **When** lista as próprias organizações, **Then** recebe só aquelas de que é membro.
+4. **Given** um usuário sem vínculo, **When** lista as próprias organizações, **Then** recebe uma lista vazia.
 
 ---
 
@@ -142,10 +151,10 @@ Quem clona o repositório sobe o ambiente seguindo o README, com dados de exempl
 
 - Publicar ao mesmo tempo, de dois pedidos concorrentes, o mesmo evento ou atividade: uma única transição e um único evento de domínio.
 - Alterar a capacidade de uma atividade publicada para um valor menor do que as vagas já ocupadas: o Núcleo aceita (não conhece reservas) e publica o estado completo; o tratamento do conflito é de Inscrições (S2/S3, T27).
+- Pedido de edição de atividade com inscrições abertas que mistura campos permitidos e travados: recusado por inteiro (409), sem aplicação parcial.
 - Alterar o período de um evento de modo que atividades existentes fiquem fora dele: recusado com erro de validação.
 - Evento ou atividade inexistente, ou rascunho de outra organização: "não encontrado", sem distinguir os dois casos.
 - Token válido de usuário sem nenhum dos três papéis: tratado como papel insuficiente.
-- Remover o único vínculo de um organizador com eventos em andamento: os eventos permanecem, só ele perde o acesso.
 - Broker indisponível na hora da operação: a operação de negócio é concluída e os eventos aguardam na outbox.
 - Reinício do Núcleo no meio da publicação de um lote: nenhum evento é perdido, e a entrega repetida é tolerada pelos consumidores (idempotência).
 
@@ -163,9 +172,9 @@ Quem clona o repositório sobe o ambiente seguindo o README, com dados de exempl
 
 **Atividades (RF03)**
 
-- **FR-006**: O sistema MUST permitir cadastrar uma atividade vinculada a um evento, com título, início, término, preço (zero = gratuita), capacidade, abertura e encerramento da janela de inscrição e indicador `waitlistEnabled`, inicialmente não publicada.
-- **FR-007**: O sistema MUST recusar atividade com término não posterior ao início, capacidade menor que 1, preço negativo, janela de inscrição invertida ou fora do período da atividade, ou período fora do evento, retornando erros por campo.
-- **FR-008**: O sistema MUST permitir editar uma atividade e publicar `activity.updated.v1` quando ela estiver publicada.
+- **FR-006**: O sistema MUST permitir cadastrar uma atividade vinculada a um evento, com título, início, término, preço (zero = gratuita), capacidade, abertura e encerramento da janela de inscrição (ambos obrigatórios) e indicador `waitlistEnabled`, inicialmente não publicada.
+- **FR-007**: O sistema MUST recusar atividade com término não posterior ao início, capacidade menor que 1, preço negativo, janela de inscrição ausente ou que não respeite `registrationOpensAt` < `registrationClosesAt` ≤ início da atividade, ou período fora do evento, retornando erros por campo.
+- **FR-008**: O sistema MUST permitir editar livremente uma atividade não publicada, ou publicada antes de `registrationOpensAt`; a partir de `registrationOpensAt`, MUST aceitar só mudanças de capacidade e de `registrationClosesAt` e recusar as demais com 409. Toda alteração de atividade publicada MUST publicar `activity.updated.v1`.
 - **FR-009**: O sistema MUST permitir publicar uma atividade apenas se o evento estiver publicado; a operação MUST ser idempotente e publicar `activity.published.v1` com o estado completo.
 - **FR-010**: Cancelar uma atividade NÃO faz parte desta spec (S7, com `activity.cancelled.v1`).
 
@@ -184,9 +193,9 @@ Quem clona o repositório sobe o ambiente seguindo o README, com dados de exempl
 
 **Organizações e vínculos (RF01)**
 
-- **FR-018**: O sistema MUST permitir que um `ADMIN` crie organizações e vincule e desvincule usuários `ORGANIZER`, publicando `organization.member-added.v1` e `organization.member-removed.v1`.
+- **FR-018**: Organizações e vínculos MUST vir apenas dos dados de seed do Núcleo; a S1 MUST NOT expor operação de administração de organizações ou vínculos.
 - **FR-019**: O sistema MUST permitir que um usuário autenticado liste as organizações de que é membro.
-- **FR-020**: O ambiente MUST trazer organizações, vínculos e usuários de seed fictícios para cada papel.
+- **FR-020**: O ambiente MUST trazer organizações, vínculos e usuários de seed fictícios para cada papel; o seed MUST registrar cada vínculo como `organization.member-added.v1` na outbox e MUST ser idempotente (reaplicar não duplica dados nem eventos).
 
 **Eventos de domínio, contratos e confiabilidade (ADR-006, ADR-008)**
 
@@ -207,9 +216,9 @@ Quem clona o repositório sobe o ambiente seguindo o README, com dados de exempl
 ### Key Entities *(include if feature involves data)*
 
 - **Organização**: entidade responsável por eventos; tem identificador e nome.
-- **Vínculo organização↔usuário (membro)**: relaciona um usuário `ORGANIZER` a uma organização; define quem administra os eventos dela.
+- **Vínculo organização↔usuário (membro)**: relaciona um usuário `ORGANIZER` a uma organização; define quem administra os eventos dela. Na S1, vem só do seed.
 - **Evento**: pertence a uma organização; tem título, descrição pública, início, término e estado (não publicado, publicado; cancelado só a partir da S7).
-- **Atividade**: pertence a um evento; tem título, horário, preço (zero = gratuita), capacidade, janela de inscrição, `waitlistEnabled` e estado (não publicada, publicada, cancelada).
+- **Atividade**: pertence a um evento; tem título, horário, preço (zero = gratuita), capacidade, janela de inscrição, `waitlistEnabled` e estado (não publicada, publicada; cancelada só a partir da S7).
 - **Mensagem de saída (outbox)**: registro atômico de um evento de domínio a publicar, com o envelope, o estado da entrega e a versão do agregado.
 
 ## Success Criteria *(mandatory)*
@@ -230,11 +239,11 @@ Quem clona o repositório sobe o ambiente seguindo o README, com dados de exempl
 - Esta é a primeira spec com código: cria o serviço Núcleo, o Gateway e a infraestrutura de contratos e logs; nenhuma outra pasta de serviço é criada (constituição, PRD §12.1).
 - O PRD §12.1 e a matriz de rastreabilidade passam RF02 (cancelar) para a S7 no mesmo PR; a S7 cancela evento e atividade juntos, porque ambos dependem da cascata sobre inscrições (§8.8).
 - O número da pasta da spec (`002`) acompanha o da branch porque `001` já é a S12 (branch remota `feature/001-organizer-web-ui`); o plano de specs do PRD identifica as fatias por S1 a S14, não pelo número da pasta.
-- A S12 publicou um contrato HTTP do Núcleo "a alinhar com a S1"; a S1 o adota como ponto de partida (organizações do usuário, eventos, atividades, publicação, erros no formato de problema HTTP). As operações que a S12 não usa (editar, cancelar evento, consulta pública, administração de organizações) são acrescentadas ao contrato nesta spec. A ordem de integração entre as duas branches é livre; quem entrar depois reconcilia.
+- A S12 publicou um contrato HTTP do Núcleo "a alinhar com a S1"; a S1 o adota como ponto de partida (organizações do usuário, eventos, atividades, publicação, erros no formato de problema HTTP). As operações que a S12 não usa (editar evento e atividade, consulta pública) são acrescentadas ao contrato nesta spec. A ordem de integração entre as duas branches é livre; quem entrar depois reconcilia.
 - A consulta pública (`GET /api/activities`) retorna os dados do Núcleo; a disponibilidade de vagas (T01, segunda metade) é entregue pela S2 e a composição das duas respostas é do cliente (RF04).
 - Publicar um evento não publica suas atividades; cada atividade é publicada à parte, e só em evento publicado.
-- Alterações em atividades publicadas valem para novas inscrições; o efeito sobre inscrições existentes é tratado em S2 e S3.
-- O papel `ADMIN` cria organizações e vínculos, mas não age como organizador de organização da qual não é membro (PRD §5.1).
+- O instante que trava a edição é `registrationOpensAt` da atividade, comparado com o relógio do Núcleo. Mudanças de capacidade e de encerramento depois disso valem para novas inscrições; o efeito sobre inscrições existentes é tratado em S2 e S3 (T27).
+- A gestão de organizações e vínculos pelo `ADMIN` (PRD §5.1) fica fora da S1, porque nenhum teste T01–T35 nem spec do PRD a exige; `organization.member-removed.v1` não é produzido na S1. O `ADMIN` não age como organizador de organização da qual não é membro.
 - Dados pessoais e credenciais ficam só no Keycloak; o Núcleo guarda apenas o `sub` do usuário.
-- O realm do Keycloak, a infraestrutura local (PostgreSQL, RabbitMQ, Nginx) e os usuários de seed por papel já existem no repositório; a spec acrescenta as organizações e vínculos de seed do Núcleo e os clientes de que o Gateway e o Núcleo precisarem.
+- O realm do Keycloak, a infraestrutura local (PostgreSQL, RabbitMQ, Nginx) e os usuários de seed por papel já existem no repositório; a spec acrescenta as organizações e vínculos de seed do Núcleo (vínculos apenas para usuários de seed com papel `ORGANIZER`) e os clientes de que o Gateway e o Núcleo precisarem.
 - Cancelamento de evento e de atividade (S7), cadastro com validação de CPF/CNPJ (S11), inscrições (S2 em diante), notificações (S6) e interfaces (S12 a S14) estão fora desta spec.
