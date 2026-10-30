@@ -1,0 +1,433 @@
+openapi: 3.1.0
+info:
+  title: EventHub Núcleo — eventos e atividades (organizador)
+  version: 0.2.0
+  description: |
+    Contrato HTTP do Núcleo: área do organizador (S12) e consulta pública, edição e regras de domínio (S1).
+    Todas as rotas passam por Nginx -> Gateway (`/api/`) e exigem JWT do Keycloak (ADR-004).
+    O Núcleo valida de novo o token e aplica a autorização por organização (RN07):
+    só membros da organização (`organization_member`) leem rascunhos e alteram eventos e atividades dela.
+    Erros seguem o RFC 9457 (application/problem+json).
+    Nomes de campos seguem o catálogo de eventos do PRD §9.
+servers:
+  - url: /api
+security:
+  - bearerAuth: []
+
+paths:
+  /me/organizations:
+    get:
+      operationId: listMyOrganizations
+      summary: Organizações das quais o usuário autenticado é membro
+      responses:
+        '200':
+          description: Lista (vazia se não for membro de nenhuma)
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/Organization' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+
+  /organizations/{organizationId}/events:
+    parameters:
+      - $ref: '#/components/parameters/OrganizationId'
+    get:
+      operationId: listOrganizationEvents
+      summary: Eventos da organização, em todos os estados (somente membros)
+      responses:
+        '200':
+          description: Lista ordenada por startsAt
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/Event' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    post:
+      operationId: createEvent
+      summary: Cria um evento em DRAFT (requer papel ORGANIZER e ser membro)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/EventInput' }
+      responses:
+        '201':
+          description: Criado
+          headers:
+            Location:
+              schema: { type: string }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Event' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /events:
+    get:
+      operationId: listPublishedEvents
+      summary: Eventos PUBLISHED (consulta pública; qualquer usuário autenticado). Sem paginação no protótipo.
+      responses:
+        '200':
+          description: Lista ordenada por startsAt
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/Event' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+
+  /activities:
+    get:
+      operationId: listPublishedActivities
+      summary: Atividades PUBLISHED de eventos PUBLISHED (consulta pública, RF04). Sem paginação no protótipo.
+      parameters:
+        - name: eventId
+          in: query
+          required: false
+          schema: { type: string, format: uuid }
+      responses:
+        '200':
+          description: Lista ordenada por startsAt
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/Activity' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+
+  /events/{eventId}:
+    parameters:
+      - $ref: '#/components/parameters/EventId'
+    put:
+      operationId: updateEvent
+      summary: |
+        Substitui título, descrição e período (ORGANIZER membro). Não publica evento de domínio.
+        O novo período DEVE conter as atividades não canceladas (400, type .../problems/event-period-conflict).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/EventInput' }
+      responses:
+        '200':
+          description: Evento atualizado
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Event' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409':
+          description: Evento CANCELLED (type .../problems/event-cancelled)
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+    get:
+      operationId: getEvent
+      summary: Detalhe do evento. DRAFT só é visível a membros da organização (404 para os demais).
+      responses:
+        '200':
+          description: Evento
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Event' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /events/{eventId}/publish:
+    parameters:
+      - $ref: '#/components/parameters/EventId'
+    post:
+      operationId: publishEvent
+      summary: DRAFT -> PUBLISHED; idempotente se já PUBLISHED. Publica event.published.v1 pela outbox.
+      responses:
+        '200':
+          description: Evento no estado PUBLISHED
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Event' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409':
+          description: Evento CANCELLED (type .../problems/event-cancelled)
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+
+  /events/{eventId}/activities:
+    parameters:
+      - $ref: '#/components/parameters/EventId'
+    get:
+      operationId: listEventActivities
+      summary: Atividades do evento. Membros veem todos os estados; demais, só PUBLISHED de evento PUBLISHED.
+      responses:
+        '200':
+          description: Lista ordenada por startsAt
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/Activity' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    post:
+      operationId: createActivity
+      summary: Cria uma atividade em DRAFT no evento (requer papel ORGANIZER e ser membro)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ActivityInput' }
+      responses:
+        '201':
+          description: Criada
+          headers:
+            Location:
+              schema: { type: string }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Activity' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409':
+          description: Evento CANCELLED (type .../problems/event-cancelled)
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+
+  /activities/{activityId}:
+    parameters:
+      - $ref: '#/components/parameters/ActivityId'
+    put:
+      operationId: updateActivity
+      summary: |
+        Substitui a atividade (ORGANIZER membro), com as mesmas validações da criação.
+        PUBLISHED e a partir de registrationOpensAt: só capacity e registrationClosesAt podem mudar;
+        outro campo diferente do atual é recusado por inteiro (409, type .../problems/activity-registration-open,
+        com errors[] listando os campos travados). Alteração de atividade PUBLISHED publica activity.updated.v1.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ActivityInput' }
+      responses:
+        '200':
+          description: Atividade atualizada
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Activity' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409':
+          description: |
+            Inscrições já abertas e campo travado alterado (type .../problems/activity-registration-open)
+            ou atividade CANCELLED (type .../problems/activity-cancelled)
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+    get:
+      operationId: getActivity
+      summary: Detalhe da atividade (mesma regra de visibilidade de listEventActivities)
+      responses:
+        '200':
+          description: Atividade
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Activity' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /activities/{activityId}/publish:
+    parameters:
+      - $ref: '#/components/parameters/ActivityId'
+    post:
+      operationId: publishActivity
+      summary: DRAFT -> PUBLISHED; idempotente se já PUBLISHED. Publica activity.published.v1 pela outbox.
+      responses:
+        '200':
+          description: Atividade no estado PUBLISHED
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Activity' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409':
+          description: |
+            Evento não publicado (type .../problems/event-not-published)
+            ou atividade CANCELLED (type .../problems/activity-cancelled)
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+
+  parameters:
+    OrganizationId:
+      name: organizationId
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    EventId:
+      name: eventId
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    ActivityId:
+      name: activityId
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+
+  responses:
+    ValidationError:
+      description: Dados inválidos (type .../problems/validation), com erros por campo
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    Unauthorized:
+      description: Sem token ou token inválido/expirado
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    Forbidden:
+      description: Sem o papel ORGANIZER ou não é membro da organização
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    NotFound:
+      description: Recurso inexistente ou não visível ao usuário
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+
+  schemas:
+    Status:
+      type: string
+      enum: [DRAFT, PUBLISHED, CANCELLED]
+
+    Price:
+      description: Valor em reais com duas casas decimais; "0.00" = gratuita.
+      type: string
+      pattern: '^\d{1,7}\.\d{2}$'
+      examples: ['0.00', '25.50']
+
+    Organization:
+      type: object
+      additionalProperties: false
+      required: [organizationId, name]
+      properties:
+        organizationId: { type: string, format: uuid }
+        name: { type: string, minLength: 1, maxLength: 120 }
+
+    EventInput:
+      type: object
+      additionalProperties: false
+      required: [title, description, startsAt, endsAt]
+      description: endsAt DEVE ser posterior a startsAt (validado pelo Núcleo).
+      properties:
+        title: { type: string, minLength: 1, maxLength: 200 }
+        description: { type: string, minLength: 1, maxLength: 5000 }
+        startsAt: { type: string, format: date-time }
+        endsAt: { type: string, format: date-time }
+
+    Event:
+      type: object
+      additionalProperties: false
+      required: [eventId, organizationId, title, description, startsAt, endsAt, status, publishedAt]
+      properties:
+        eventId: { type: string, format: uuid }
+        organizationId: { type: string, format: uuid }
+        title: { type: string }
+        description: { type: string }
+        startsAt: { type: string, format: date-time }
+        endsAt: { type: string, format: date-time }
+        status: { $ref: '#/components/schemas/Status' }
+        publishedAt: { type: [string, 'null'], format: date-time }
+
+    ActivityInput:
+      type: object
+      additionalProperties: false
+      required: [title, startsAt, endsAt, price, capacity, registrationOpensAt, registrationClosesAt, waitlistEnabled]
+      description: |
+        endsAt > startsAt; registrationOpensAt < registrationClosesAt <= startsAt; capacity >= 1; price >= 0;
+        startsAt e endsAt dentro do período do evento. Violações voltam como erro de validação por campo.
+      properties:
+        title: { type: string, minLength: 1, maxLength: 200 }
+        startsAt: { type: string, format: date-time }
+        endsAt: { type: string, format: date-time }
+        price: { $ref: '#/components/schemas/Price' }
+        capacity: { type: integer, minimum: 1 }
+        registrationOpensAt: { type: string, format: date-time }
+        registrationClosesAt: { type: string, format: date-time }
+        waitlistEnabled: { type: boolean }
+
+    Activity:
+      type: object
+      additionalProperties: false
+      required: [activityId, eventId, organizationId, title, startsAt, endsAt, price, capacity,
+                 registrationOpensAt, registrationClosesAt, waitlistEnabled, status, publishedAt]
+      properties:
+        activityId: { type: string, format: uuid }
+        eventId: { type: string, format: uuid }
+        organizationId: { type: string, format: uuid }
+        title: { type: string }
+        startsAt: { type: string, format: date-time }
+        endsAt: { type: string, format: date-time }
+        price: { $ref: '#/components/schemas/Price' }
+        capacity: { type: integer, minimum: 1 }
+        registrationOpensAt: { type: string, format: date-time }
+        registrationClosesAt: { type: string, format: date-time }
+        waitlistEnabled: { type: boolean }
+        status: { $ref: '#/components/schemas/Status' }
+        publishedAt: { type: [string, 'null'], format: date-time }
+
+    FieldError:
+      type: object
+      required: [field, message]
+      properties:
+        field:
+          type: string
+          description: Nome do campo do corpo da requisição (ex. "endsAt")
+        message: { type: string }
+
+    Problem:
+      type: object
+      description: RFC 9457 Problem Details
+      required: [type, title, status]
+      properties:
+        type:
+          type: string
+          format: uri-reference
+          examples:
+            - https://eventhub.local/problems/validation
+            - https://eventhub.local/problems/event-not-published
+            - https://eventhub.local/problems/event-cancelled
+            - https://eventhub.local/problems/activity-cancelled
+            - https://eventhub.local/problems/activity-registration-open
+            - https://eventhub.local/problems/event-period-conflict
+        title: { type: string }
+        status: { type: integer }
+        detail: { type: string }
+        instance: { type: string }
+        errors:
+          type: array
+          description: Presente em erros de validação (400) e em activity-registration-open (409)
+          items: { $ref: '#/components/schemas/FieldError' }
