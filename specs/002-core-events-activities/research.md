@@ -116,6 +116,7 @@ A stack já está fixada no ADR-012 e os mecanismos nos ADR-003, 004, 006, 008 e
   - O `INSERT ... ON CONFLICT DO NOTHING` roda na transação da criação, antes de inserir o recurso. Assim, retries concorrentes esperam no índice único e só um recurso nasce.
   - O corpo do 201 original é guardado e repetido, porque "resposta original" não pode mudar se o recurso foi editado depois.
   - Mesma chave com pedido diferente (rota, evento pai ou corpo) → 422 `idempotency-key-reuse`. Escolha do plano, porque a spec deixou em aberto; é o comportamento de Stripe e IETF `Idempotency-Key`.
+  - Ordem: a autorização (papel, vínculo e visibilidade do evento pai, R4) vem **antes** da consulta à chave. Quem perdeu a permissão recebe 403/404 e nunca a resposta guardada. A repetição devolve o mesmo 201, o mesmo corpo e o mesmo `Location`, montado a partir de `resource_id`.
   - Falha de validação ou de autorização desfaz a transação e não consome a chave.
   - Sem expiração na S1. Fica marcado `ponytail:` no código: job de limpeza se a tabela crescer.
 - **Por quê:** a constituição (III) pede comandos idempotentes e o clique duplo ou o retry de rede duplicaria rascunhos. Seguir o padrão do ADR-007 (`UNIQUE (participant_id, idempotency_key)`) mantém um só mecanismo para o projeto.

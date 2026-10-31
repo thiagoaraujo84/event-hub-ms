@@ -35,7 +35,7 @@ Os contratos são JSON Schema (eventos) e o OpenAPI que a S12 começou, estendid
 
 **Project Type**: web services (gateway + microsserviço), com contratos compartilhados.
 
-**Performance Goals**: nenhuma meta na S1. O RQ02 é P2 e fica para relatório. O SC-001 (criar e publicar em menos de 2 min) é de usabilidade da API.
+**Performance Goals**: nenhuma meta na S1. O RQ02 é P2 e fica para relatório. O SC-001 (criar e publicar em menos de 2 min) é medido à mão com `curl` nos passos 3, 4 e 6 do quickstart (T072).
 
 **Constraints**:
 - O publicador da outbox só marca a linha depois do confirm (T29).
