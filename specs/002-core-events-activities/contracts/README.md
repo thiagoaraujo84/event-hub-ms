@@ -2,7 +2,7 @@
 
 Os contratos ficam na raiz do repositório, não nesta pasta. Eles são compartilhados entre specs e linguagens (ADR-008, PRD §9.1).
 
-## HTTP: `contracts/http/core.openapi.yaml` (v0.2.0)
+## HTTP: `contracts/http/core.openapi.yaml` (v0.3.0)
 
 O ponto de partida é a v0.1.0 da S12 (research R1). A S1 acrescenta:
 
@@ -12,6 +12,8 @@ O ponto de partida é a v0.1.0 da S12 (research R1). A S1 acrescenta:
 | `listPublishedActivities` | `GET /api/activities?eventId=` | Só `PUBLISHED`, de evento `PUBLISHED` (RF04) |
 | `updateEvent` | `PUT /api/events/{eventId}` | 400 `event-period-conflict` se alguma atividade ficar fora do período |
 | `updateActivity` | `PUT /api/activities/{activityId}` | 409 `activity-registration-open` (FR-008) |
+
+`createEvent` e `createActivity` ganham o cabeçalho opcional `Idempotency-Key` e a resposta 422 `idempotency-key-reuse` (research R12). As descrições de 403 e 404 passam a refletir a regra: rascunho de organização alheia é 404, recurso publicado é 403.
 
 Também acrescenta a regra `registrationOpensAt < registrationClosesAt <= startsAt` na descrição do `ActivityInput`.
 

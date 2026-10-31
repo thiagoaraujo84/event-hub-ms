@@ -75,6 +75,21 @@ Regra cruzada (aplicação, erro `event-period-conflict` por campo): alterar `st
 
 Índice parcial em (`id`) `WHERE published_at IS NULL`.
 
+## idempotency_key
+
+Deduplica os `POST` de criação de evento e de atividade (FR-001, FR-006). Gravada na mesma transação do recurso criado.
+
+| Coluna | Tipo | Regra |
+|---|---|---|
+| `user_id` | uuid | `sub` do chamador |
+| `key` | varchar(100) | valor do `Idempotency-Key`; 1–100 ASCII imprimíveis |
+| `request_hash` | char(64) | SHA-256 de método + caminho + corpo JSON reserializado com chaves ordenadas |
+| `resource_id` | uuid null | evento ou atividade criada; o `id` é gerado antes do insert e gravado por `UPDATE` na mesma transação |
+| `response_body` | jsonb null | corpo do 201 original, repetido nas chamadas seguintes; gravado por `UPDATE` na mesma transação (nunca nulo depois do commit) |
+| `created_at` | timestamptz | |
+
+PK (`user_id`, `key`). Fluxo: `INSERT ... ON CONFLICT DO NOTHING` antes de criar o recurso; um pedido concorrente com a mesma chave espera a transação do primeiro no índice único e depois lê a linha. Mesmo `request_hash` → repete o 201 original; `request_hash` diferente → 422 `idempotency-key-reuse`. Falha de validação (400) desfaz a transação e não consome a chave. Sem expiração na S1.
+
 ## Máquina de estados (PRD §8.9)
 
 ```text

@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: EventHub Núcleo — eventos e atividades (organizador)
-  version: 0.2.0
+  version: 0.3.0
   description: |
     Contrato HTTP do Núcleo: área do organizador (S12) e consulta pública, edição e regras de domínio (S1).
     Todas as rotas passam por Nginx -> Gateway (`/api/`) e exigem JWT do Keycloak (ADR-004).
@@ -9,6 +9,7 @@ info:
     só membros da organização (`organization_member`) leem rascunhos e alteram eventos e atividades dela.
     Erros seguem o RFC 9457 (application/problem+json).
     Nomes de campos seguem o catálogo de eventos do PRD §9.
+    As criações (`createEvent`, `createActivity`) aceitam o cabeçalho opcional `Idempotency-Key` (S1, FR-001, FR-006).
 servers:
   - url: /api
 security:
@@ -49,6 +50,8 @@ paths:
     post:
       operationId: createEvent
       summary: Cria um evento em DRAFT (requer papel ORGANIZER e ser membro)
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
       requestBody:
         required: true
         content:
@@ -67,6 +70,11 @@ paths:
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
+        '422':
+          description: Idempotency-Key já usada com outro pedido (type .../problems/idempotency-key-reuse)
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
 
   /events:
     get:
@@ -181,6 +189,8 @@ paths:
     post:
       operationId: createActivity
       summary: Cria uma atividade em DRAFT no evento (requer papel ORGANIZER e ser membro)
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
       requestBody:
         required: true
         content:
@@ -199,6 +209,11 @@ paths:
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
+        '422':
+          description: Idempotency-Key já usada com outro pedido (type .../problems/idempotency-key-reuse)
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
         '409':
           description: Evento CANCELLED (type .../problems/event-cancelled)
           content:
@@ -295,6 +310,15 @@ components:
       in: path
       required: true
       schema: { type: string, format: uuid }
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: false
+      description: |
+        Opcional. Mesma chave do mesmo usuário e mesmo pedido repete a resposta 201 original, sem criar outro recurso.
+        Mesma chave com pedido diferente (rota, evento pai ou corpo) responde 422 (type .../problems/idempotency-key-reuse).
+        Entre 1 e 100 caracteres ASCII imprimíveis.
+      schema: { type: string, minLength: 1, maxLength: 100, pattern: '^[\x21-\x7E]+$' }
 
   responses:
     ValidationError:
@@ -308,12 +332,12 @@ components:
         application/problem+json:
           schema: { $ref: '#/components/schemas/Problem' }
     Forbidden:
-      description: Sem o papel ORGANIZER ou não é membro da organização
+      description: Sem o papel ORGANIZER, ou recurso publicado de organização da qual não é membro
       content:
         application/problem+json:
           schema: { $ref: '#/components/schemas/Problem' }
     NotFound:
-      description: Recurso inexistente ou não visível ao usuário
+      description: Recurso inexistente ou não visível ao usuário (inclui rascunho de organização alheia, em leitura e em escrita)
       content:
         application/problem+json:
           schema: { $ref: '#/components/schemas/Problem' }
@@ -423,6 +447,7 @@ components:
             - https://eventhub.local/problems/activity-cancelled
             - https://eventhub.local/problems/activity-registration-open
             - https://eventhub.local/problems/event-period-conflict
+            - https://eventhub.local/problems/idempotency-key-reuse
         title: { type: string }
         status: { type: integer }
         detail: { type: string }

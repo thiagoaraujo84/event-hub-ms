@@ -41,10 +41,13 @@ O script `scripts/s1-smoke.sh` obtém tokens dos usuários de seed e executa o r
 5. Criar atividade com `registrationClosesAt` depois de `startsAt` → 400, com erro no campo.
 6. Criar uma atividade gratuita válida e publicá-la → `activity.published.v1` com o estado completo.
 7. Alterar a capacidade → `activity.updated.v1` com `aggregateVersion` maior.
-8. Como `participant@`, criar evento → 403. Como `organizer2@`, publicar ou alterar a atividade da Demo → 403 (T12).
-9. Chamar o Núcleo direto (`docker compose exec gateway curl core:8080/api/events`) com `X-User-Id` forjado e sem token → 401 (FR-016).
+8. Repetir a criação de um evento com a mesma `Idempotency-Key` e o mesmo corpo → 201 com a mesma resposta e um único evento na listagem; mesma chave com corpo diferente → 422.
+9. Como `participant@`, criar evento → 403. Como `organizer2@`, publicar ou alterar a atividade da Demo → 403 (T12).
+10. Chamar o Núcleo direto (`docker compose exec gateway curl core:8080/api/events`) com `X-User-Id` forjado e sem token → 401 (FR-016).
 
 A trava de edição depois de `registrationOpensAt` (409) é validada pelos testes de integração com relógio controlado, não pelo roteiro.
+
+O roteiro cobre também 404 (e não 403) para `organizer2@` tentando publicar um rascunho da Demo.
 
 Para obter tokens, o script usa um cliente de teste criado pela Admin API do Keycloak. O realm versionado não é alterado.
 

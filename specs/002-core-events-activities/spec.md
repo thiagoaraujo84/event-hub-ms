@@ -18,6 +18,16 @@
 - Q: A janela de inscrição é obrigatória e o encerramento vai no máximo até o início da atividade? → A: Sim (opção A): `registrationOpensAt` e `registrationClosesAt` obrigatórios, com abertura < encerramento ≤ início da atividade; PRD (RF03, RN08) ajustado.
 - Q: Depois de publicada, quais campos da atividade continuam editáveis? → A: Opção C: edição livre até a abertura das inscrições (`registrationOpensAt`); a partir dela, só capacidade e encerramento das inscrições; PRD (RF03) ajustado.
 
+### Session 2026-10-30
+
+- Q: Organizador de outra organização que altera ou publica um rascunho: 404 ou 403? → A: Opção A: rascunho de outra organização → 404 em qualquer operação; recurso publicado de outra organização → 403.
+- Q: `POST` de criação de evento e de atividade aceita `Idempotency-Key` para evitar duplicata em retry? → A: Sim (opção B): cabeçalho opcional; mesma chave do mesmo usuário repete a resposta original sem criar outro recurso.
+- Q: O critério "nenhuma credencial no repositório" aceita os valores fictícios do `.env.example`? → A: Sim (opção A): valores fictícios de desenvolvimento, com prefixo `dev-`, são aceitos só no `.env.example`; segredo real ou um `.env` real no repositório conta como ocorrência.
+- Q: Token válido sem nenhum dos três papéis pode usar as consultas públicas? → A: Não (opção A): 403 em todas as rotas, inclusive nas consultas de publicados.
+- Q: `X-Correlation-Id` inválido é substituído ou recusado? → A: Substituído (opção A): valor ausente ou que não seja UUID vira um UUID novo, sem erro; valor UUID válido é mantido.
+- Q: Status HTTP ao editar ou publicar recurso cancelado? → A: 409 (opção A): conflito de estado; membros continuam lendo o recurso cancelado e não membros recebem 404.
+- Q: Mesma `Idempotency-Key` com pedido diferente: 422 ou 409? → A: 422 (opção A), tipo de problema `idempotency-key-reuse`.
+
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - Organizador cria, edita e publica eventos (Priority: P1)
@@ -79,7 +89,7 @@ Participantes (e visitantes autenticados) consultam os eventos publicados e as a
 
 ### User Story 4 - Acesso protegido por autenticação, papel e organização (Priority: P1)
 
-Toda operação, exceto a consulta pública de itens publicados (que ainda exige usuário autenticado), recusa requisições sem token válido, com papel insuficiente ou de organização alheia. A recusa acontece na entrada do sistema e de novo no Núcleo, que não confia em cabeçalhos de identidade enviados pelo cliente.
+Toda operação, inclusive a consulta pública de itens publicados (que exige usuário autenticado com ao menos um dos três papéis), recusa requisições sem token válido, com papel insuficiente ou de organização alheia. A recusa acontece na entrada do sistema e de novo no Núcleo, que não confia em cabeçalhos de identidade enviados pelo cliente.
 
 **Why this priority**: RN07 e RQ07 são P1 e todas as outras specs herdam essa fundação.
 
@@ -89,7 +99,7 @@ Toda operação, exceto a consulta pública de itens publicados (que ainda exige
 
 1. **Given** uma requisição sem token ou com token inválido ou expirado, **When** chega a uma operação protegida, **Then** é recusada com 401 (T11).
 2. **Given** um usuário com papel `PARTICIPANT`, **When** tenta criar ou alterar evento ou atividade, **Then** é recusado com 403 (T12).
-3. **Given** um organizador de outra organização, **When** tenta alterar ou publicar evento ou atividade da organização O, **Then** é recusado e nada muda (T12).
+3. **Given** um organizador de outra organização, **When** tenta alterar ou publicar evento ou atividade da organização O, **Then** é recusado e nada muda: 403 se o recurso está publicado, 404 se é rascunho (T12).
 4. **Given** uma requisição com cabeçalhos de identidade forjados e sem token válido, **When** chega diretamente ao Núcleo, **Then** é recusada.
 5. **Given** um `ADMIN` que não é membro da organização O, **When** tenta editar eventos de O, **Then** é recusado (o administrador não edita eventos de outras organizações).
 
@@ -141,7 +151,7 @@ Quem clona o repositório sobe o ambiente seguindo o README, com dados de exempl
 **Acceptance Scenarios**:
 
 1. **Given** um clone limpo, **When** o README é seguido, **Then** a pilha sobe, o Núcleo responde saudável e os usuários e organizações de seed existem (T14).
-2. **Given** uma requisição sem `X-Correlation-Id`, **When** passa pela entrada, **Then** um identificador é gerado e aparece nos logs do Núcleo e no evento publicado; se o cabeçalho vier preenchido, é mantido.
+2. **Given** uma requisição sem `X-Correlation-Id`, **When** passa pela entrada, **Then** um identificador é gerado e aparece nos logs do Núcleo e no evento publicado; se o cabeçalho vier com um UUID válido, é mantido; se vier com outro valor, é substituído por um UUID novo.
 3. **Given** uma operação executada, **When** os logs são lidos, **Then** são linhas JSON com `correlationId` e registram erros, eventos registrados e publicados.
 4. **Given** o repositório e os logs de uma execução completa, **When** a busca automatizada de segredos roda, **Then** não encontra credenciais, nem dados pessoais nos logs (T21).
 
@@ -150,11 +160,12 @@ Quem clona o repositório sobe o ambiente seguindo o README, com dados de exempl
 ### Edge Cases
 
 - Publicar ao mesmo tempo, de dois pedidos concorrentes, o mesmo evento ou atividade: uma única transição e um único evento de domínio.
+- Criação repetida (retry) com a mesma `Idempotency-Key` do mesmo usuário, inclusive concorrente: um único recurso criado e a mesma resposta nas duas chamadas. Mesma chave com pedido diferente (outro corpo, rota ou evento pai): 422 `idempotency-key-reuse`. Criação sem a chave não é deduplicada.
 - Alterar a capacidade de uma atividade publicada para um valor menor do que as vagas já ocupadas: o Núcleo aceita (não conhece reservas) e publica o estado completo; o tratamento do conflito é de Inscrições (S2/S3, T27).
 - Pedido de edição de atividade com inscrições abertas que mistura campos permitidos e travados: recusado por inteiro (409), sem aplicação parcial.
 - Alterar o período de um evento de modo que atividades existentes fiquem fora dele: recusado com erro de validação.
 - Evento ou atividade inexistente, ou rascunho de outra organização: "não encontrado", sem distinguir os dois casos.
-- Token válido de usuário sem nenhum dos três papéis: tratado como papel insuficiente.
+- Token válido de usuário sem nenhum dos três papéis: papel insuficiente, 403 em todas as rotas (inclusive nas consultas de publicados e em `GET /me/organizations`), exceto a verificação de saúde.
 - Broker indisponível na hora da operação: a operação de negócio é concluída e os eventos aguardam na outbox.
 - Reinício do Núcleo no meio da publicação de um lote: nenhum evento é perdido, e a entrega repetida é tolerada pelos consumidores (idempotência).
 
@@ -164,15 +175,15 @@ Quem clona o repositório sobe o ambiente seguindo o README, com dados de exempl
 
 **Eventos (RF02)**
 
-- **FR-001**: O sistema MUST permitir que um organizador membro de uma organização crie um evento com título, descrição pública, início e término, associado a essa organização e inicialmente não publicado.
+- **FR-001**: O sistema MUST permitir que um organizador membro de uma organização crie um evento com título, descrição pública, início e término, associado a essa organização e inicialmente não publicado. A criação MUST aceitar o cabeçalho opcional `Idempotency-Key`: repetir a mesma chave do mesmo usuário devolve a resposta original, sem criar outro evento.
 - **FR-002**: O sistema MUST permitir editar título, descrição e período de um evento.
 - **FR-003**: O sistema MUST permitir publicar um evento não publicado; a publicação MUST ser idempotente e publicar `event.published.v1` uma única vez.
-- **FR-004**: Cancelar evento NÃO faz parte desta spec (S7, com `event.cancelled.v1`); o estado cancelado existe no modelo e no contrato HTTP, mas nenhuma operação da S1 o produz.
+- **FR-004**: Cancelar evento NÃO faz parte desta spec (S7, com `event.cancelled.v1`); o estado cancelado existe no modelo e no contrato HTTP, mas nenhuma operação da S1 o produz. Criar atividade, editar ou publicar evento ou atividade cancelados MUST responder 409; membros leem o recurso cancelado e não membros recebem 404.
 - **FR-005**: O sistema MUST recusar evento com término não posterior ao início, título ou descrição vazios.
 
 **Atividades (RF03)**
 
-- **FR-006**: O sistema MUST permitir cadastrar uma atividade vinculada a um evento, com título, início, término, preço (zero = gratuita), capacidade, abertura e encerramento da janela de inscrição (ambos obrigatórios) e indicador `waitlistEnabled`, inicialmente não publicada.
+- **FR-006**: O sistema MUST permitir cadastrar uma atividade vinculada a um evento, com título, início, término, preço (zero = gratuita), capacidade, abertura e encerramento da janela de inscrição (ambos obrigatórios) e indicador `waitlistEnabled`, inicialmente não publicada. A criação MUST aceitar o cabeçalho opcional `Idempotency-Key`, com o mesmo efeito do FR-001.
 - **FR-007**: O sistema MUST recusar atividade com término não posterior ao início, capacidade menor que 1, preço negativo, janela de inscrição ausente ou que não respeite `registrationOpensAt` < `registrationClosesAt` ≤ início da atividade, ou período fora do evento, retornando erros por campo.
 - **FR-008**: O sistema MUST permitir editar livremente uma atividade não publicada, ou publicada antes de `registrationOpensAt`; a partir de `registrationOpensAt`, MUST aceitar só mudanças de capacidade e de `registrationClosesAt` e recusar as demais com 409. Toda alteração de atividade publicada MUST publicar `activity.updated.v1`.
 - **FR-009**: O sistema MUST permitir publicar uma atividade apenas se o evento estiver publicado; a operação MUST ser idempotente e publicar `activity.published.v1` com o estado completo.
@@ -180,21 +191,21 @@ Quem clona o repositório sobe o ambiente seguindo o README, com dados de exempl
 
 **Consulta (RF02, RF03, T01)**
 
-- **FR-011**: O sistema MUST listar e detalhar eventos e atividades publicados para qualquer usuário autenticado, sem dados de participantes.
+- **FR-011**: O sistema MUST listar e detalhar eventos e atividades publicados para qualquer usuário autenticado com ao menos um dos três papéis, sem dados de participantes.
 - **FR-012**: O sistema MUST ocultar de não membros rascunhos e, a partir da S7, itens cancelados, respondendo "não encontrado".
 - **FR-013**: O sistema MUST permitir que membros da organização consultem todos os eventos e atividades dela, em qualquer estado.
 
 **Autenticação, papéis e organização (RF01, RN07, RQ07)**
 
 - **FR-014**: O sistema MUST recusar com 401 qualquer operação protegida sem token válido (T11).
-- **FR-015**: O sistema MUST distinguir `PARTICIPANT`, `ORGANIZER` e `ADMIN` e recusar com 403 a operação de papel insuficiente ou de organização alheia (T12).
+- **FR-015**: O sistema MUST distinguir `PARTICIPANT`, `ORGANIZER` e `ADMIN` e recusar com 403 a operação de papel insuficiente ou sobre recurso publicado de organização alheia; sobre rascunho de organização alheia, MUST responder 404 (FR-012) (T12).
 - **FR-016**: O Núcleo MUST validar o token e aplicar a autorização de domínio por conta própria, sem confiar em cabeçalhos de identidade enviados pelo cliente (ADR-004).
 - **FR-017**: Um `ADMIN` MUST NOT editar eventos de organizações das quais não é membro.
 
 **Organizações e vínculos (RF01)**
 
 - **FR-018**: Organizações e vínculos MUST vir apenas dos dados de seed do Núcleo; a S1 MUST NOT expor operação de administração de organizações ou vínculos.
-- **FR-019**: O sistema MUST permitir que um usuário autenticado liste as organizações de que é membro.
+- **FR-019**: O sistema MUST permitir que um usuário autenticado com ao menos um dos três papéis liste as organizações de que é membro.
 - **FR-020**: O ambiente MUST trazer organizações, vínculos e usuários de seed fictícios para cada papel; o seed MUST registrar cada vínculo como `organization.member-added.v1` na outbox e MUST ser idempotente (reaplicar não duplica dados nem eventos).
 
 **Eventos de domínio, contratos e confiabilidade (ADR-006, ADR-008)**
@@ -208,9 +219,9 @@ Quem clona o repositório sobe o ambiente seguindo o README, com dados de exempl
 
 **Observabilidade, segurança e operação (RQ06, RQ07, RQ08)**
 
-- **FR-027**: A entrada MUST gerar `X-Correlation-Id` quando ausente e mantê-lo quando presente; o Núcleo MUST propagá-lo para os logs e para a outbox (ADR-011).
+- **FR-027**: A entrada MUST gerar `X-Correlation-Id` (UUID) quando ausente ou quando o valor recebido não for um UUID válido, sem recusar a requisição, e mantê-lo quando for um UUID válido; o Núcleo MUST propagá-lo para os logs e para a outbox (ADR-011).
 - **FR-028**: Os logs MUST ser estruturados (JSON) com `correlationId` e MUST NOT conter segredos nem dados pessoais (nome, CPF/CNPJ, endereço, e-mail).
-- **FR-029**: Segredos MUST vir de variáveis de ambiente e MUST NOT estar no repositório nem nos logs (T21).
+- **FR-029**: Segredos MUST vir de variáveis de ambiente e MUST NOT estar no repositório nem nos logs (T21). Valores fictícios de desenvolvimento com prefixo `dev-` são permitidos somente em `.env.example` (necessários para subir do zero, FR-030); qualquer outro valor de senha, token ou chave no repositório, e o arquivo `.env` real, contam como ocorrência.
 - **FR-030**: O ambiente MUST subir do zero seguindo o README, com `.env.example` sem segredos reais (T14).
 
 ### Key Entities *(include if feature involves data)*
@@ -232,7 +243,7 @@ Quem clona o repositório sobe o ambiente seguindo o README, com dados de exempl
 - **SC-005**: Rascunhos aparecem em 0% das consultas de não membros.
 - **SC-006**: Uma pessoa externa sobe o ambiente a partir de um clone limpo, seguindo apenas o README, em até 15 minutos (T14).
 - **SC-007**: Para 100% das operações de escrita de uma execução completa, é possível achar o mesmo `correlationId` nos logs da entrada, do Núcleo e no evento publicado.
-- **SC-008**: A busca automatizada por segredos e dados pessoais em repositório e logs retorna 0 ocorrências (T21).
+- **SC-008**: A busca automatizada por segredos e dados pessoais em repositório e logs retorna 0 ocorrências, não contando os valores fictícios `dev-` do `.env.example` (FR-029) (T21).
 
 ## Assumptions
 
@@ -244,6 +255,7 @@ Quem clona o repositório sobe o ambiente seguindo o README, com dados de exempl
 - Publicar um evento não publica suas atividades; cada atividade é publicada à parte, e só em evento publicado.
 - O instante que trava a edição é `registrationOpensAt` da atividade, comparado com o relógio do Núcleo. Mudanças de capacidade e de encerramento depois disso valem para novas inscrições; o efeito sobre inscrições existentes é tratado em S2 e S3 (T27).
 - A gestão de organizações e vínculos pelo `ADMIN` (PRD §5.1) fica fora da S1, porque nenhum teste T01–T35 nem spec do PRD a exige; `organization.member-removed.v1` não é produzido na S1. O `ADMIN` não age como organizador de organização da qual não é membro.
+- O `registrationId` dos logs (constituição VI) só existe a partir da S2, quando houver inscrição; na S1 os logs propagam apenas `correlationId`.
 - Dados pessoais e credenciais ficam só no Keycloak; o Núcleo guarda apenas o `sub` do usuário.
 - O realm do Keycloak, a infraestrutura local (PostgreSQL, RabbitMQ, Nginx) e os usuários de seed por papel já existem no repositório; a spec acrescenta as organizações e vínculos de seed do Núcleo (vínculos apenas para usuários de seed com papel `ORGANIZER`) e os clientes de que o Gateway e o Núcleo precisarem.
 - Cancelamento de evento e de atividade (S7), cadastro com validação de CPF/CNPJ (S11), inscrições (S2 em diante), notificações (S6) e interfaces (S12 a S14) estão fora desta spec.

@@ -28,8 +28,8 @@ A stack já está fixada no ADR-012 e os mecanismos nos ADR-003, 004, 006, 008 e
 
 - **Decisão:** o Núcleo valida o JWT de novo, com a mesma configuração do Gateway. Os papéis vêm de `realm_access.roles` e viram as autoridades `ROLE_PARTICIPANT`, `ROLE_ORGANIZER` e `ROLE_ADMIN`. 401 e 403 saem como `ProblemDetail` (RFC 9457).
 - **Autorização de domínio:** o Núcleo consulta `organization_member` pelo `sub` a cada requisição, sem cache (YAGNI). O organizador precisa do papel `ORGANIZER` e de vínculo com a organização do recurso. O `ADMIN` não tem tratamento especial.
-- **Visibilidade (FR-012):**
-  - Rascunho ou cancelado, para não membro: 404.
+- **Visibilidade (FR-012, FR-015, decidido no clarify de 2026-10-30):**
+  - Rascunho ou cancelado, para não membro, em leitura e em escrita (editar, publicar): 404.
   - Recurso visível (publicado), alterado por não membro ou por quem não tem o papel: 403.
   - Organização inexistente na criação: 404.
 - **Por quê:** responder 404 a quem não pode ver o recurso impede descobrir que ele existe. Responder 403 a quem vê mas não pode alterar atende o T12.
@@ -41,6 +41,7 @@ A stack já está fixada no ADR-012 e os mecanismos nos ADR-003, 004, 006, 008 e
   - Preço: `NUMERIC(9,2)`, trafegado na API e nos eventos como string `"25.50"` (padrão do contrato da S12).
   - Instantes: `timestamptz`, em ISO-8601 UTC.
 - **Versão do agregado:** `version BIGINT` em `event`, `activity` e `organization_member`, incrementada no mesmo `UPDATE ... RETURNING` da mudança. É esse valor que vai para `aggregateVersion` na outbox.
+- **Criação concorrente ou repetida:** ver R12.
 - **Edição concorrente:** a última gravação prevalece, sem `If-Match` (decidido no clarify). A publicação concorrente é segura porque usa `UPDATE ... WHERE status = 'DRAFT'`: só um pedido transita, e só ele grava na outbox.
 - **Relógio:** um `Clock` injetado, para testar a trava de edição por `registrationOpensAt` (FR-008) sem esperar o tempo passar.
 
@@ -53,7 +54,7 @@ A stack já está fixada no ADR-012 e os mecanismos nos ADR-003, 004, 006, 008 e
   - O publicador espera o confirm de cada mensagem com timeout. Só marca `published_at` com ack e sem *return*. Nack, timeout ou *return* deixam a linha pendente e geram log ERROR.
   - A exchange `core.events` (topic, durável) é declarada pelo Núcleo. A routing key é o `type` (`activity.published.v1`).
 - **Consequência:** sem consumidores, nenhuma fila está ligada a `core.events`. Com `mandatory=true`, toda mensagem volta como não roteável e fica pendente até a S2 declarar as filas dela. Esse é o comportamento correto do T29. No ambiente da S1, o quickstart cria uma fila de inspeção ligada a `#`. Enquanto não houver fila ligada, o publicador gera um ERROR por linha a cada ciclo. Fica marcado com um comentário `ponytail:` no código: backoff por linha, se o ruído atrapalhar.
-- **Ordem:** um único publicador por serviço (ADR-006). O lote é ordenado por `created_at, id`.
+- **Ordem:** um único publicador por serviço (ADR-006). O lote é ordenado por `id` (ordem de inserção).
 
 ## R7. Seed
 
@@ -98,3 +99,16 @@ A stack já está fixada no ADR-012 e os mecanismos nos ADR-003, 004, 006, 008 e
 
 - **Decisão:** `GET /api/events` lista os eventos publicados, ordenados por `startsAt`. `GET /api/activities?eventId=` lista as atividades publicadas de eventos publicados. Não há paginação nem busca textual. Fica marcado `ponytail:` no código: paginação por cursor quando o volume exigir.
 - **Por quê:** o RF04 cita `GET /api/activities`, e o volume do protótipo é de dezenas de itens.
+
+## R12. Idempotência da criação (FR-001, FR-006)
+
+- **Decisão:** `Idempotency-Key` opcional em `POST` de evento e de atividade, com a tabela `idempotency_key` (data-model).
+  - A chave vale por usuário (`sub`): PK (`user_id`, `key`).
+  - O `INSERT ... ON CONFLICT DO NOTHING` roda na transação da criação, antes de inserir o recurso. Assim, retries concorrentes esperam no índice único e só um recurso nasce.
+  - O corpo do 201 original é guardado e repetido, porque "resposta original" não pode mudar se o recurso foi editado depois.
+  - Mesma chave com pedido diferente (rota, evento pai ou corpo) → 422 `idempotency-key-reuse`. Escolha do plano, porque a spec deixou em aberto; é o comportamento de Stripe e IETF `Idempotency-Key`.
+  - Falha de validação ou de autorização desfaz a transação e não consome a chave.
+  - Sem expiração na S1. Fica marcado `ponytail:` no código: job de limpeza se a tabela crescer.
+- **Por quê:** a constituição (III) pede comandos idempotentes e o clique duplo ou o retry de rede duplicaria rascunhos. Seguir o padrão do ADR-007 (`UNIQUE (participant_id, idempotency_key)`) mantém um só mecanismo para o projeto.
+- **Alternativas:** deduplicar por conteúdo (título + período), o que impede criar dois eventos legítimos iguais; cabeçalho obrigatório, o que quebra o contrato da S12 (não envia a chave); não ter idempotência, rejeitado no clarify.
+- **Fora de escopo:** `PUT` e `publish` já são idempotentes por natureza (FR-003, FR-009).

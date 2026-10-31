@@ -11,6 +11,7 @@ Esta é a primeira spec com código. Ela cria o **Gateway** (Spring Cloud Gatewa
 - Organizações e vínculos vindos do seed.
 - Eventos e atividades com ciclo `DRAFT → PUBLISHED`, edição (com trava depois de `registrationOpensAt`) e consulta pública.
 - Autorização por papel e por organização (RN07).
+- Criação idempotente (`Idempotency-Key` opcional) para evento e atividade.
 - Outbox com publisher confirms, que publica `event.published.v1`, `activity.published.v1`, `activity.updated.v1` e `organization.member-added.v1` na exchange `core.events`.
 
 Os contratos são JSON Schema (eventos) e o OpenAPI que a S12 começou, estendido aqui. A S1 adota os artefatos de integração da S12 com o mesmo texto (research R1).
@@ -52,12 +53,12 @@ Os contratos são JSON Schema (eventos) e o OpenAPI que a S12 começou, estendid
 |---|---|---|
 | I. Especificação primeiro | As decisões novas (rotas, problemas HTTP, `organizer2`, dependências de teste) entram no PRD, no ADR e na matriz no mesmo PR (ver "Documentação no mesmo PR") | OK |
 | II. Propriedade de dados | O banco `core` é acessado só pelo usuário `core`. Vínculos e papéis vêm do JWT e do banco próprio | OK |
-| III. Assíncrono, idempotente, confiável | A outbox grava na transação do comando. Confirms, `mandatory` e mensagens persistentes. Envelope do ADR-008. `aggregateVersion` monotônico. Publicar duas vezes não gera evento duplicado. Não há consumidores na S1 | OK |
+| III. Assíncrono, idempotente, confiável | Criação idempotente por `Idempotency-Key` (R12); publicação e edição já idempotentes. A outbox grava na transação do comando. Confirms, `mandatory` e mensagens persistentes. Envelope do ADR-008. `aggregateVersion` monotônico. Publicar duas vezes não gera evento duplicado. Não há consumidores na S1 | OK |
 | IV. Invariantes de consistência | A máquina de estados do §8.9 é aplicada com `UPDATE` condicional. Não há reserva de vaga na S1 | OK (sem reserva) |
 | V. Testes e evidências | Test-first. T11, T12, T15 e T29 com Keycloak, PostgreSQL e RabbitMQ reais em contêiner. Sem testar só mocks (tokens reais, não `jwt()`). T14 e T21 por script | OK |
 | VI. Segurança, privacidade, observabilidade | O JWT é validado no Gateway e no Núcleo, sem confiar em cabeçalhos do cliente. Logs JSON com `correlationId`. Segredos em `.env`. Busca automatizada de segredos | OK |
 | Restrições técnicas | Stack do ADR-012, sem troca. As dependências novas são só de teste e ficam justificadas no research R8 e R10, com aprovação pendente | OK, com aprovação pendente |
-| Simplicidade | Sem API de `ADMIN`, sem paginação, sem cache de vínculo, sem `If-Match`. Um único mecanismo de seed (Flyway) | OK |
+| Simplicidade | Sem API de `ADMIN`, sem paginação, sem cache de vínculo, sem `If-Match`, sem expiração de chaves. Um único mecanismo de seed (Flyway) e um único mecanismo de idempotência (tabela com PK por usuário e chave) | OK |
 
 **Pós-design (Phase 1)**: os itens se mantêm. Não há violações a justificar.
 
@@ -82,7 +83,7 @@ specs/002-core-events-activities/
 pom.xml                      # POM pai: BOMs Spring Boot 4.1 + Spring Cloud 2025.1, módulos gateway e core
 mvnw, .mvn/
 contracts/
-├── http/core.openapi.yaml   # v0.2.0 (S12 + S1)
+├── http/core.openapi.yaml   # v0.3.0 (S12 + S1)
 └── events/                  # event.published.v1, activity.published.v1, activity.updated.v1, organization.member-added.v1
 gateway/
 ├── Dockerfile
@@ -99,6 +100,7 @@ core/
     │   ├── organization/    # GET /me/organizations, checagem de vínculo
     │   ├── event/           # comandos e consultas de evento
     │   ├── activity/        # comandos, validação, trava de edição
+    │   ├── idempotency/     # Idempotency-Key das criações (R12)
     │   ├── outbox/          # gravação na transação, publicador com confirms
     │   └── web/             # segurança (JWT, papéis), ProblemDetail, filtro de correlationId
     ├── main/resources/
