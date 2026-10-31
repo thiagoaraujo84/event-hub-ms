@@ -1,0 +1,18 @@
+-- Dados de desenvolvimento (research R7). Os ids de usuário são os ids fixos do realm do Keycloak.
+INSERT INTO organization (id, name) VALUES
+    ('10000000-0000-4000-8000-000000000001', 'Organização Demo'),
+    ('10000000-0000-4000-8000-000000000002', 'Outra Organização');
+
+INSERT INTO organization_member (organization_id, user_id) VALUES
+    ('10000000-0000-4000-8000-000000000001', '00000000-0000-4000-8000-000000000002'),
+    ('10000000-0000-4000-8000-000000000002', '00000000-0000-4000-8000-000000000004');
+
+INSERT INTO outbox (message_id, type, aggregate_id, aggregate_version, payload, correlation_id, occurred_at) VALUES
+    ('20000000-0000-4000-8000-000000000001', 'organization.member-added.v1',
+     '10000000-0000-4000-8000-000000000001:00000000-0000-4000-8000-000000000002', 1,
+     '{"organizationId":"10000000-0000-4000-8000-000000000001","userId":"00000000-0000-4000-8000-000000000002"}',
+     '30000000-0000-4000-8000-000000000001', now()),
+    ('20000000-0000-4000-8000-000000000002', 'organization.member-added.v1',
+     '10000000-0000-4000-8000-000000000002:00000000-0000-4000-8000-000000000004', 1,
+     '{"organizationId":"10000000-0000-4000-8000-000000000002","userId":"00000000-0000-4000-8000-000000000004"}',
+     '30000000-0000-4000-8000-000000000002', now());
