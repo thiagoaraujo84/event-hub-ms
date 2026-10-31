@@ -161,6 +161,7 @@ Usar **Keycloak** com OpenID Connect e tokens JWT.
 - Nome, CPF/CNPJ e endereço do usuário são atributos obrigatórios do perfil no Keycloak. Pagamentos os lê por `sub` com uma service account própria (role `view-users`) para criar o cliente no Asaas e NÃO os persiste. Cada serviço usa credenciais distintas e somente leitura.
 - O CPF/CNPJ é validado, **incluindo os dígitos verificadores**, por uma **SPI de validador do User Profile** do Keycloak, em módulo Maven próprio (`keycloak-spi/`) copiado para `/opt/keycloak/providers/` da imagem. O atributo `cpfCnpj` do realm passa a usar esse validador em vez de apenas o padrão de formato. A SPI DEVE ser compilada para a versão de Java do contêiner do Keycloak (a verificar na implementação) e é entregue em spec própria; até lá o realm valida só o formato.
 - O vínculo organizador↔organização NÃO fica no Keycloak: reside no Núcleo (`organization_member`), chaveado pelo `sub` do JWT. O Núcleo é a fonte de verdade da propriedade de eventos.
+- **Realm de desenvolvimento.** Os usuários de seed têm `id` fixo (PRD §5.2), para que o seed do Núcleo vincule o organizador a uma organização. `organizer2@eventhub.local` (`…0004`) é o organizador da "Outra Organização" nos testes de acesso entre organizações. O cliente `eventhub-web` aceita também `http://localhost:3000/*` como redirect e `http://localhost:3000` como web origin, **somente para desenvolvimento** com `next dev` fora do Compose; o realm é local e não há realm de produção.
 
 ### Alternativas consideradas
 1. Autenticação em cada serviço.
@@ -341,6 +342,7 @@ Todo evento usa um **envelope JSON**:
 Relatórios guarda o **último estado por inscrição** e calcula os indicadores por agregação em consulta, sem contadores incrementais, que seriam corrompidos por eventos fora de ordem.
 - O catálogo de eventos e seus payloads é mantido no PRD §9.
 - O contrato executável de cada tipo de evento é um **JSON Schema** em `contracts/events/<type>.json` (por exemplo, `registration.confirmed.v1.json`). Produtores e consumidores, em Java e em Python, DEVEM validar seus payloads contra o mesmo arquivo nos testes. Não há geração de código a partir dos schemas.
+- **Contratos HTTP.** As APIs expostas pelo Gateway são descritas em OpenAPI 3.1 em `contracts/http/<serviço>.openapi.yaml` (primeiro: `core.openapi.yaml`, do Núcleo), com erros RFC 9457 (Problem Details) e `errors[{field, message}]` em validação. O produtor valida suas respostas e o consumidor valida o que recebe contra o mesmo arquivo nos testes. O frontend gera seus tipos TypeScript a partir do contrato (`openapi-typescript`) e confere no CI que estão atualizados.
 
 ### Alternativas consideradas
 1. Envelope JSON próprio, com um JSON Schema por tipo validado nos testes (escolhida).
@@ -496,6 +498,8 @@ A primeira spec exige fixar linguagens, versões e bibliotecas para que os servi
 | Testes | pytest e Testcontainers |
 
 **Frontend:** Next.js 16.x (ADR-010). A versão do Node é fixada na spec do frontend.
+
+**Bibliotecas de teste do Núcleo e do Gateway (S1, aprovadas):** `testcontainers-keycloak` 4.4.0 (Keycloak real nos testes de integração), `com.networknt:json-schema-validator` 2.0.1 (payloads de eventos contra `contracts/events/`; a 3.x usa Jackson 3 e conflita com o validador de OpenAPI), `swagger-request-validator-core` 3.0.0 (respostas HTTP contra `contracts/http/`, publicado hoje como `openapi-request-validator-core`) e o contêiner `zricethezav/gitleaks` em `scripts/check-secrets.sh`. Spring Boot 4.1.2 com Spring Cloud 2025.1.4 (a linha Spring Cloud ainda é construída sobre o Boot 4.0; o Gateway WebMVC foi verificado com os testes da S1).
 
 Bibliotecas já decididas em outros ADRs: `spring-security-oauth2-resource-server` e PyJWT (ADR-004), logging nativo do Spring Boot e `structlog` (ADR-011), JSON Schema em `contracts/events/` (ADR-008).
 

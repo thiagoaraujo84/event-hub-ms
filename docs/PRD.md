@@ -70,7 +70,7 @@ Os papéis são realm roles do Keycloak (ADR-004).
 - O Gateway valida o JWT; cada serviço DEVE validá-lo novamente e aplicar a autorização de negócio. Cabeçalhos de identidade enviados pelo cliente NÃO DEVEM ser confiados.
 - O identificador do usuário é o claim `sub`. Papéis gerais vêm do token; o vínculo organizador↔organização é dado do **Núcleo** (`organization_member`) e é replicado por evento para os serviços que precisam autorizar organizadores (Inscrições e Relatórios; §9).
 - A rota do webhook do Asaas é a única rota pública que **não** exige JWT; ela é autenticada pelo token de webhook (§16).
-- O realm do Keycloak é versionado como JSON, com usuários de seed para cada papel, sem credenciais reais, e configurado para usar o **e-mail como login** (username).
+- O realm do Keycloak é versionado como JSON, com usuários de seed para cada papel, sem credenciais reais, e configurado para usar o **e-mail como login** (username). Os usuários de seed têm `id` (o `sub`) fixo, para que o seed do Núcleo vincule o organizador a uma organização: `participant@eventhub.local` = `00000000-0000-4000-8000-000000000001`, `organizer@eventhub.local` = `00000000-0000-4000-8000-000000000002`, `admin@eventhub.local` = `00000000-0000-4000-8000-000000000003`. Um segundo organizador, `organizer2@eventhub.local` = `00000000-0000-4000-8000-000000000004`, é membro da organização "Outra Organização" (`10000000-0000-4000-8000-000000000002`), para provar o isolamento entre organizações (T12). O seed do Núcleo cria a organização "Organização Demo" (`10000000-0000-4000-8000-000000000001`) com o organizador de seed como membro.
 - Notificações usa um cliente confidencial com service account (client credentials) e a role `view-users`, para resolver o e-mail por `sub`. O segredo vem de variável de ambiente.
 - O perfil do usuário no Keycloak (User Profile) tem como atributos obrigatórios no cadastro: nome, CPF/CNPJ e endereço. Pagamentos usa um cliente confidencial próprio, também com service account e role `view-users`, para ler esses dados por `sub` no momento de criar a cobrança. O segredo vem de variável de ambiente. Cada serviço usa credenciais distintas, e a role NÃO DEVE conceder escrita.
 - Pagamentos NÃO DEVE persistir nome, CPF/CNPJ nem endereço: guarda somente o vínculo `participantId` → identificador do cliente no Asaas.
@@ -100,6 +100,7 @@ Permitir criar, editar, publicar e cancelar eventos, associados à organização
 - Eventos não publicados não aparecem na consulta pública.
 - Um organizador não altera eventos de outra organização.
 - Publicar ou cancelar um evento publica os eventos correspondentes (§9).
+- O evento nasce `DRAFT` e passa a `PUBLISHED` por ação explícita (§8.9). As operações HTTP estão em `contracts/http/core.openapi.yaml` (§9.1).
 
 ### RF03 — Programação · P1 · Planejado
 Permitir cadastrar atividades vinculadas a eventos, com horários, responsáveis, locais e regras de inscrição.
@@ -110,6 +111,7 @@ Permitir cadastrar atividades vinculadas a eventos, com horários, responsáveis
 - Dados inválidos ou incompatíveis com as regras de domínio são rejeitados (por exemplo, término antes do início, capacidade menor que 1, preço negativo). A janela de inscrição é obrigatória, com `registrationOpensAt` < `registrationClosesAt` ≤ `startsAt`.
 - Uma atividade publicada é editável livremente até `registrationOpensAt`; a partir daí, só `capacity` e `registrationClosesAt` podem mudar, e alterar os demais campos é recusado como conflito de estado (409).
 - Publicar, alterar ou cancelar uma atividade publica `activity.*` (§9). Reduzir a capacidade abaixo das vagas já ocupadas é aceito pelo Núcleo (que não conhece as reservas), mas Inscrições mantém `capacity` igual às vagas ocupadas, registra WARN e publica `activity.capacity-conflict.v1` (ADR-007); a interface do organizador exibe o conflito.
+- A atividade nasce `DRAFT` e só pode ser publicada se o evento estiver `PUBLISHED` (§8.9).
 
 ### RF04 — Consulta e busca · P1 · Planejado
 Permitir consultar eventos publicados, programação, vagas e detalhes das atividades.
@@ -310,6 +312,18 @@ Estados no serviço Pagamentos: `PENDING_CREATION`, `CHARGE_CREATED`, `APPROVED`
 3. Pagamentos remove as cobranças pendentes (§8.2) e Notificações avisa os participantes.
 4. Não há reembolso (§4): inscrições pagas e confirmadas são canceladas sem devolução automática do valor, que é tratada fora do sistema.
 
+### 8.9 Publicação de evento e atividade
+
+Estados de evento e de atividade no Núcleo: `DRAFT`, `PUBLISHED`, `CANCELLED`.
+
+| De | Para | Condição | Efeito |
+|---|---|---|---|
+| (novo) | `DRAFT` | criação por organizador membro da organização | nenhum evento publicado |
+| `DRAFT` | `PUBLISHED` | ação de publicar; para atividade, o evento DEVE estar `PUBLISHED` | `event.published.v1` ou `activity.published.v1` pela outbox |
+| `DRAFT` ou `PUBLISHED` | `CANCELLED` | cancelamento (RF02, RF03) | `event.cancelled.v1` ou `activity.cancelled.v1` |
+
+Publicar algo já `PUBLISHED` é idempotente: responde 200 com o recurso e não publica outro evento. Publicar algo `CANCELLED`, ou uma atividade de evento não publicado, é recusado com 409. `CANCELLED` é terminal. Rascunhos só são visíveis a membros da organização.
+
 ## 9. Eventos e contratos
 
 O envelope e as regras de versionamento estão no ADR-008. Todos os eventos incluem `messageId`, `type`, `occurredAt`, `correlationId`, `aggregateId` e `aggregateVersion`; identificadores de domínio, como `registrationId`, ficam no payload. O payload DEVE ser mínimo e sem dados pessoais além de identificadores. A ordem de consumo não é garantida: réplicas e projeções aplicam um evento só se `aggregateVersion` for maior que a versão local (ADR-008), e por isso os eventos `activity.*` e `organization.*` carregam o estado completo do agregado. Os serviços que usam outbox (ADR-006) são Núcleo, Inscrições e Pagamentos. O contrato executável de cada evento é o JSON Schema correspondente em `contracts/events/` (ADR-008), validado nos testes dos produtores e dos consumidores.
@@ -332,6 +346,10 @@ O envelope e as regras de versionamento estão no ADR-008. Todos os eventos incl
 | `payment.rejected.v1` | Pagamentos | Inscrições, Notificações, Relatórios | `registrationId`, `paymentId`, `reason` |
 
 Inscrições e Certificados mantêm réplicas locais construídas por estes eventos (ADR-009); Relatórios mantém projeções. Nenhum desses serviços consulta o banco de outro.
+
+### 9.1 Contratos HTTP
+
+As operações HTTP expostas pelo Gateway são descritas em OpenAPI 3.1 em `contracts/http/` (ADR-008), com erros no formato RFC 9457 (Problem Details, `application/problem+json`) e, em erros de validação, a lista `errors[{field, message}]`. Os nomes de campos seguem o catálogo acima. O primeiro contrato é `contracts/http/core.openapi.yaml` (Núcleo: organizações do usuário, eventos e atividades do organizador), validado nos testes do consumidor (UI, S12) e do produtor (Núcleo, S1).
 
 ## 10. Requisitos de qualidade
 
@@ -498,8 +516,8 @@ Os testes automatizados de pagamento usam um **stub do Asaas** que dispara o web
 | Requisito | Serviço(s) | ADR | Testes | Spec |
 |---|---|---|---|---|
 | RF01 | Keycloak, Gateway, todos | 004 | T11, T12, T25 | S1, S11 |
-| RF02 | Núcleo | 001, 004 | T12 | S1, S7 |
-| RF03 | Núcleo, Inscrições (capacidade) | 001, 007, 009 | T01, T27, T30 | S1, S7 |
+| RF02 | Núcleo | 001, 004, 008 | T12, T33 | S1, S7, S12 |
+| RF03 | Núcleo, Inscrições (capacidade) | 001, 007, 008, 009 | T01, T27, T30, T33 | S1, S7, S12 |
 | RF04 | Núcleo, Inscrições (disponibilidade) | 001, 009 | T01 | S1, S2 |
 | RF05 | Inscrições | 005, 007 | T02, T16 | S2, S3 |
 | RF06 | Inscrições | 007, 009 | T08, T18, T27 | S2, S3 |

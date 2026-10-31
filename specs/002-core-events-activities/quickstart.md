@@ -73,3 +73,9 @@ Resultado esperado:
 - `check-secrets.sh` termina com zero ocorrências.
 
 Referências: [data-model.md](data-model.md), [contracts/README.md](contracts/README.md).
+
+## Resultado da verificação (2026-10-31)
+
+- `docker compose down -v && docker compose up -d --build --wait` do zero: 7 min 14 s na primeira execução, com download de imagens e build das duas imagens Java (limite de 15 min, T14/SC-006). Sem cache de build e com o healthcheck correto, a subida leva cerca de 30 s.
+- `scripts/s1-smoke.sh`: todos os passos 1 a 10 e o `correlationId` ponta a ponta passaram, em 6,6 s no total (SC-001: passos 3, 4 e 6 muito abaixo de 2 min).
+- `scripts/check-secrets.sh`: nenhuma ocorrência. O gitleaks detecta um token plantado e o script falha com `.env` versionado.
