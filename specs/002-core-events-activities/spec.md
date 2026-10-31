@@ -8,7 +8,7 @@
 
 **Input**: User description: "S1"
 
-**Rastreabilidade** (PRD §12.1, constituição): RF02 (eventos, exceto cancelar evento, que é a S7) · RF03 (programação, exceto cancelar atividade, que é a S7) · RF01 (papéis e autorização) · RN07 · RQ06, RQ07, RQ08 (parte transversal) · ADR-002, ADR-004, ADR-006, ADR-008, ADR-009, ADR-011, ADR-012 · Testes: **T01** (parte do Núcleo), **T11, T12, T14, T15, T21, T29** · Prioridade: P1 · Depende de: nenhuma. É a base das specs S2, S11 e S12.
+**Rastreabilidade** (PRD §12.1, constituição): RF02 (eventos, exceto cancelar evento, que é a S7) · RF03 (programação, exceto cancelar atividade, que é a S7) · RF01 (papéis e autorização) · RN07 · RQ06, RQ07, RQ08 (parte transversal) · ADR-002, ADR-004, ADR-006, ADR-008, ADR-003, ADR-011, ADR-012 · Testes: **T01** (parte do Núcleo), **T11, T12, T14, T15, T21, T29** · Prioridade: P1 · Depende de: nenhuma. É a base das specs S2, S11 e S12.
 
 ## Clarifications
 
@@ -28,7 +28,7 @@
 - Q: Status HTTP ao editar ou publicar recurso cancelado? → A: 409 (opção A): conflito de estado; membros continuam lendo o recurso cancelado e não membros recebem 404.
 - Q: Mesma `Idempotency-Key` com pedido diferente: 422 ou 409? → A: 422 (opção A), tipo de problema `idempotency-key-reuse`.
 - Q: Usuário sem o papel `ORGANIZER` (`PARTICIPANT` ou `ADMIN`) que altera ou publica um rascunho: 404 ou 403? → A: Opção A: a regra de visibilidade vem antes do papel; rascunho (e cancelado, a partir da S7) que o chamador não é membro para ver → 404 em qualquer escrita; papel insuficiente → 403 só em recurso publicado e em criações.
-- Q: `Idempotency-Key` malformada: recusar com 400 ou ignorar a chave? → A: Opção A: 400 (tipo `validation`), nada é criado; chave válida = 1 a 100 caracteres ASCII imprimíveis.
+- Q: `Idempotency-Key` malformada: recusar com 400 ou ignorar a chave? → A: Opção A: 400 (tipo `validation`), nada é criado; chave válida = 1 a 100 caracteres ASCII imprimíveis sem espaço (0x21–0x7E).
 - Q: Não membro (inclusive `PARTICIPANT`) que cria atividade em evento ainda rascunho: 404 ou 403? → A: Opção A: 404, porque o evento pai é o recurso alterado e a visibilidade vem antes do papel; evento pai publicado → 403 para papel insuficiente ou organização alheia.
 - Q: `ORGANIZER` que cria evento em organização existente da qual não é membro: 403 ou 404? → A: Opção A: 403; 404 só se a organização não existe.
 
@@ -181,7 +181,7 @@ Quem clona o repositório sobe o ambiente seguindo o README, com dados de exempl
 
 **Eventos (RF02)**
 
-- **FR-001**: O sistema MUST permitir que um organizador membro de uma organização crie um evento com título, descrição pública, início e término, associado a essa organização e inicialmente não publicado. A criação MUST aceitar o cabeçalho opcional `Idempotency-Key`: repetir a mesma chave do mesmo usuário devolve a resposta original, sem criar outro evento. Chave malformada (vazia, com mais de 100 caracteres ou fora de ASCII imprimível) MUST ser recusada com 400, sem criar nada. A resposta repetida tem o mesmo status (201), o mesmo corpo guardado e o mesmo `Location`. A autorização é avaliada antes da repetição: quem perdeu o papel ou o vínculo recebe 403/404, nunca a resposta guardada. As chaves não expiram na S1.
+- **FR-001**: O sistema MUST permitir que um organizador membro de uma organização crie um evento com título, descrição pública, início e término, associado a essa organização e inicialmente não publicado. A criação MUST aceitar o cabeçalho opcional `Idempotency-Key`: repetir a mesma chave do mesmo usuário devolve a resposta original, sem criar outro evento. Chave malformada (vazia, com mais de 100 caracteres ou fora de ASCII imprimível sem espaço, 0x21–0x7E) MUST ser recusada com 400, sem criar nada. A resposta repetida tem o mesmo status (201), o mesmo corpo guardado e o mesmo `Location`. A autorização é avaliada antes da repetição: quem perdeu o papel ou o vínculo recebe 403/404, nunca a resposta guardada. As chaves não expiram na S1.
 - **FR-002**: O sistema MUST permitir editar título, descrição e período de um evento.
 - **FR-003**: O sistema MUST permitir publicar um evento não publicado; a publicação MUST ser idempotente e publicar `event.published.v1` uma única vez.
 - **FR-004**: Cancelar evento NÃO faz parte desta spec (S7, com `event.cancelled.v1`); o estado cancelado existe no modelo e no contrato HTTP, mas nenhuma operação da S1 o produz. Criar atividade, editar ou publicar evento ou atividade cancelados MUST responder 409; membros leem o recurso cancelado e não membros recebem 404.
@@ -276,7 +276,7 @@ Papel e vínculo exigidos por operação (a recusa segue a FR-015):
 - A gestão de organizações e vínculos pelo `ADMIN` (PRD §5.1) fica fora da S1, porque nenhum teste T01–T35 nem spec do PRD a exige; `organization.member-removed.v1` não é produzido na S1. O `ADMIN` não age como organizador de organização da qual não é membro.
 - O `registrationId` dos logs (constituição VI) só existe a partir da S2, quando houver inscrição; na S1 os logs propagam apenas `correlationId`.
 - Dados pessoais e credenciais ficam só no Keycloak; o Núcleo guarda apenas o `sub` do usuário.
-- O realm do Keycloak, a infraestrutura local (PostgreSQL, RabbitMQ, Nginx) e os usuários de seed por papel já existem no repositório; a spec acrescenta as organizações e vínculos de seed do Núcleo (vínculos apenas para usuários de seed com papel `ORGANIZER`) e os clientes de que o Gateway e o Núcleo precisarem.
+- O realm do Keycloak, a infraestrutura local (PostgreSQL, RabbitMQ, Nginx) e os usuários de seed por papel já existem no repositório; a spec acrescenta as organizações e vínculos de seed do Núcleo (vínculos apenas para usuários de seed com papel `ORGANIZER`) e `organizer2@eventhub.local`; Gateway e Núcleo são resource servers e não precisam de cliente no realm.
 - Sem paginação nem busca textual nas consultas: o volume do protótipo é de dezenas de eventos e atividades, com 2 organizações.
 - Token revogado, usuário desativado ou papel removido no Keycloak continuam aceitos até o token expirar. Tempo de vida e renovação são os padrões do realm de desenvolvimento (5 minutos para o token de acesso); a renovação é responsabilidade do cliente (S12).
 - Dados pessoais são, em lista fechada, nome, CPF/CNPJ, endereço e e-mail. O `sub` é um identificador pseudônimo, permitido em eventos, logs e banco (constituição III); a combinação `sub` + organização não recebe tratamento adicional na S1.

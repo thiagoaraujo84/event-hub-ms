@@ -82,7 +82,7 @@ Deduplica os `POST` de criação de evento e de atividade (FR-001, FR-006). Grav
 | Coluna | Tipo | Regra |
 |---|---|---|
 | `user_id` | uuid | `sub` do chamador |
-| `key` | varchar(100) | valor do `Idempotency-Key`; 1–100 ASCII imprimíveis |
+| `key` | varchar(100) | valor do `Idempotency-Key`; 1–100 ASCII imprimíveis sem espaço (0x21–0x7E) |
 | `request_hash` | char(64) | SHA-256 de método + caminho + corpo JSON reserializado com chaves ordenadas |
 | `resource_id` | uuid null | evento ou atividade criada; o `id` é gerado antes do insert e gravado por `UPDATE` na mesma transação |
 | `response_body` | jsonb null | corpo do 201 original, repetido nas chamadas seguintes; gravado por `UPDATE` na mesma transação (nunca nulo depois do commit) |
