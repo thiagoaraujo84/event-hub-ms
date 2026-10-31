@@ -26,10 +26,11 @@
 - [ ] T004 **Aprovação do usuário**: pedir autorização para as dependências novas (`com.github.dasniko:testcontainers-keycloak`, `com.networknt:json-schema-validator`, `com.atlassian.oai:swagger-request-validator-core`, contêiner `zricethezav/gitleaks`). Só depois adicionar as três primeiras em escopo `test` a `core/pom.xml` (e `testcontainers-keycloak` a `gateway/pom.xml`)
 - [ ] T005 [P] Criar `core/Dockerfile` multi-stage (`eclipse-temurin:25`, build com `./mvnw -pl core -am`)
 - [ ] T006 [P] Criar `gateway/Dockerfile` multi-stage (`eclipse-temurin:25`, build com `./mvnw -pl gateway -am`)
-- [ ] T007 [P] Acrescentar a `.env.example` as variáveis de `core` e `gateway` (URL do banco, `jwk-set-uri` interna, `iss` público, RabbitMQ), sem segredos reais novos
-- [ ] T008 Acrescentar `core` e `gateway` a `docker-compose.yml` com healthcheck em `/actuator/health`; `nginx` passa a depender de `gateway`; ajustar `infra/nginx/default.conf` para encaminhar `/api/` ao Gateway
+- [ ] T007 [P] Acrescentar a `.env.example` as variáveis de `core` e `gateway` (URL do banco, `jwk-set-uri` interna, `iss` público, RabbitMQ, `CORE_PORT=8081`), sem segredos reais novos
+- [ ] T008 Acrescentar `core` e `gateway` a `docker-compose.yml` com healthcheck em `/actuator/health`; `nginx` passa a depender de `gateway`; ajustar `infra/nginx/default.conf` para encaminhar `/api/` ao Gateway; publicar o Núcleo só em loopback (`127.0.0.1:${CORE_PORT:-8081}:8080`) para o roteiro provar o acesso direto sem o Gateway (quickstart passo 10)
 - [ ] T009 [P] Acrescentar `organizer2@eventhub.local` (`id` `00000000-0000-4000-8000-000000000004`, papel `ORGANIZER`) a `infra/keycloak/eventhub-realm.json`, mantendo os `id` fixos existentes (research R1, R7)
-- [ ] T010 [P] Configurar logs JSON nos dois módulos: `logging.structured.format.console=logstash` e `service` em `logging.structured.json.add` em `core/src/main/resources/application.yml` e `gateway/src/main/resources/application.yml` (research R9)
+- [ ] T079 Completar `core/src/main/resources/application.yml` (criado em T002) e criar `gateway/src/main/resources/application.yml`, depois de T007 e antes de T010: Núcleo com `spring.datasource` (banco `core`, usuário `core`), `spring.flyway`, `spring.rabbitmq` e `jwk-set-uri` interna + `iss` público; Gateway com `jwk-set-uri` e `iss`. Todos os valores vêm de variáveis de ambiente definidas em T007/T008, sem valor padrão que seja segredo (plan.md, Estrutura)
+- [ ] T010 Configurar logs JSON nos dois módulos: `logging.structured.format.console=logstash` e `service` em `logging.structured.json.add` em `core/src/main/resources/application.yml` e `gateway/src/main/resources/application.yml` (research R9)
 
 ---
 
@@ -44,7 +45,7 @@
 - [ ] T013 [P] Escrever teste `core/src/test/java/eventhub/core/web/CorrelationIdFilterTest.java`: UUID válido é mantido; ausente ou inválido gera novo; vai para o MDC `correlationId` e para a resposta `X-Correlation-Id` (FR-027)
 - [ ] T014 Implementar `core/src/main/java/eventhub/core/web/CorrelationIdFilter.java` (research R9)
 - [ ] T015 [P] Escrever teste de integração `core/src/test/java/eventhub/core/web/SecurityIT.java`: sem token, token inválido e token expirado em rota protegida → 401 `ProblemDetail`; token válido sem nenhum dos três papéis → 403 em qualquer rota de `/api` (inclusive `GET /events`, `GET /activities` e `GET /me/organizations`); `GET /actuator/health` → 200 sem token (FR-011, FR-014, FR-015, FR-026, T11)
-- [ ] T016 Implementar `core/src/main/java/eventhub/core/web/SecurityConfig.java` (resource server, `jwk-set-uri` interna, `iss` público, `realm_access.roles` → `ROLE_PARTICIPANT|ROLE_ORGANIZER|ROLE_ADMIN`) e `ProblemDetailHandler.java` (RFC 9457, tipos do OpenAPI). `/actuator/health` sem autenticação
+- [ ] T016 Implementar `core/src/main/java/eventhub/core/web/SecurityConfig.java` (resource server, `jwk-set-uri` interna, `iss` público, `realm_access.roles` → `ROLE_PARTICIPANT|ROLE_ORGANIZER|ROLE_ADMIN`; na rota, `hasAnyRole` dos três papéis em todo `/api` e `hasRole('ORGANIZER')` só em `createEvent`; `createActivity` e as escritas sobre recurso existente decidem no serviço, research R4) e `ProblemDetailHandler.java` (RFC 9457, tipos do OpenAPI). `/actuator/health` sem autenticação
 - [ ] T017 [P] Escrever teste `core/src/test/java/eventhub/core/outbox/OutboxWriterTest.java` (com PostgreSQL real): grava linha com envelope do ADR-008 (`messageId`, `type`, `occurredAt`, `correlationId` do MDC, `aggregateId`, `aggregateVersion`); a linha não existe se a transação faz rollback (FR-021)
 - [ ] T018 Implementar `core/src/main/java/eventhub/core/outbox/OutboxWriter.java` com `JdbcClient`, exigindo transação ativa
 - [ ] T019 [P] Escrever teste `core/src/test/java/eventhub/core/idempotency/IdempotencyServiceIT.java` (PostgreSQL real): mesma chave, mesmo usuário e mesmo `request_hash` → devolve o 201 original guardado, sem executar a criação de novo; mesma chave com `request_hash` diferente → 422 `idempotency-key-reuse`; mesma chave de outro usuário → independente; duas chamadas concorrentes com a mesma chave → um só recurso e a mesma resposta nas duas; rollback da criação não consome a chave; chave fora de 1–100 ASCII imprimíveis → 400 (FR-001, FR-006)
@@ -72,7 +73,7 @@
 - [ ] T025 [US5] Criar `core/src/main/resources/db/migration/V2__seed_dev_data.sql`: organizações "Organização Demo" (`10000000-0000-4000-8000-000000000001`) e "Outra Organização" (`…000002`); vínculos `organizer@` → Demo e `organizer2@` → Outra; uma linha de `outbox` por vínculo com `messageId` fixo e `aggregate_id` = `"<organizationId>:<userId>"` (data-model, research R7)
 - [ ] T026 [P] [US5] Criar `core/src/main/java/eventhub/core/organization/OrganizationRepository.java` (`JdbcClient`: organizações do usuário; `isMember(organizationId, userId)`)
 - [ ] T027 [US5] Criar `core/src/main/java/eventhub/core/organization/OrganizationController.java` (`listMyOrganizations`, `GET /api/me/organizations`) conforme o OpenAPI
-- [ ] T028 [US5] Criar `core/src/main/java/eventhub/core/organization/OrganizationAccess.java`: exige papel `ORGANIZER` e vínculo com a organização do recurso, consultando `organization_member` a cada requisição, sem cache (research R4)
+- [ ] T028 [US5] Criar `core/src/main/java/eventhub/core/organization/OrganizationAccess.java`: aplica, numa só chamada e nesta ordem, a visibilidade (rascunho ou cancelado sem vínculo → 404) e depois o papel `ORGANIZER` e o vínculo (→ 403), consultando `organization_member` a cada requisição, sem cache (research R4)
 
 **Checkpoint**: seed e vínculo funcionam; base de autorização de domínio pronta.
 
@@ -90,13 +91,13 @@
 - [ ] T030 [P] [US1] `core/src/test/java/eventhub/core/event/EventLifecycleIT.java`: criar → 201 `DRAFT` associado à organização; publicar → 200 `PUBLISHED` e uma linha `event.published.v1` (`aggregateId` = `eventId`, payload `eventId` + `organizationId`, válido pelo schema); publicar de novo → 200 sem nova linha; publicar `CANCELLED` → 409 (o estado `CANCELLED` entra por `UPDATE` direto no banco do teste, porque cancelar é da S7); editar título, descrição e período de `DRAFT` e `PUBLISHED` sem gerar evento; o `X-Correlation-Id` enviado aparece em `outbox.correlation_id` e no envelope publicado (FR-027, SC-007); editar ou publicar rascunho de outra organização → 404 e recurso publicado de outra organização → 403, sem alteração; resposta validada contra o OpenAPI (FR-001 a FR-003, FR-012, FR-015)
 - [ ] T031 [P] [US1] `core/src/test/java/eventhub/core/event/EventCreateIdempotencyIT.java`: `POST /organizations/{id}/events` duas vezes com a mesma `Idempotency-Key` e o mesmo corpo → 201 idêntico e um único evento na listagem da organização; mesma chave com corpo diferente → 422; sem chave, duas chamadas criam dois eventos; 400 de validação não consome a chave (FR-001)
 - [ ] T032 [P] [US1] `core/src/test/java/eventhub/core/event/EventConcurrencyIT.java`: dois pedidos concorrentes de publicação do mesmo evento geram uma única transição e uma única linha de outbox
-- [ ] T033 [P] [US1] `core/src/test/java/eventhub/core/event/EventPeriodConflictIT.java`: alterar o período de modo que atividade não cancelada fique fora → 400 `event-period-conflict` com erro por campo; criar atividade ou editar evento em evento `CANCELLED` → 409 `event-cancelled`, com o estado montado por `UPDATE` direto no banco do teste (cancelar é da S7); membro ainda lê o evento cancelado e não membro recebe 404 (FR-004, data-model)
+- [ ] T033 [P] [US1] `core/src/test/java/eventhub/core/event/EventPeriodConflictIT.java`: alterar o período de modo que atividade não cancelada fique fora → 400 `event-period-conflict` com erro por campo; editar evento `CANCELLED` → 409 `event-cancelled`, com o estado montado por `UPDATE` direto no banco do teste (cancelar é da S7); as atividades usadas nos cenários de período entram por `INSERT` direto no banco do teste, porque `ActivityService` só existe na Fase 5 (criar atividade em evento `CANCELLED` é provado em T040); membro ainda lê o evento cancelado e não membro recebe 404 (FR-004, data-model)
 
 ### Implementation
 
 - [ ] T034 [P] [US1] Criar `core/src/main/java/eventhub/core/event/Event.java` (record) e `EventStatus.java` (`DRAFT`, `PUBLISHED`, `CANCELLED`)
-- [ ] T035 [US1] Criar `core/src/main/java/eventhub/core/event/EventRepository.java`: insert; update com `version = version + 1 ... RETURNING`; publicação por `UPDATE ... WHERE status = 'DRAFT'` (só um pedido transita, research R5); consulta de atividades fora do novo período
-- [ ] T036 [US1] Criar `core/src/main/java/eventhub/core/event/EventService.java`: criar (404 se organização não existe), editar, publicar; cada comando em uma transação; criação usa `IdempotencyService`; publicação grava `event.published.v1` com `OutboxWriter`; toda escrita exige papel `ORGANIZER` e vínculo via `OrganizationAccess`: rascunho de organização alheia → 404, publicado de organização alheia → 403; a leitura por id (`getEvent`) e a listagem da organização já aplicam a visibilidade (404 a não membro em rascunho ou cancelado) (research R4)
+- [ ] T035 [US1] Criar `core/src/main/java/eventhub/core/event/EventRepository.java`: insert; update com `version = version + 1 ... RETURNING`; publicação por `UPDATE ... WHERE status = 'DRAFT'` (só um pedido transita, research R5); `findForUpdate(id)` com `SELECT ... FOR UPDATE`; consulta de atividades fora do novo período
+- [ ] T036 [US1] Criar `core/src/main/java/eventhub/core/event/EventService.java`: criar (404 se organização não existe), editar, publicar; cada comando em uma transação que começa com `findForUpdate` do evento (research R5); criação usa `IdempotencyService`; publicação grava `event.published.v1` com `OutboxWriter`; em escrita sobre evento existente, a ordem é visibilidade e depois papel e vínculo, via `OrganizationAccess` (research R4): rascunho que o chamador não vê → 404 qualquer que seja o papel, publicado sem papel ou de organização alheia → 403; criação: sem `ORGANIZER` ou sem vínculo com organização existente → 403, organização inexistente → 404; a leitura por id (`getEvent`) e a listagem da organização já aplicam a visibilidade (404 a não membro em rascunho ou cancelado) (research R4)
 - [ ] T037 [US1] Criar `core/src/main/java/eventhub/core/event/EventController.java`: `createEvent`, `updateEvent`, `getEvent`, `publishEvent`, `listOrganizationEvents` conforme `contracts/http/core.openapi.yaml` (v0.3.0, com `Idempotency-Key` em `createEvent`); erros em `ProblemDetail` por campo
 
 **Checkpoint**: MVP — evento publicável de ponta a ponta no Núcleo.
@@ -113,17 +114,19 @@
 
 - [ ] T038 [P] [US2] `core/src/test/java/eventhub/core/activity/ActivityValidationTest.java`: término ≤ início; `capacity < 1`; `price < 0`; janela ausente, invertida ou com encerramento depois do início; período fora do evento; título vazio ou > 200 → erro por campo, nada persistido (FR-007)
 - [ ] T039 [P] [US2] `core/src/test/java/eventhub/core/activity/ActivityEditLockTest.java` com `Clock` fixo: `DRAFT` → tudo editável; `PUBLISHED` antes de `registrationOpensAt` → tudo editável; `PUBLISHED` a partir de `registrationOpensAt` → só `capacity` e `registrationClosesAt`; qualquer outro campo diferente do persistido → 409 `activity-registration-open` com `errors[]` dos campos travados e nada aplicado, inclusive em pedido misto (FR-008)
-- [ ] T040 [P] [US2] `core/src/test/java/eventhub/core/activity/ActivityLifecycleIT.java`: criar → `DRAFT`; publicar em evento `DRAFT` → 409 `event-not-published`; publicar → 200 e `activity.published.v1` com estado completo (`price` como string `"25.50"`, válido pelo schema); republicar → 200 sem nova linha; editar `PUBLISHED` → `activity.updated.v1` com `aggregateVersion` maior e estado completo; editar `DRAFT` → nenhuma linha; editar ou publicar atividade `CANCELLED` → 409 `activity-cancelled`, com o estado montado por `UPDATE` direto no banco do teste (cancelar é da S7); capacidade menor que vagas ocupadas é aceita (Núcleo não conhece reservas)
+- [ ] T040 [P] [US2] `core/src/test/java/eventhub/core/activity/ActivityLifecycleIT.java`: criar → `DRAFT`; publicar em evento `DRAFT` → 409 `event-not-published`; publicar → 200 e `activity.published.v1` com estado completo (`price` como string `"25.50"`, válido pelo schema); republicar → 200 sem nova linha; editar `PUBLISHED` → `activity.updated.v1` com `aggregateVersion` maior e estado completo; editar `DRAFT` → nenhuma linha; editar ou publicar atividade `CANCELLED` → 409 `activity-cancelled`, e criar atividade em evento `CANCELLED` → 409 `event-cancelled`, com os estados montados por `UPDATE` direto no banco do teste (cancelar é da S7) (FR-004); capacidade menor que vagas ocupadas é aceita (Núcleo não conhece reservas)
 - [ ] T041 [P] [US2] `core/src/test/java/eventhub/core/activity/ActivityCreateIdempotencyIT.java`: mesmo comportamento da criação de evento para `POST /events/{id}/activities`; a mesma chave usada em outro evento pai ou em `createEvent` → 422 `idempotency-key-reuse` (FR-006)
 - [ ] T042 [P] [US2] `core/src/test/java/eventhub/core/activity/ActivityConcurrencyIT.java`: publicação concorrente da mesma atividade gera uma transição e uma linha de outbox
+
+- [ ] T080 [P] [US2] `core/src/test/java/eventhub/core/activity/ActivityEditPublishConcurrencyIT.java`: edição e publicação concorrentes da mesma atividade `DRAFT` (barreira nos dois pedidos): ou a edição vem antes e a publicação publica o estado editado, ou a publicação vem antes e a edição gera `activity.updated.v1` com `aggregateVersion` maior; nunca uma edição sem evento. Segundo cenário: criar atividade e mudar o período do evento ao mesmo tempo nunca deixa atividade fora do período (FR-008, research R5)
 
 ### Implementation
 
 - [ ] T043 [P] [US2] Criar `core/src/main/java/eventhub/core/activity/Activity.java` (record) e `ActivityStatus.java`
 - [ ] T044 [US2] Criar `core/src/main/java/eventhub/core/activity/ActivityValidator.java` (FR-007, período dentro do evento)
 - [ ] T045 [US2] Criar `core/src/main/java/eventhub/core/activity/ActivityEditPolicy.java`: aplica a tabela da trava de edição usando o `Clock` injetado
-- [ ] T046 [US2] Criar `core/src/main/java/eventhub/core/activity/ActivityRepository.java`: insert, update com `version + 1 RETURNING`, publicação por `UPDATE ... WHERE status = 'DRAFT'`
-- [ ] T047 [US2] Criar `core/src/main/java/eventhub/core/activity/ActivityService.java`: criar, editar, publicar; transação única; criação usa `IdempotencyService`; grava `activity.published.v1` e `activity.updated.v1` (estado completo, PRD §9) na outbox; toda escrita exige `ORGANIZER` e vínculo (404 em rascunho alheio, 403 em publicado alheio); `getActivity` e `listEventActivities` já aplicam a visibilidade de leitura (404 a não membro em rascunho ou cancelado)
+- [ ] T046 [US2] Criar `core/src/main/java/eventhub/core/activity/ActivityRepository.java`: insert, update com `version + 1 RETURNING`, publicação por `UPDATE ... WHERE status = 'DRAFT'`, `findForUpdate(id)` com `SELECT ... FOR UPDATE`; e em `EventRepository.java` `findForShare(id)` com `FOR SHARE`
+- [ ] T047 [US2] Criar `core/src/main/java/eventhub/core/activity/ActivityService.java`: criar, editar, publicar; transação única; criação usa `IdempotencyService`; grava `activity.published.v1` e `activity.updated.v1` (estado completo, PRD §9) na outbox; cada comando trava primeiro o evento pai com `findForShare` e depois a atividade com `findForUpdate`, nessa ordem (research R5); a ordem de checagem em escrita é visibilidade e depois papel e vínculo (404 em rascunho que o chamador não vê, qualquer papel; 403 em publicado sem papel ou alheio); na criação, o recurso checado é o evento pai: pai rascunho ou cancelado que o chamador não vê → 404 qualquer papel, pai publicado sem papel ou alheio → 403, pai inexistente → 404 (research R4); `getActivity` e `listEventActivities` já aplicam a visibilidade de leitura (404 a não membro em rascunho ou cancelado)
 - [ ] T048 [US2] Criar `core/src/main/java/eventhub/core/activity/ActivityController.java`: `createActivity`, `updateActivity`, `getActivity`, `publishActivity`, `listEventActivities` conforme o OpenAPI (`Idempotency-Key` em `createActivity`)
 
 **Checkpoint**: atividades publicáveis com contrato de eventos validado.
@@ -145,7 +148,6 @@
 
 - [ ] T051 [US3] Acrescentar a `EventRepository.java` e `ActivityRepository.java` as consultas de publicados e por organização; marcar `ponytail:` "sem paginação, cursor quando o volume exigir" (research R11)
 - [ ] T052 [US3] Implementar `listPublishedEvents` e `listPublishedActivities` em `EventController.java` e `ActivityController.java`
-- [ ] T053 [US3] Garantir a regra de visibilidade nas **consultas públicas** (só `PUBLISHED`, de evento `PUBLISHED`); as regras de leitura por id e de escrita já estão em T036 e T047 e são provadas aqui por `VisibilityIT` (research R4)
 
 **Checkpoint**: jornada de consulta do participante completa no Núcleo.
 
@@ -159,7 +161,7 @@
 
 ### Tests (escrever primeiro, ver falhar)
 
-- [ ] T054 [P] [US4] `core/src/test/java/eventhub/core/web/AuthorizationMatrixIT.java` (T11, T12): para cada operação de escrita do OpenAPI — sem token/inválido/expirado → 401; `participant` → 403 nas escritas; token sem nenhum papel → 403 também nas consultas públicas e em `GET /me/organizations`; `organizer2` (organização alheia) alterar ou publicar evento e atividade `PUBLISHED` da Demo → 403 e nada muda; os mesmos pedidos sobre rascunho da Demo → 404 e nada muda; `admin` sem vínculo editar evento → 403 (FR-014, FR-015, FR-017)
+- [ ] T054 [P] [US4] `core/src/test/java/eventhub/core/web/AuthorizationMatrixIT.java` (T11, T12): para cada operação de escrita do OpenAPI — sem token/inválido/expirado → 401; `participant` criar evento → 403; `organizer2` criar evento na Demo → 403 e em organização inexistente → 404; `participant` e `organizer2` criar atividade em evento `PUBLISHED` da Demo → 403 e em evento `DRAFT` da Demo → 404; token sem nenhum papel → 403 também nas consultas públicas e em `GET /me/organizations`; para `participant`, `admin` sem vínculo e `organizer2` (organização alheia): alterar ou publicar evento e atividade `PUBLISHED` da Demo → 403 e nada muda, e os mesmos pedidos sobre rascunho da Demo → 404 e nada muda (visibilidade antes do papel, FR-015); o OpenAPI não declara operação de administração de organizações nem de cancelamento (FR-010, FR-018) (FR-014, FR-015, FR-017)
 - [ ] T055 [P] [US4] `core/src/test/java/eventhub/core/web/ForgedHeadersIT.java`: requisição direta ao Núcleo com `X-User-Id` e `X-Roles` forjados e sem token → 401; com token de participante e cabeçalhos de organizador → 403 (FR-016)
 - [ ] T056 [P] [US4] `gateway/src/test/java/eventhub/gateway/GatewaySecurityIT.java` (Keycloak em contêiner, upstream simulado): sem token e token inválido → 401 sem chegar ao upstream; token válido é repassado
 - [ ] T057 [P] [US4] `gateway/src/test/java/eventhub/gateway/CorrelationIdIT.java`: `X-Correlation-Id` ausente ou inválido é gerado (UUID) e repassado ao serviço; válido é mantido (FR-027)
@@ -183,7 +185,7 @@
 ### Tests (escrever primeiro, ver falhar)
 
 - [ ] T061 [P] [US6] `core/src/test/java/eventhub/core/outbox/OutboxPublisherIT.java` (T15): com publicador parado, linhas pendentes; ao subir, todas chegam a uma fila ligada a `core.events` com `message_id` AMQP = `messageId`, routing key = `type`, mensagem persistente, e só então `published_at` é preenchido; ordem por `id`
-- [ ] T062 [P] [US6] `core/src/test/java/eventhub/core/outbox/OutboxPublisherFailureIT.java` (T29): sem fila ligada (mensagem não roteável, `mandatory`) e com nack/timeout simulado, a linha permanece com `published_at` nulo e há log ERROR; ao ligar a fila a linha é publicada
+- [ ] T062 [P] [US6] `core/src/test/java/eventhub/core/outbox/OutboxPublisherFailureIT.java` (T29): sem fila ligada (mensagem não roteável, `mandatory`) e com nack real do broker (fila ligada a `core.events` com `x-max-length: 1` e `x-overflow: reject-publish`, research R10; o timeout de confirm fica em teste de unidade do publicador), a linha permanece com `published_at` nulo e há log ERROR; ao ligar a fila a linha é publicada
 - [ ] T063 [P] [US6] `core/src/test/java/eventhub/core/outbox/OutboxEnvelopeContractIT.java`: todos os tipos produzidos na S1 (seed, publicar evento, publicar e atualizar atividade) trazem o envelope do ADR-008 e payload válido contra `contracts/events/*.json`, sem dados pessoais (FR-023, FR-024, SC-003); duas alterações sucessivas da atividade têm `aggregateVersion` crescente
 - [ ] T064 [P] [US6] `core/src/test/java/eventhub/core/outbox/OutboxResilienceIT.java`: broker indisponível durante o comando de negócio → operação concluída e linha pendente; publicador concorrente com `FOR UPDATE SKIP LOCKED` não duplica entrega dentro de um serviço
 
@@ -206,7 +208,7 @@
 
 - [ ] T067 [P] [US7] `core/src/test/java/eventhub/core/web/StructuredLoggingIT.java`: linhas de log são JSON com `correlationId`, registram erros, evento registrado e evento publicado; nenhuma linha contém e-mail, CPF/CNPJ ou nome de seed (FR-028)
 - [ ] T068 [P] [US7] Criar `scripts/check-secrets.sh` (T21): `gitleaks` em contêiner sobre o repositório (após a aprovação da T004), com `.gitleaks.toml` na raiz que libera só os valores fictícios com prefixo `dev-` do `.env.example` (FR-029); busca nos logs do Compose pelos e-mails e CPFs de seed e pelos valores de `.env`; falha com qualquer outra ocorrência, inclusive um `.env` real no repositório. Verificar que falha primeiro com um segredo plantado em arquivo temporário e com um `.env` plantado
-- [ ] T069 [P] [US7] Criar `scripts/s1-smoke.sh` (T14, T11, T12): obtém tokens dos usuários de seed por cliente de teste criado na Admin API do Keycloak e executa os 10 passos de `quickstart.md` verificando cada código HTTP, incluindo `Idempotency-Key`, 404 para rascunho alheio e `correlationId` ponta a ponta
+- [ ] T069 [P] [US7] Criar `scripts/s1-smoke.sh` (T14, T11, T12): obtém tokens dos usuários de seed por cliente de teste criado na Admin API do Keycloak e executa os 10 passos de `quickstart.md` (o passo 10 chama o Núcleo em `localhost:${CORE_PORT:-8081}`) verificando cada código HTTP, incluindo `Idempotency-Key`, 404 para rascunho alheio (inclusive `participant@` criando atividade em evento `DRAFT`), 403 para `organizer2@` criando evento na Demo e `correlationId` ponta a ponta
 
 ### Implementation
 
@@ -227,7 +229,7 @@
 - [ ] T075 [P] Conferir `docs/Arquitetura-Diagrama-C4-N2.mmd`: Gateway → Núcleo e Núcleo → RabbitMQ (`core.events`); corrigir só se faltar
 - [ ] T076 [P] Atualizar `CLAUDE.md`: estado do repositório (agora há código), comandos `./mvnw verify`, `scripts/s1-smoke.sh`, `scripts/check-secrets.sh` e fila de inspeção
 - [ ] T077 Rodar `./mvnw verify` e `scripts/check-secrets.sh` completos; corrigir toda falha, inclusive as que não forem do código novo
-- [ ] T078 Marcar o checklist `specs/002-core-events-activities/checklists/requirements.md` e reconciliar `contracts/http/core.openapi.yaml` com a S12 se a branch dela já estiver em `develop` (FR-025)
+- [ ] T078 Marcar os checklists `specs/002-core-events-activities/checklists/requirements.md`, `api.md` e `security.md` e reconciliar `contracts/http/core.openapi.yaml` com a S12 se a branch dela já estiver em `develop` (FR-025)
 
 ---
 
@@ -238,12 +240,12 @@
 - **US5** (organização e vínculo) antes de **US1**, **US2** e **US3**, que dependem de `OrganizationAccess`.
 - **US1 → US2** (atividade só publica em evento publicado) **→ US3** (consulta cobre ambos).
 - **US4** só depende da Fundação, mas seus testes cobrem as rotas de US1 e US2, então roda depois delas.
-- **US6** só depende de T017–T018; pode andar em paralelo com US1 a US3.
+- **US6**: o publicador e T061/T062/T064 dependem só da Fundação (T017–T018) e de T065; podem andar em paralelo com US1 a US3. T063 (contrato do envelope) só roda depois de US5, US1 e US2, porque valida os eventos de seed, de evento e de atividade.
 - **US7** depende de US1 a US6 para o roteiro ponta a ponta; T068 e T069 podem começar antes.
 
 ## Parallel Opportunities
 
-- Setup: T005, T006, T007, T009, T010.
+- Setup: T005, T006, T007, T009 (T079 vem depois de T007; T010 depois de T079).
 - Fundação: T013, T015, T017, T021, T022 (testes e utilitários em arquivos distintos).
 - Cada story: todos os testes `[P]` de uma story em paralelo (arquivos distintos).
 - Entre stories, com dois desenvolvedores: US6 (outbox) em paralelo com US5 → US1 → US2.

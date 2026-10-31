@@ -54,7 +54,7 @@ Os contratos são JSON Schema (eventos) e o OpenAPI que a S12 começou, estendid
 | I. Especificação primeiro | As decisões novas (rotas, problemas HTTP, `organizer2`, dependências de teste) entram no PRD, no ADR e na matriz no mesmo PR (ver "Documentação no mesmo PR") | OK |
 | II. Propriedade de dados | O banco `core` é acessado só pelo usuário `core`. Vínculos e papéis vêm do JWT e do banco próprio | OK |
 | III. Assíncrono, idempotente, confiável | Criação idempotente por `Idempotency-Key` (R12); publicação e edição já idempotentes. A outbox grava na transação do comando. Confirms, `mandatory` e mensagens persistentes. Envelope do ADR-008. `aggregateVersion` monotônico. Publicar duas vezes não gera evento duplicado. Não há consumidores na S1 | OK |
-| IV. Invariantes de consistência | A máquina de estados do §8.9 é aplicada com `UPDATE` condicional. Não há reserva de vaga na S1 | OK (sem reserva) |
+| IV. Invariantes de consistência | A máquina de estados do §8.9 é aplicada com `UPDATE` condicional e com bloqueio de linha (`FOR UPDATE` no agregado, `FOR SHARE` no evento pai, nessa ordem; research R5), para que editar × publicar e criar atividade × mudar período do evento se serializem. Não há reserva de vaga na S1 | OK (sem reserva) |
 | V. Testes e evidências | Test-first. T11, T12, T15 e T29 com Keycloak, PostgreSQL e RabbitMQ reais em contêiner. Sem testar só mocks (tokens reais, não `jwt()`). T14 e T21 por script | OK |
 | VI. Segurança, privacidade, observabilidade | O JWT é validado no Gateway e no Núcleo, sem confiar em cabeçalhos do cliente. Logs JSON com `correlationId`. Segredos em `.env`. Busca automatizada de segredos | OK |
 | Restrições técnicas | Stack do ADR-012, sem troca. As dependências novas são só de teste e ficam justificadas no research R8 e R10, com aprovação pendente | OK, com aprovação pendente |
@@ -97,14 +97,14 @@ core/
 ├── pom.xml
 └── src/
     ├── main/java/eventhub/core/
-    │   ├── organization/    # GET /me/organizations, checagem de vínculo
+    │   ├── organization/    # GET /me/organizations, OrganizationAccess (visibilidade antes do papel, R4)
     │   ├── event/           # comandos e consultas de evento
     │   ├── activity/        # comandos, validação, trava de edição
     │   ├── idempotency/     # Idempotency-Key das criações (R12)
     │   ├── outbox/          # gravação na transação, publicador com confirms
     │   └── web/             # segurança (JWT, papéis), ProblemDetail, filtro de correlationId
     ├── main/resources/
-    │   ├── application.yml
+    │   ├── application.yml  # datasource (usuário core), Flyway, RabbitMQ (confirms/returns), jwk-set-uri e iss, virtual threads, logs JSON, todos por variável de ambiente
     │   └── db/migration/    # V1__schema.sql, V2__seed_dev_data.sql
     └── test/java/eventhub/core/   # unidade + integração (Testcontainers) + contratos
 scripts/
@@ -134,6 +134,7 @@ infra/keycloak/eventhub-realm.json   # ids fixos (S12) + organizer2@eventhub.loc
 
 - **A S12 entra antes:** inverte quem reconcilia. O conflito previsto é add/add em `core.openapi.yaml` e no realm (`organizer2`), e a resolução fica com o superconjunto.
 - **Ruído de ERROR sem consumidores:** o publicador loga um ERROR por linha não roteável a cada ciclo até a S2 ligar filas. Fica aceito na S1, marcado com `ponytail:` no código.
+- **Nack real no teste T29:** provocado com fila `x-max-length: 1` + `reject-publish` (research R10). O timeout de confirm só tem teste de unidade.
 - **Spring Boot 4.1 e Spring Cloud 2025.1:** são versões recentes (ADR-012). A Gateway WebMVC com resource server deve ser verificada no Context7 durante a implementação.
 
 ## Complexity Tracking

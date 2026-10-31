@@ -12,65 +12,65 @@
 
 ## Completude dos requisitos da API
 
-- [ ] CHK001 Os códigos de sucesso e de erro (400, 401, 403, 404, 409, 422) estão definidos como requisito para cada operação, e não só no contrato OpenAPI? [Completeness, Spec §FR-001 a FR-026]
-- [ ] CHK002 Os limites de cada campo (tamanho de título e descrição, formato e faixa do preço, formato dos instantes) são requisitos da spec e não apenas do modelo de dados? [Gap, Spec §FR-005, FR-007]
-- [ ] CHK003 O formato do erro (RFC 9457) e a lista de tipos de problema existem como requisito, já que a spec só fala em "erro por campo"? [Gap, Spec §US1 cenário 5, US2 cenário 2]
-- [ ] CHK004 A estrutura do erro por campo (qual campo, qual regra violada) está definida para validação e para os 409 de trava de edição? [Clarity, Spec §FR-007, FR-008]
-- [ ] CHK005 Filtros, ordenação e conteúdo das consultas públicas estão na spec e não só na pesquisa R11? [Gap, Spec §FR-011]
-- [ ] CHK006 A exclusão de paginação e de busca textual está declarada como requisito ou premissa, com o volume que a justifica? [Assumption, Spec §Assumptions]
-- [ ] CHK007 Há requisito de versionamento do contrato HTTP (como a versão 0.3.0 evolui e o que é mudança incompatível)? [Gap]
-- [ ] CHK008 O contrato da verificação de saúde (rota, exigência de autenticação, corpo da resposta) está especificado? [Clarity, Spec §FR-026]
+- [x] CHK001 Os códigos de sucesso e de erro (400, 401, 403, 404, 409, 422) estão definidos como requisito para cada operação, e não só no contrato OpenAPI? [Completeness, Spec §FR-001 a FR-026]
+- [x] CHK002 Os limites de cada campo (tamanho de título e descrição, formato e faixa do preço, formato dos instantes) são requisitos da spec e não apenas do modelo de dados? [Gap, Spec §FR-005, FR-007]
+- [x] CHK003 O formato do erro (RFC 9457) e a lista de tipos de problema existem como requisito, já que a spec só fala em "erro por campo"? [Gap, Spec §US1 cenário 5, US2 cenário 2]
+- [x] CHK004 A estrutura do erro por campo (qual campo, qual regra violada) está definida para validação e para os 409 de trava de edição? [Clarity, Spec §FR-007, FR-008]
+- [x] CHK005 Filtros, ordenação e conteúdo das consultas públicas estão na spec e não só na pesquisa R11? [Gap, Spec §FR-011]
+- [x] CHK006 A exclusão de paginação e de busca textual está declarada como requisito ou premissa, com o volume que a justifica? [Assumption, Spec §Assumptions]
+- [x] CHK007 Há requisito de versionamento do contrato HTTP (como a versão 0.3.0 evolui e o que é mudança incompatível)? [Gap]
+- [x] CHK008 O contrato da verificação de saúde (rota, exigência de autenticação, corpo da resposta) está especificado? [Clarity, Spec §FR-026]
 
 ## Clareza
 
-- [ ] CHK009 "Estado completo" nos eventos `activity.*` está definido como uma lista de campos, e não só por remissão ao PRD §9? [Clarity, Spec §FR-023]
-- [ ] CHK010 O escopo da `Idempotency-Key` (por usuário, formato aceito, por operação ou global) está definido na spec e não só no plano? [Clarity, Spec §FR-001, FR-006]
-- [ ] CHK011 O comportamento para a mesma chave com pedido diferente está na spec, já que ela só o menciona no plano? [Gap, Spec §Edge Cases]
-- [ ] CHK012 A validade ou expiração das chaves de idempotência está definida, ou a ausência de expiração aparece como premissa? [Gap]
-- [ ] CHK013 "Resposta original" da repetição está definida (código, corpo, cabeçalho `Location`)? [Ambiguity, Spec §FR-001]
-- [ ] CHK014 "Campo travado alterado" no `PUT` está definido para o caso de recurso inteiro (comparação com o valor persistido, precisão e fuso dos instantes)? [Ambiguity, Spec §FR-008]
-- [ ] CHK015 Há requisito sobre formato e fuso dos instantes (UTC, ISO-8601, precisão) em todas as entradas e saídas? [Gap, Spec §FR-006]
-- [ ] CHK016 A representação do preço (texto com duas casas, valor máximo) está especificada como requisito? [Clarity, Spec §FR-006]
-- [ ] CHK017 "Não encontrado" está definido como indistinguível entre recurso inexistente e rascunho alheio (corpo e código)? [Clarity, Spec §FR-012]
+- [x] CHK009 "Estado completo" nos eventos `activity.*` está definido como uma lista de campos, e não só por remissão ao PRD §9? [Clarity, Spec §FR-023]
+- [x] CHK010 O escopo da `Idempotency-Key` (por usuário, formato aceito, por operação ou global) está definido na spec e não só no plano? [Clarity, Spec §FR-001, FR-006]
+- [x] CHK011 O comportamento para a mesma chave com pedido diferente está na spec, já que ela só o menciona no plano? [Gap, Spec §Edge Cases]
+- [x] CHK012 A validade ou expiração das chaves de idempotência está definida, ou a ausência de expiração aparece como premissa? [Gap]
+- [x] CHK013 "Resposta original" da repetição está definida (código, corpo, cabeçalho `Location`)? [Ambiguity, Spec §FR-001]
+- [x] CHK014 "Campo travado alterado" no `PUT` está definido para o caso de recurso inteiro (comparação com o valor persistido, precisão e fuso dos instantes)? [Ambiguity, Spec §FR-008]
+- [x] CHK015 Há requisito sobre formato e fuso dos instantes (UTC, ISO-8601, precisão) em todas as entradas e saídas? [Gap, Spec §FR-006]
+- [x] CHK016 A representação do preço (texto com duas casas, valor máximo) está especificada como requisito? [Clarity, Spec §FR-006]
+- [x] CHK017 "Não encontrado" está definido como indistinguível entre recurso inexistente e rascunho alheio (corpo e código)? [Clarity, Spec §FR-012]
 
 ## Consistência
 
-- [ ] CHK018 As regras de 403 e 404 são consistentes entre FR-012, FR-015, US3 cenário 3, US4 cenário 3 e Edge Cases? [Consistency, Spec §FR-012, FR-015]
-- [ ] CHK019 O status HTTP de criar, editar ou publicar em recurso `CANCELLED` está igual na spec, no modelo de dados e no OpenAPI? [Consistency, Spec §FR-004, FR-010]
-- [ ] CHK020 O tratamento de token válido sem nenhum dos três papéis é coerente entre o Edge Case, FR-011 (consulta por "qualquer usuário autenticado") e FR-015? [Conflict, Spec §FR-011, FR-015]
-- [ ] CHK021 Os nomes de campos (`startsAt`, `registrationOpensAt`, `waitlistEnabled`) são idênticos na spec, no OpenAPI e nos schemas de evento? [Consistency, Spec §FR-023]
-- [ ] CHK022 O conjunto de rotas do OpenAPI corresponde ao que a spec descreve (por exemplo, `GET /api/activities` da consulta pública versus `listEventActivities`)? [Consistency, Spec §Assumptions]
+- [x] CHK018 As regras de 403 e 404 são consistentes entre FR-012, FR-015, US3 cenário 3, US4 cenário 3 e Edge Cases? [Consistency, Spec §FR-012, FR-015]
+- [x] CHK019 O status HTTP de criar, editar ou publicar em recurso `CANCELLED` está igual na spec, no modelo de dados e no OpenAPI? [Consistency, Spec §FR-004, FR-010]
+- [x] CHK020 O tratamento de token válido sem nenhum dos três papéis é coerente entre o Edge Case, FR-011 (consulta por "qualquer usuário autenticado") e FR-015? [Conflict, Spec §FR-011, FR-015]
+- [x] CHK021 Os nomes de campos (`startsAt`, `registrationOpensAt`, `waitlistEnabled`) são idênticos na spec, no OpenAPI e nos schemas de evento? [Consistency, Spec §FR-023]
+- [x] CHK022 O conjunto de rotas do OpenAPI corresponde ao que a spec descreve (por exemplo, `GET /api/activities` da consulta pública versus `listEventActivities`)? [Consistency, Spec §Assumptions]
 
 ## Qualidade dos critérios de aceite
 
-- [ ] CHK023 SC-001 (criar e publicar em menos de 2 minutos) pode ser medido objetivamente, com ferramenta e ponto de partida definidos? [Measurability, Spec §SC-001]
-- [ ] CHK024 Os casos de SC-002 ("100% das tentativas") estão enumerados (sem token, inválido, expirado, papel, organização) para que o 100% seja verificável? [Measurability, Spec §SC-002]
-- [ ] CHK025 A conformidade das respostas com o OpenAPI está declarada como critério de aceite, e não só como meio de teste? [Gap, Spec §FR-025]
+- [x] CHK023 SC-001 (criar e publicar em menos de 2 minutos) pode ser medido objetivamente, com ferramenta e ponto de partida definidos? [Measurability, Spec §SC-001]
+- [x] CHK024 Os casos de SC-002 ("100% das tentativas") estão enumerados (sem token, inválido, expirado, papel, organização) para que o 100% seja verificável? [Measurability, Spec §SC-002]
+- [x] CHK025 A conformidade das respostas com o OpenAPI está declarada como critério de aceite, e não só como meio de teste? [Gap, Spec §FR-025]
 
 ## Cobertura de cenários e casos de borda
 
-- [ ] CHK026 Há requisitos para corpo malformado, campos desconhecidos, tipo de conteúdo incorreto e identificadores que não são UUID? [Gap, Exception Flow]
-- [ ] CHK027 A regra de edição concorrente (a última gravação prevalece) está na spec, e não só no plano? [Assumption, Spec §Edge Cases]
-- [ ] CHK028 Há requisito para repetir uma criação idempotente depois que o usuário perdeu o vínculo ou o papel? [Gap, Edge Case, Spec §FR-001, FR-015]
-- [ ] CHK029 Limitação de taxa está especificada ou explicitamente excluída? [Gap]
+- [x] CHK026 Há requisitos para corpo malformado, campos desconhecidos, tipo de conteúdo incorreto e identificadores que não são UUID? [Gap, Exception Flow]
+- [x] CHK027 A regra de edição concorrente (a última gravação prevalece) está na spec, e não só no plano? [Assumption, Spec §Edge Cases]
+- [x] CHK028 Há requisito para repetir uma criação idempotente depois que o usuário perdeu o vínculo ou o papel? [Gap, Edge Case, Spec §FR-001, FR-015]
+- [x] CHK029 Limitação de taxa está especificada ou explicitamente excluída? [Gap]
 
 ## Segurança e requisitos não funcionais
 
-- [ ] CHK030 A validação do token (emissor, expiração, tolerância de relógio, audiência) está definida como requisito? [Clarity, Spec §FR-014, FR-016]
-- [ ] CHK031 Os requisitos de log para respostas 4xx e 5xx dizem quais campos nunca aparecem (corpos de pedido, `Idempotency-Key`, token)? [Coverage, Spec §FR-028]
-- [ ] CHK032 A ausência de dados pessoais ou de participantes está definida para todas as respostas de leitura, e não só para as atividades? [Coverage, Spec §FR-011, US3 cenário 2]
-- [ ] CHK033 Há requisito de que as respostas de erro não revelem detalhes internos (pilha, SQL, nomes de tabela)? [Gap]
+- [x] CHK030 A validação do token (emissor, expiração, tolerância de relógio, audiência) está definida como requisito? [Clarity, Spec §FR-014, FR-016]
+- [x] CHK031 Os requisitos de log para respostas 4xx e 5xx dizem quais campos nunca aparecem (corpos de pedido, `Idempotency-Key`, token)? [Coverage, Spec §FR-028]
+- [x] CHK032 A ausência de dados pessoais ou de participantes está definida para todas as respostas de leitura, e não só para as atividades? [Coverage, Spec §FR-011, US3 cenário 2]
+- [x] CHK033 Há requisito de que as respostas de erro não revelem detalhes internos (pilha, SQL, nomes de tabela)? [Gap]
 
 ## Contrato de eventos
 
-- [ ] CHK034 As regras de compatibilidade dos schemas (campos novos aditivos, campos desconhecidos ignorados, quando criar `v2`) estão definidas como requisito? [Gap, Spec §FR-023, FR-024]
-- [ ] CHK035 As garantias que o consumidor pode assumir (entrega ao menos uma vez, ordem por agregado, duplicatas) estão declaradas no contrato? [Completeness, Spec §Edge Cases, US6]
-- [ ] CHK036 O nome da exchange e a chave de roteamento são requisito da spec, e não só do plano? [Gap, Spec §FR-022]
+- [x] CHK034 As regras de compatibilidade dos schemas (campos novos aditivos, campos desconhecidos ignorados, quando criar `v2`) estão definidas como requisito? [Gap, Spec §FR-023, FR-024]
+- [x] CHK035 As garantias que o consumidor pode assumir (entrega ao menos uma vez, ordem por agregado, duplicatas) estão declaradas no contrato? [Completeness, Spec §Edge Cases, US6]
+- [x] CHK036 O nome da exchange e a chave de roteamento são requisito da spec, e não só do plano? [Gap, Spec §FR-022]
 
 ## Dependências e premissas
 
-- [ ] CHK037 A precedência entre o contrato da S12 e o da S1, e o que fazer em divergência, está definida de forma verificável? [Dependency, Spec §FR-025, Assumptions]
-- [ ] CHK038 A premissa de que o Gateway repassa a requisição sem cabeçalhos de identidade confiáveis está validada por um requisito testável? [Assumption, Spec §FR-016]
+- [x] CHK037 A precedência entre o contrato da S12 e o da S1, e o que fazer em divergência, está definida de forma verificável? [Dependency, Spec §FR-025, Assumptions]
+- [x] CHK038 A premissa de que o Gateway repassa a requisição sem cabeçalhos de identidade confiáveis está validada por um requisito testável? [Assumption, Spec §FR-016]
 
 ## Notes
 

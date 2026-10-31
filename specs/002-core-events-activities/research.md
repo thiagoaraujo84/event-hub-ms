@@ -29,9 +29,11 @@ A stack já está fixada no ADR-012 e os mecanismos nos ADR-003, 004, 006, 008 e
 - **Decisão:** o Núcleo valida o JWT de novo, com a mesma configuração do Gateway. Os papéis vêm de `realm_access.roles` e viram as autoridades `ROLE_PARTICIPANT`, `ROLE_ORGANIZER` e `ROLE_ADMIN`. 401 e 403 saem como `ProblemDetail` (RFC 9457).
 - **Autorização de domínio:** o Núcleo consulta `organization_member` pelo `sub` a cada requisição, sem cache (YAGNI). O organizador precisa do papel `ORGANIZER` e de vínculo com a organização do recurso. O `ADMIN` não tem tratamento especial.
 - **Visibilidade (FR-012, FR-015, decidido no clarify de 2026-10-30):**
-  - Rascunho ou cancelado, para não membro, em leitura e em escrita (editar, publicar): 404.
+  - Rascunho ou cancelado, para não membro, em leitura e em escrita (editar, publicar): 404, **qualquer que seja o papel** (`PARTICIPANT`, `ADMIN` ou `ORGANIZER` de outra organização).
   - Recurso visível (publicado), alterado por não membro ou por quem não tem o papel: 403.
-  - Organização inexistente na criação: 404.
+  - Criar evento (sem recurso pai): sem o papel `ORGANIZER` ou sem vínculo com a organização existente → 403; organização inexistente → 404. Organizações não são segredo (ids fixos de seed), então 403 não vaza nada relevante.
+  - Criar atividade: o recurso alterado é o evento pai, e vale a mesma ordem da escrita sobre recurso existente. Pai rascunho ou cancelado que o chamador não pode ver → 404, qualquer papel; pai publicado sem papel ou de organização alheia → 403; pai inexistente → 404.
+- **Ordem das checagens em escrita sobre recurso existente:** (1) autenticação (401); (2) carregar o recurso e aplicar a visibilidade, ou seja, rascunho ou cancelado sem vínculo → 404; (3) papel `ORGANIZER` e vínculo → 403; (4) validação e regras de estado → 400/409. `OrganizationAccess` implementa os passos 2 e 3 numa só chamada, para que nenhum controlador os inverta. A autorização por `hasRole` na rota só vale para `createEvent` e para as consultas (exigir um dos três papéis). `createActivity` e toda escrita sobre recurso existente decidem no serviço, porque a visibilidade do evento pai ou do recurso precisa vir antes do papel.
 - **Por quê:** responder 404 a quem não pode ver o recurso impede descobrir que ele existe. Responder 403 a quem vê mas não pode alterar atende o T12.
 
 ## R5. Persistência
@@ -43,6 +45,12 @@ A stack já está fixada no ADR-012 e os mecanismos nos ADR-003, 004, 006, 008 e
 - **Versão do agregado:** `version BIGINT` em `event`, `activity` e `organization_member`, incrementada no mesmo `UPDATE ... RETURNING` da mudança. É esse valor que vai para `aggregateVersion` na outbox.
 - **Criação concorrente ou repetida:** ver R12.
 - **Edição concorrente:** a última gravação prevalece, sem `If-Match` (decidido no clarify). A publicação concorrente é segura porque usa `UPDATE ... WHERE status = 'DRAFT'`: só um pedido transita, e só ele grava na outbox.
+- **Bloqueio de linha em comandos que decidem por estado:** ler o estado e decidir o evento de domínio sem bloqueio abre uma corrida. Exemplo: a edição lê `DRAFT`, a publicação confirma, e a edição grava sem `activity.updated.v1`, deixando os consumidores com o estado antigo (FR-008). Por isso cada comando começa com `SELECT ... FOR UPDATE` do agregado que altera e, para atividade, `FOR SHARE` do evento pai. Ordem fixa de aquisição: evento, depois atividade, para evitar deadlock.
+  - Editar ou publicar atividade: `FOR SHARE` no evento, `FOR UPDATE` na atividade.
+  - Criar atividade: `FOR SHARE` no evento (lê estado e período).
+  - Editar o período do evento: `FOR UPDATE` no evento, depois a checagem de atividades fora do período. Assim, criar atividade e mudar o período do evento se serializam.
+  - Publicar evento e editar evento: `FOR UPDATE` no evento.
+  - A publicação mantém o `UPDATE ... WHERE status = 'DRAFT'` como defesa adicional.
 - **Relógio:** um `Clock` injetado, para testar a trava de edição por `registrationOpensAt` (FR-008) sem esperar o tempo passar.
 
 ## R6. Outbox e publicador
@@ -89,7 +97,8 @@ A stack já está fixada no ADR-012 e os mecanismos nos ADR-003, 004, 006, 008 e
 - **Integração:** JUnit 5 + Testcontainers com PostgreSQL, RabbitMQ e Keycloak (`com.github.dasniko:testcontainers-keycloak`, dependência nova a aprovar), importando o mesmo `eventhub-realm.json`.
   - Os tokens são reais. O setup cria, pela Admin API do contêiner, um cliente de teste com *direct access grants*, sem alterar o realm versionado.
   - Isso cobre T11 e T12 com validação real de assinatura. `jwt()` do spring-security-test seria só comportamento de mock.
-- **Outbox:** T15 (parar e retomar o publicador), T29 (nack simulado e mensagem sem fila ligada, que é o caso padrão sem consumidor), atomicidade (comando que falha não grava outbox) e publicação concorrente.
+- **Outbox:** T15 (parar e retomar o publicador), T29 (nack e mensagem sem fila ligada, que é o caso padrão sem consumidor), atomicidade (comando que falha não grava outbox) e publicação concorrente.
+  - **Como provocar nack com o RabbitMQ real:** o teste liga a `core.events` uma fila com `x-max-length: 1` e `x-overflow: reject-publish`. A primeira mensagem é aceita e a seguinte recebe nack do broker, sem mock. Mensagem não roteável é o caso sem fila ligada (*return* por `mandatory`). Timeout de confirm fica sem teste de integração e é coberto por teste de unidade do publicador, com um `RabbitTemplate` cujo confirm nunca chega (registrado como limite conhecido).
 - **Gateway:** teste de integração com o Keycloak em contêiner e um upstream simulado. Verifica 401 sem token e a geração e repasse de `X-Correlation-Id`.
 - **Fumaça (T14):** subir o Compose do zero e chamar a API com token do usuário de seed. É um script em `scripts/`, usado pelo quickstart.
 - **Segredos (T21):** `gitleaks` via contêiner (`zricethezav/gitleaks`, ferramenta nova a aprovar) sobre o repositório, mais uma busca nos logs do Compose pelos e-mails e CPFs de seed e pelos valores de `.env`. Fica em `scripts/check-secrets.sh`.

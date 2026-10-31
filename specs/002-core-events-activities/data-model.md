@@ -100,6 +100,10 @@ PK (`user_id`, `key`). Fluxo: `INSERT ... ON CONFLICT DO NOTHING` antes de criar
 - Publicar `PUBLISHED` → 200 sem novo evento. Publicar `CANCELLED` → 409. Atividade só publica com evento `PUBLISHED` → senão 409 `event-not-published`.
 - Na S1 nenhuma operação produz `CANCELLED`; criar ou editar em recurso `CANCELLED` → 409 (`event-cancelled`, `activity-cancelled`), já previsto no contrato.
 
+## Concorrência (research R5)
+
+Cada comando abre a transação travando o agregado: `FOR UPDATE` no evento ou na atividade que altera e `FOR SHARE` no evento pai da atividade, sempre nessa ordem (evento antes de atividade). Isso serializa editar × publicar da mesma atividade e criar atividade × mudar o período do evento.
+
 ## Trava de edição da atividade (FR-008)
 
 | Estado | `now < registration_opens_at` | `now >= registration_opens_at` |

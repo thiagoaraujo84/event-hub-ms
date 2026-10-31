@@ -7,6 +7,8 @@ info:
     Todas as rotas passam por Nginx -> Gateway (`/api/`) e exigem JWT do Keycloak (ADR-004).
     O Núcleo valida de novo o token e aplica a autorização por organização (RN07):
     só membros da organização (`organization_member`) leem rascunhos e alteram eventos e atividades dela.
+    Em escrita sobre recurso existente, a visibilidade vem antes do papel: rascunho que o usuário não pode ver é 404;
+    recurso publicado sem papel ou de organização alheia é 403.
     Erros seguem o RFC 9457 (application/problem+json).
     Nomes de campos seguem o catálogo de eventos do PRD §9.
     As criações (`createEvent`, `createActivity`) aceitam o cabeçalho opcional `Idempotency-Key` (S1, FR-001, FR-006).
@@ -49,7 +51,9 @@ paths:
         '404': { $ref: '#/components/responses/NotFound' }
     post:
       operationId: createEvent
-      summary: Cria um evento em DRAFT (requer papel ORGANIZER e ser membro)
+      summary: |
+        Cria um evento em DRAFT (requer papel ORGANIZER e ser membro).
+        Sem o papel ou sem vínculo com a organização existente → 403; organização inexistente → 404.
       parameters:
         - $ref: '#/components/parameters/IdempotencyKey'
       requestBody:
@@ -67,6 +71,7 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/Event' }
         '400': { $ref: '#/components/responses/ValidationError' }
+        '415': { $ref: '#/components/responses/UnsupportedMediaType' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
@@ -79,7 +84,7 @@ paths:
   /events:
     get:
       operationId: listPublishedEvents
-      summary: Eventos PUBLISHED (consulta pública; qualquer usuário autenticado). Sem paginação no protótipo.
+      summary: Eventos PUBLISHED (consulta pública; usuário autenticado com um dos três papéis). Sem paginação no protótipo.
       responses:
         '200':
           description: Lista ordenada por startsAt
@@ -93,7 +98,7 @@ paths:
   /activities:
     get:
       operationId: listPublishedActivities
-      summary: Atividades PUBLISHED de eventos PUBLISHED (consulta pública, RF04). Sem paginação no protótipo.
+      summary: Atividades PUBLISHED de eventos PUBLISHED (consulta pública; usuário autenticado com um dos três papéis; RF04). Sem paginação no protótipo.
       parameters:
         - name: eventId
           in: query
@@ -129,6 +134,7 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/Event' }
         '400': { $ref: '#/components/responses/ValidationError' }
+        '415': { $ref: '#/components/responses/UnsupportedMediaType' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
@@ -188,7 +194,10 @@ paths:
         '404': { $ref: '#/components/responses/NotFound' }
     post:
       operationId: createActivity
-      summary: Cria uma atividade em DRAFT no evento (requer papel ORGANIZER e ser membro)
+      summary: |
+        Cria uma atividade em DRAFT no evento (requer papel ORGANIZER e ser membro).
+        O evento pai é o recurso alterado: pai DRAFT ou CANCELLED que o usuário não pode ver → 404, qualquer papel;
+        pai PUBLISHED sem o papel ou de organização alheia → 403; pai inexistente → 404.
       parameters:
         - $ref: '#/components/parameters/IdempotencyKey'
       requestBody:
@@ -206,6 +215,7 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/Activity' }
         '400': { $ref: '#/components/responses/ValidationError' }
+        '415': { $ref: '#/components/responses/UnsupportedMediaType' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
@@ -242,6 +252,7 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/Activity' }
         '400': { $ref: '#/components/responses/ValidationError' }
+        '415': { $ref: '#/components/responses/UnsupportedMediaType' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
@@ -326,18 +337,29 @@ components:
       content:
         application/problem+json:
           schema: { $ref: '#/components/schemas/Problem' }
+    UnsupportedMediaType:
+      description: Content-Type diferente de application/json (FR-031)
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
     Unauthorized:
       description: Sem token ou token inválido/expirado
       content:
         application/problem+json:
           schema: { $ref: '#/components/schemas/Problem' }
     Forbidden:
-      description: Sem o papel ORGANIZER, ou recurso publicado de organização da qual não é membro
+      description: |
+        createEvent sem o papel ORGANIZER ou sem vínculo com a organização; ou escrita (inclusive createActivity)
+        sobre recurso publicado sem o papel ORGANIZER ou de organização da qual não é membro.
+        Escrita sobre rascunho que o usuário não pode ver (o próprio recurso ou o evento pai de createActivity)
+        responde 404, antes de checar o papel (FR-015).
       content:
         application/problem+json:
           schema: { $ref: '#/components/schemas/Problem' }
     NotFound:
-      description: Recurso inexistente ou não visível ao usuário (inclui rascunho de organização alheia, em leitura e em escrita)
+      description: |
+        Recurso inexistente ou não visível ao usuário: inclui rascunho que o usuário não é membro para ver,
+        em leitura e em escrita, qualquer que seja o papel (PARTICIPANT, ADMIN ou ORGANIZER de outra organização)
       content:
         application/problem+json:
           schema: { $ref: '#/components/schemas/Problem' }

@@ -13,7 +13,7 @@ O ponto de partida é a v0.1.0 da S12 (research R1). A S1 acrescenta:
 | `updateEvent` | `PUT /api/events/{eventId}` | 400 `event-period-conflict` se alguma atividade ficar fora do período |
 | `updateActivity` | `PUT /api/activities/{activityId}` | 409 `activity-registration-open` (FR-008) |
 
-`createEvent` e `createActivity` ganham o cabeçalho opcional `Idempotency-Key` e a resposta 422 `idempotency-key-reuse` (research R12). As descrições de 403 e 404 passam a refletir a regra: rascunho de organização alheia é 404, recurso publicado é 403.
+`createEvent` e `createActivity` ganham o cabeçalho opcional `Idempotency-Key` e a resposta 422 `idempotency-key-reuse` (research R12). As descrições de 403 e 404 passam a refletir a regra (FR-015): em escrita sobre recurso existente, a visibilidade vem antes do papel. Rascunho que o usuário não pode ver é 404 para qualquer papel (`PARTICIPANT`, `ADMIN`, `ORGANIZER` de outra organização); recurso publicado sem papel ou de organização alheia é 403. Em `createActivity` o recurso alterado é o evento pai (pai rascunho invisível → 404; pai publicado → 403). Em `createEvent`, sem `ORGANIZER` ou sem vínculo com a organização existente → 403, organização inexistente → 404.
 
 Também acrescenta a regra `registrationOpensAt < registrationClosesAt <= startsAt` na descrição do `ActivityInput`.
 
