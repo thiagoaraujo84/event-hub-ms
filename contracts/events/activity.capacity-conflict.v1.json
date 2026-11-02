@@ -1,0 +1,68 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://eventhub.local/contracts/events/activity.capacity-conflict.v1.json",
+  "title": "activity.capacity-conflict.v1",
+  "description": "Capacidade reduzida abaixo das vagas ocupadas; aggregateId = activityId e aggregateVersion = versão do evento activity.* do Núcleo que causou o conflito (ADR-007). Envelope do ADR-008; consumidores ignoram campos desconhecidos.",
+  "type": "object",
+  "required": [
+    "messageId",
+    "type",
+    "occurredAt",
+    "correlationId",
+    "aggregateId",
+    "aggregateVersion",
+    "payload"
+  ],
+  "properties": {
+    "messageId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "type": {
+      "const": "activity.capacity-conflict.v1"
+    },
+    "occurredAt": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "correlationId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "aggregateId": {
+      "type": "string",
+      "minLength": 1
+    },
+    "aggregateVersion": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "payload": {
+      "type": "object",
+      "required": [
+        "activityId",
+        "requestedCapacity",
+        "appliedCapacity",
+        "reserved"
+      ],
+      "properties": {
+        "activityId": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "requestedCapacity": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "appliedCapacity": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "reserved": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    }
+  }
+}
