@@ -135,7 +135,7 @@ docker-compose.yml           # + registrations; gateway depende dele e recebe RE
   - §13, T27: indicar que a redução é da S2 e o aumento com promoção da fila é da S3.
   - §15: RF03 e RF06 listam S2 para o T27; a coluna "Spec" de RF04, RF05, RF06 e RN01 já cita a S2.
 - **ADR**
-  - ADR-003: nomes das filas de consumo e o resultado do teste de `x-death` (ou a troca para `x-attempt`).
+  - ADR-003: nomes das filas de consumo e a contagem por `x-attempt`, no lugar do `x-death`.
   - ADR-009: a réplica de atividade guarda o estado completo do evento, não só capacidade, preço e janela.
   - ADR-012: sem mudança (nenhuma biblioteca nova).
 - **Diagrama C4**: conferir Gateway → Inscrições e Inscrições ↔ RabbitMQ (já presentes). Sem mudança esperada.
@@ -144,7 +144,7 @@ docker-compose.yml           # + registrations; gateway depende dele e recebe RE
 
 ## Riscos
 
-- **`x-death` em mensagem republicada:** não confirmei que o RabbitMQ preserva e incrementa o cabeçalho quando o cliente republica a mensagem. O teste da mensagem venenosa decide; o fallback é um cabeçalho próprio e uma emenda de uma linha no ADR-003 (research R7).
+- **`x-death` em mensagem republicada:** resolvido. O RabbitMQ não o preserva; a contagem usa o cabeçalho próprio `x-attempt` e o ADR-003 foi emendado (research R7).
 - **Precedência das rotas do Gateway:** a ordem de declaração não está confirmada na documentação lida; o `RoutingIT` prova, e a propriedade `order` é o remédio (research R2).
 - **Dockerfiles existentes:** o POM pai listando `registrations` quebra o build das imagens `core` e `gateway` se elas não copiarem `registrations/pom.xml`; e copiar um arquivo que ainda não existe também quebra. Por isso o módulo, a linha no POM pai e a mudança nos dois Dockerfiles entram na mesma tarefa (T001).
 - **Memória do Docker:** `./mvnw verify` com o Compose no ar falhou em 2026-11-02 (Keycloak do Testcontainers sem ficar pronto em 120 s, Docker com cerca de 3 GB). A suposição de causa não foi confirmada; o quickstart manda derrubar o Compose antes dos testes.

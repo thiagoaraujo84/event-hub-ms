@@ -2,7 +2,7 @@
 
 EventHub — plataforma de gerenciamento de eventos acadêmicos e profissionais, baseada em microsserviços. Projeto da disciplina Arquitetura de Software (Trabalho 2, Wave 4).
 
-**Status:** a S1 (Núcleo: eventos e atividades publicáveis, e Gateway) está implementada; os demais serviços ainda estão em especificação. Os documentos abaixo são a especificação normativa do sistema.
+**Status:** a S1 (Núcleo: eventos e atividades publicáveis, e Gateway) e a S2 (Inscrições: inscrição gratuita com reserva atômica) estão implementadas; os demais serviços ainda estão em especificação. Os documentos abaixo são a especificação normativa do sistema.
 
 ## Documentação
 
@@ -31,8 +31,9 @@ Requisito: Docker com Compose. Cerca de 4 GB livres no disco virtual do Docker.
 
 ```sh
 cp .env.example .env                           # ajuste se necessário; o .env não é versionado
-docker compose up -d --build --wait            # PostgreSQL, RabbitMQ, Keycloak, Núcleo, Gateway e Nginx
+docker compose up -d --build --wait            # PostgreSQL, RabbitMQ, Keycloak, Núcleo, Inscrições, Gateway e Nginx
 scripts/s1-smoke.sh                            # roteiro do quickstart da S1 (precisa de curl e jq)
+scripts/s2-smoke.sh                            # roteiro do quickstart da S2
 ./mvnw verify                                  # testes (Testcontainers: PostgreSQL, RabbitMQ, Keycloak); JDK 25
 scripts/check-secrets.sh                       # gitleaks no histórico e busca de segredos nos logs
 docker compose down -v                         # derruba e apaga os dados locais
@@ -40,7 +41,7 @@ docker compose down -v                         # derruba e apaga os dados locais
 
 O JDK 25 pode ser instalado com o SDKMAN: `sdk env install` (lê `.sdkmanrc`). O `./mvnw` baixa o Maven sozinho.
 
-Sem consumidores (S2 em diante), a outbox do Núcleo fica pendente e registra ERROR por mensagem não roteável. Para ver os eventos, crie a fila de inspeção descrita em [specs/002-core-events-activities/quickstart.md](specs/002-core-events-activities/quickstart.md).
+Mensagem sem fila ligada (por exemplo `event.published.v1`, sem consumidor até as próximas specs) fica pendente na outbox e registra ERROR, sem travar as seguintes. Para ler os eventos, crie as filas de inspeção descritas em [specs/003-free-registration-atomic/quickstart.md](specs/003-free-registration-atomic/quickstart.md), passo 2; o fluxo não depende delas.
 
 | O quê | Onde |
 |---|---|
