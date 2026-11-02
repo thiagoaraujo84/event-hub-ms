@@ -18,6 +18,7 @@
 - Q: `activity.updated.v1` de uma atividade desconhecida cria a réplica? → A: Sim (opção A): `activity.published.v1` e `activity.updated.v1` fazem upsert da réplica sob a regra de versão; o evento mais novo prevalece, qualquer que seja o tipo, e o `published` tardio de versão menor é descartado.
 - Q: Como a S2 impede que uma mensagem do Núcleo sem fila ligada (como `event.published.v1`) trave a entrega das seguintes, entre elas `activity.published.v1`? → A: Opção A: o publicador da outbox deixa a linha não roteável pendente, com ERROR, mas segue para as linhas seguintes e a tenta de novo no ciclo seguinte; nack e timeout do broker continuam interrompendo o lote. A correção vale para o publicador do Núcleo (código da S1, ajustado nesta spec) e para o de Inscrições; o ADR-006 é ajustado no mesmo PR.
 - Q: Na repetição de um pedido já atendido, a resposta mostra o estado atual da inscrição ou o corpo original da primeira resposta? → A: Estado atual: a resposta é reconstruída da linha da inscrição (identificador, atividade, estado e instante), sem guardar o corpo original. Na S2 é idêntica à original, porque só existe `CONFIRMED`; a partir da S3 o replay pode mostrar `CANCELLED`.
+- Q: Quando o Núcleo reduz a capacidade abaixo das vagas ocupadas, a réplica guarda também o valor que o organizador pediu, além da capacidade ajustada? → A: Sim (opção A): guarda a capacidade pedida (a do evento) e a capacidade efetiva, que é sempre o maior valor entre a pedida e a ocupação, recalculada a cada evento. Assim, quando a S3 liberar vagas, a efetiva volta a ser calculada a partir da pedida, sem esperar outro `activity.updated.v1`. A disponibilidade mostra a efetiva.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -111,7 +112,7 @@ O serviço decide a reserva sem consultar o Núcleo. Para isso, mantém cópias 
 4. **Given** `organization.member-removed.v1` consumido antes de `organization.member-added.v1` do mesmo vínculo, **When** ambos foram processados, **Then** o vínculo está ausente, e o evento antigo não o ressuscita (T28).
 5. **Given** a mesma mensagem entregue duas vezes, **When** o consumidor a processa, **Then** o efeito acontece uma única vez.
 6. **Given** uma alteração de capacidade para um valor maior que a ocupação atual, **When** `activity.updated.v1` é consumido, **Then** a capacidade da réplica passa a ser o novo valor, e novas inscrições respeitam o novo limite.
-7. **Given** uma alteração de capacidade para um valor menor que a ocupação atual, **When** `activity.updated.v1` é consumido, **Then** a capacidade passa a ser igual à ocupação, é registrado um aviso (WARN), `activity.capacity-conflict.v1` é publicado, nenhuma inscrição existente é afetada e o consumo não falha (ADR-007).
+7. **Given** uma alteração de capacidade para um valor menor que a ocupação atual, **When** `activity.updated.v1` é consumido, **Then** a capacidade efetiva passa a ser igual à ocupação e a capacidade pedida continua guardada, é registrado um aviso (WARN), `activity.capacity-conflict.v1` é publicado, nenhuma inscrição existente é afetada e o consumo não falha (ADR-007).
 8. **Given** o serviço parado enquanto o Núcleo publica eventos, **When** ele volta, **Then** consome os que ficaram na fila e as réplicas convergem.
 
 ---
@@ -147,7 +148,7 @@ Toda operação do serviço exige token válido e papel adequado, valida o token
 - **Solicitação logo após a publicação da atividade:** a réplica pode ainda não ter o evento; o resultado é 404 até o consumo (consistência eventual, ADR-009), e a mesma solicitação funciona depois.
 - **Atividade replicada, mas que ainda não está no `activity.updated.v1` mais novo:** a decisão usa a réplica atual; a reserva em si é sempre decidida de forma atômica no serviço (RF04).
 - **Falha do consumo de um evento de réplica:** a mensagem é reentregue; se esgotar, vai para a fila de mensagens mortas (ADR-003) e a inscrição já feita não é afetada.
-- **Redução de capacidade abaixo da ocupação:** nenhuma inscrição é cancelada; só a capacidade da réplica fica igual à ocupação (US5, cenário 7).
+- **Redução de capacidade abaixo da ocupação:** nenhuma inscrição é cancelada; só a capacidade efetiva da réplica fica igual à ocupação, e a pedida continua guardada para a S3 recalcular a efetiva quando liberar vagas (US5, cenário 7).
 - **Aumento de capacidade:** só atualiza o limite; a promoção da lista de espera é da S3.
 - **Atividade com lista de espera habilitada:** o indicador é replicado, mas não tem efeito na S2: sem vaga, a resposta é 409.
 - **Inscrição já feita e atividade depois alterada ou cancelada no Núcleo:** alterações de horário e preço não afetam inscrições existentes; o cancelamento da atividade e seu efeito sobre as inscrições é a S7.
@@ -177,18 +178,18 @@ Toda operação do serviço exige token válido e papel adequado, valida o token
 
 **Consulta (RF04, RF05)**
 
-- **FR-011**: O sistema MUST expor a disponibilidade de uma atividade (capacidade, ocupação e janela de inscrição) a qualquer usuário autenticado com ao menos um dos três papéis, sem dados de participantes; atividade desconhecida → 404. O valor reflete a réplica local e MAY atrasar em relação ao Núcleo logo após uma alteração, no máximo 30 segundos em operação normal (SC-004). No contrato a ocupação é o campo `reserved`.
+- **FR-011**: O sistema MUST expor a disponibilidade de uma atividade (capacidade efetiva, ocupação e janela de inscrição) a qualquer usuário autenticado com ao menos um dos três papéis, sem dados de participantes; atividade desconhecida → 404. O valor reflete a réplica local e MAY atrasar em relação ao Núcleo logo após uma alteração, no máximo 30 segundos em operação normal (SC-004). No contrato a ocupação é o campo `reserved`.
 - **FR-012**: O sistema MUST permitir que o participante consulte uma inscrição própria pelo identificador e liste as próprias inscrições, da mais recente para a mais antiga e sem paginação (o volume por usuário é pequeno); inscrição de outro usuário (qualquer papel) ou inexistente → 404, sem distinguir os casos.
 - **FR-013**: A inscrição MUST seguir exclusivamente as transições do PRD §8.1; nesta spec só existe a criação direta em `CONFIRMED`. Qualquer outra transição não é oferecida.
 
 **Réplicas locais e consumo de eventos (ADR-008, ADR-009, T28)**
 
-- **FR-014**: O serviço MUST manter réplica local de cada atividade (capacidade, ocupação, preço, janela de inscrição, `waitlistEnabled` e versão) a partir de `activity.published.v1` e `activity.updated.v1`, sem consultar o Núcleo por HTTP, e de cada vínculo organizador↔organização a partir de `organization.member-added.v1` e `organization.member-removed.v1`.
+- **FR-014**: O serviço MUST manter réplica local de cada atividade (capacidade pedida, capacidade efetiva, ocupação, preço, janela de inscrição, `waitlistEnabled` e versão) a partir de `activity.published.v1` e `activity.updated.v1`, sem consultar o Núcleo por HTTP, e de cada vínculo organizador↔organização a partir de `organization.member-added.v1` e `organization.member-removed.v1`.
 - **FR-014a**: `activity.published.v1` e `activity.updated.v1` MUST criar a réplica da atividade quando ela ainda não existe e atualizá-la quando existe (upsert), ambos sob a regra de versão da FR-015: o evento mais novo prevalece, qualquer que seja o tipo, e o de versão menor ou igual é descartado.
 - **FR-015**: Todo consumidor MUST aplicar um evento de réplica somente se a `aggregateVersion` for maior que a local e descartá-lo sem erro caso contrário; remoções MUST ser guardadas como marcadores com a versão, para um evento antigo não ressuscitar o dado.
 - **FR-016**: Todo consumidor MUST ser idempotente: uma mensagem repetida (mesmo `messageId`) MUST NOT produzir efeito duplicado. Campos desconhecidos no evento MUST ser ignorados.
 - **FR-016a**: Um evento consumido com payload inválido ou incoerente (campo obrigatório ausente, tipo errado, capacidade menor que 1, janela de inscrição invertida) MUST ser tratado como falha de consumo: retry com os atrasos de 5 s, 30 s e 2 min e, esgotadas as três tentativas, a fila de mensagens mortas (ADR-003); o evento nunca é aplicado parcialmente. O log da falha traz só `messageId`, `type` e o nome da exceção, sem o payload.
-- **FR-017**: Ao consumir `activity.updated.v1` com capacidade menor que a ocupação atual, o serviço MUST ajustar a capacidade para a ocupação, registrar WARN, publicar `activity.capacity-conflict.v1` (com `aggregateId` igual ao `activityId` e `aggregateVersion` igual à versão do evento `activity.*` do Núcleo que causou o conflito) e NÃO falhar o consumo nem alterar inscrições existentes. Com capacidade maior, MUST apenas atualizar o limite (a promoção da fila é a S3).
+- **FR-017**: Ao consumir `activity.updated.v1` com capacidade menor que a ocupação atual, o serviço MUST guardar a capacidade pedida e ajustar a capacidade efetiva para a ocupação (a efetiva é sempre o maior valor entre a pedida e a ocupação, recalculada a cada evento), registrar WARN, publicar `activity.capacity-conflict.v1` (com `aggregateId` igual ao `activityId` e `aggregateVersion` igual à versão do evento `activity.*` do Núcleo que causou o conflito) e NÃO falhar o consumo nem alterar inscrições existentes. Com capacidade maior, MUST apenas atualizar a pedida e a efetiva (a promoção da fila é a S3). Quando a S3 liberar vagas, a efetiva volta a ser recalculada a partir da pedida.
 - **FR-018**: A ocupação da réplica MUST ser preservada ao aplicar eventos da atividade: um evento do Núcleo MUST NOT zerar nem reduzir as vagas já ocupadas.
 
 **Eventos de domínio e confiabilidade (ADR-006, ADR-008)**
@@ -222,7 +223,7 @@ Toda operação do serviço exige token válido e papel adequado, valida o token
 ### Key Entities *(include if feature involves data)*
 
 - **Inscrição**: liga um participante (identificado só pelo `sub`) a uma atividade; tem estado (nesta spec, só `CONFIRMED`), `correlationId`, versão de agregado e instante de criação. Guarda também a chave de idempotência do pedido que a criou, única por participante, o que permite devolver a mesma inscrição na repetição. No máximo uma inscrição ativa por participante e atividade.
-- **Capacidade da atividade (réplica)**: cópia local, por atividade, de capacidade, ocupação (`reserved` no contrato), preço, janela de inscrição, `waitlistEnabled` e versão do último evento aplicado. A ocupação é do serviço; o restante vem do Núcleo.
+- **Capacidade da atividade (réplica)**: cópia local, por atividade, de capacidade pedida pelo Núcleo, capacidade efetiva (o maior valor entre a pedida e a ocupação), ocupação (`reserved` no contrato), preço, janela de inscrição, `waitlistEnabled` e versão do último evento aplicado. A ocupação é do serviço; o restante vem do Núcleo.
 - **Vínculo organizador↔organização (réplica)**: cópia local do vínculo, com versão e marcador de remoção. Nesta spec é mantida (T28), mas ainda não é consultada por nenhuma operação.
 - **Mensagem de saída (outbox)**: registro atômico de um evento de domínio a publicar, com envelope, estado da entrega e versão do agregado.
 - **Evento processado**: registro dos `messageId` já consumidos, para deduplicar entregas repetidas.

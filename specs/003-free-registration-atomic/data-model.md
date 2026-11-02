@@ -9,7 +9,8 @@ Banco `registrations`, usuário `registrations` (ADR-002). Migrações Flyway em
 | `activity_id` | uuid PK | `activityId` do Núcleo |
 | `event_id` | uuid | do evento `activity.*` |
 | `organization_id` | uuid | do evento; usado a partir da S8 (check-in) |
-| `capacity` | integer | do evento, exceto no clamp (R3): `capacity >= reserved` |
+| `requested_capacity` | integer | a capacidade do evento do Núcleo, sempre gravada como veio (R3) |
+| `capacity` | integer | a capacidade **efetiva**: `GREATEST(requested_capacity, reserved)`, recalculada a cada evento; é a que a reserva e a disponibilidade usam |
 | `reserved` | integer | **do serviço**; vagas ocupadas (`PENDING_PAYMENT` + `CONFIRMED`); começa em 0 |
 | `price` | numeric(9,2) | `0.00` = gratuita |
 | `starts_at`, `ends_at` | timestamptz | do evento |
@@ -18,9 +19,9 @@ Banco `registrations`, usuário `registrations` (ADR-002). Migrações Flyway em
 | `version` | bigint | `aggregateVersion` do último evento aplicado |
 | `updated_at` | timestamptz | |
 
-`CHECK (reserved >= 0 AND reserved <= capacity)` (ADR-007, rede de segurança), mais as regras do Núcleo como defesa em profundidade: `CHECK (capacity >= 1)`, `CHECK (price >= 0)`, `CHECK (ends_at > starts_at)` e `CHECK (registration_opens_at < registration_closes_at AND registration_closes_at <= starts_at)`. Um evento que viole alguma delas é falha de consumo (retry e DLQ, FR-016a), nunca aplicado parcialmente. Sem coluna de estado nem tombstone: a S2 não recebe `activity.cancelled.v1` (S7).
+`CHECK (reserved >= 0 AND reserved <= capacity)` (ADR-007, rede de segurança), mais as regras do Núcleo como defesa em profundidade: `CHECK (requested_capacity >= 1)`, `CHECK (capacity >= requested_capacity)`, `CHECK (price >= 0)`, `CHECK (ends_at > starts_at)` e `CHECK (registration_opens_at < registration_closes_at AND registration_closes_at <= starts_at)`. Um evento que viole alguma delas é falha de consumo (retry e DLQ, FR-016a), nunca aplicado parcialmente. Sem coluna de estado nem tombstone: a S2 não recebe `activity.cancelled.v1` (S7).
 
-**Aplicação de evento:** upsert com `WHERE a.version < EXCLUDED.version` e `capacity = GREATEST(EXCLUDED.capacity, a.reserved)` (research R3). `reserved` nunca é tocado por evento.
+**Aplicação de evento:** upsert com `WHERE a.version < EXCLUDED.version` e, a cada evento, `requested_capacity = EXCLUDED.requested_capacity` e `capacity = GREATEST(EXCLUDED.requested_capacity, a.reserved)` (research R3). Guardar a capacidade pedida permite que a S3 recalcule a efetiva quando liberar vagas. `reserved` nunca é tocado por evento.
 
 ## organization_member (réplica do vínculo)
 

@@ -23,16 +23,18 @@ A stack e os mecanismos já estão fixados no ADR-012 e nos ADR-003, 004, 006, 0
 - **Aplicação do evento (uma instrução, sem condição de corrida):**
 
   ```sql
-  INSERT INTO activity_capacity AS a (activity_id, ..., capacity, reserved, version)
-  VALUES (:activityId, ..., :capacity, 0, :version)
+  INSERT INTO activity_capacity AS a (activity_id, ..., requested_capacity, capacity, reserved, version)
+  VALUES (:activityId, ..., :capacity, :capacity, 0, :version)
   ON CONFLICT (activity_id) DO UPDATE
-     SET capacity = GREATEST(EXCLUDED.capacity, a.reserved), ..., version = EXCLUDED.version
+     SET requested_capacity = EXCLUDED.requested_capacity,
+         capacity = GREATEST(EXCLUDED.requested_capacity, a.reserved), ..., version = EXCLUDED.version
    WHERE a.version < EXCLUDED.version
-  RETURNING capacity, reserved
+  RETURNING capacity, requested_capacity, reserved
   ```
 
   - Nenhuma linha retornada: o evento é antigo ou repetido, e é descartado sem erro (FR-015).
-  - Linha retornada com `capacity` diferente da capacidade pedida: houve clamp (FR-017). O serviço registra WARN e grava `activity.capacity-conflict.v1` na outbox, na mesma transação.
+  - Linha retornada com `capacity` maior que `requested_capacity`: houve clamp (FR-017). O serviço registra WARN e grava `activity.capacity-conflict.v1` na outbox, na mesma transação.
+  - `requested_capacity` guarda o valor do organizador (clarify de 2026-11-02). Sem ele, o valor pedido se perderia, porque o evento já foi consumido, e depois que a S3 liberar vagas a atividade aceitaria mais gente do que o organizador quer, até outro `activity.updated.v1`. Com ele, a efetiva volta a `GREATEST(requested_capacity, reserved)` quando `reserved` cair.
   - O `ON CONFLICT DO UPDATE` bloqueia a linha e relê `a.reserved` no valor mais recente, então uma reserva concorrente não escapa do `GREATEST`. A reserva (`UPDATE ... WHERE reserved < capacity`) espera o mesmo bloqueio e enxerga a capacidade nova.
   - A `CHECK (reserved >= 0 AND reserved <= capacity)` é a rede de segurança do ADR-007 e falha só se o código errar.
   - A tabela repete as regras do Núcleo (`capacity >= 1`, `price >= 0`, `ends_at > starts_at`, janela de inscrição ordenada e até `starts_at`). Um evento que as viole falha no consumo, com retry e DLQ (FR-016a), em vez de gravar um dado incoerente. O clamp continua válido, porque `GREATEST(pedido, reserved)` nunca é menor que 1.

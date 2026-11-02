@@ -194,7 +194,10 @@ components:
       required: [activityId, capacity, reserved, registrationOpensAt, registrationClosesAt]
       properties:
         activityId: { type: string, format: uuid }
-        capacity: { type: integer, minimum: 1 }
+        capacity:
+          type: integer
+          minimum: 1
+          description: Capacidade efetiva, o maior valor entre a pedida pelo organizador e as vagas ocupadas
         reserved:
           type: integer
           minimum: 0
