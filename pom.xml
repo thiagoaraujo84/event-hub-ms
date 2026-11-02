@@ -18,6 +18,7 @@
   <modules>
     <module>gateway</module>
     <module>core</module>
+    <module>registrations</module>
   </modules>
 
   <properties>

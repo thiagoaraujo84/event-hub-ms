@@ -37,22 +37,16 @@ abstract class GatewayTestBase {
 
     static final AtomicReference<Headers> UPSTREAM_HEADERS = new AtomicReference<>();
     static final AtomicReference<String> UPSTREAM_PATH = new AtomicReference<>();
+    static final AtomicReference<Headers> REGISTRATIONS_HEADERS = new AtomicReference<>();
+    static final AtomicReference<String> REGISTRATIONS_PATH = new AtomicReference<>();
     static HttpServer upstream;
+    static HttpServer registrationsUpstream;
 
     static {
         KEYCLOAK.start();
         try {
-            upstream = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
-            upstream.createContext("/", exchange -> {
-                UPSTREAM_HEADERS.set(exchange.getRequestHeaders());
-                UPSTREAM_PATH.set(exchange.getRequestURI().getPath());
-                var body = "[]".getBytes(StandardCharsets.UTF_8);
-                exchange.getResponseHeaders().add("Content-Type", "application/json");
-                exchange.sendResponseHeaders(200, body.length);
-                exchange.getResponseBody().write(body);
-                exchange.close();
-            });
-            upstream.start();
+            upstream = startUpstream(UPSTREAM_HEADERS, UPSTREAM_PATH);
+            registrationsUpstream = startUpstream(REGISTRATIONS_HEADERS, REGISTRATIONS_PATH);
             adminPost("/admin/realms/eventhub/clients",
                     "{\"clientId\":\"it-client\",\"publicClient\":true,\"directAccessGrantsEnabled\":true}");
             adminPost("/admin/realms", """
@@ -69,8 +63,26 @@ abstract class GatewayTestBase {
     @DynamicPropertySource
     static void properties(DynamicPropertyRegistry registry) {
         registry.add("CORE_URL", () -> "http://127.0.0.1:" + upstream.getAddress().getPort());
+        registry.add("REGISTRATIONS_URL", () -> "http://127.0.0.1:" + registrationsUpstream.getAddress().getPort());
         registry.add("spring.security.oauth2.resourceserver.jwt.jwk-set-uri", () -> realm("eventhub") + "/protocol/openid-connect/certs");
         registry.add("spring.security.oauth2.resourceserver.jwt.issuer-uri", () -> realm("eventhub"));
+    }
+
+    /** Upstream simulado que guarda o caminho e os cabeçalhos do último pedido recebido. */
+    private static HttpServer startUpstream(AtomicReference<Headers> headers, AtomicReference<String> path)
+            throws IOException {
+        var server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        server.createContext("/", exchange -> {
+            headers.set(exchange.getRequestHeaders());
+            path.set(exchange.getRequestURI().getPath());
+            var body = "[]".getBytes(StandardCharsets.UTF_8);
+            exchange.getResponseHeaders().add("Content-Type", "application/json");
+            exchange.sendResponseHeaders(200, body.length);
+            exchange.getResponseBody().write(body);
+            exchange.close();
+        });
+        server.start();
+        return server;
     }
 
     @LocalServerPort
@@ -112,6 +124,18 @@ abstract class GatewayTestBase {
         fields.forEach((k, v) -> sb.append(sb.isEmpty() ? "" : "&").append(URLEncoder.encode(k, StandardCharsets.UTF_8))
                 .append('=').append(URLEncoder.encode(v, StandardCharsets.UTF_8)));
         return sb.toString();
+    }
+
+    HttpResponse<String> post(String path, String token, String body, String... headers)
+            throws IOException, InterruptedException {
+        var b = HttpRequest.newBuilder(URI.create("http://localhost:" + port + path)).header("Content-Type", "application/json");
+        if (token != null) {
+            b.header("Authorization", "Bearer " + token);
+        }
+        for (int i = 0; i < headers.length; i += 2) {
+            b.header(headers[i], headers[i + 1]);
+        }
+        return HTTP.send(b.POST(HttpRequest.BodyPublishers.ofString(body)).build(), HttpResponse.BodyHandlers.ofString());
     }
 
     HttpResponse<String> get(String path, String token, String... headers) throws IOException, InterruptedException {

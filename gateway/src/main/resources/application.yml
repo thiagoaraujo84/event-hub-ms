@@ -9,6 +9,11 @@ spring:
       server:
         webmvc:
           routes:
+            # antes da rota do Núcleo: a disponibilidade é de Inscrições, as demais rotas de atividades são do Núcleo
+            - id: registrations
+              uri: ${REGISTRATIONS_URL}
+              predicates:
+                - Path=/api/registrations/**,/api/activities/*/availability
             - id: core
               uri: ${CORE_URL}
               predicates:
