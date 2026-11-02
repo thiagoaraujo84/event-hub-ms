@@ -16,6 +16,7 @@
 
 - Q: A S2 mantém a réplica local dos vínculos organizador↔organização mesmo sem operação que a use antes da S8 e da S10? → A: Sim (opção A): consome `organization.member-added.v1` e `organization.member-removed.v1`, com versão e marcador de remoção, e cobre o T28 completo, como o PRD §12.1 já prevê.
 - Q: `activity.updated.v1` de uma atividade desconhecida cria a réplica? → A: Sim (opção A): `activity.published.v1` e `activity.updated.v1` fazem upsert da réplica sob a regra de versão; o evento mais novo prevalece, qualquer que seja o tipo, e o `published` tardio de versão menor é descartado.
+- Q: Como a S2 impede que uma mensagem do Núcleo sem fila ligada (como `event.published.v1`) trave a entrega das seguintes, entre elas `activity.published.v1`? → A: Opção A: o publicador da outbox deixa a linha não roteável pendente, com ERROR, mas segue para as linhas seguintes e a tenta de novo no ciclo seguinte; nack e timeout do broker continuam interrompendo o lote. A correção vale para o publicador do Núcleo (código da S1, ajustado nesta spec) e para o de Inscrições; o ADR-006 é ajustado no mesmo PR.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -130,6 +131,7 @@ Toda operação do serviço exige token válido e papel adequado, valida o token
 4. **Given** uma inscrição criada com um `X-Correlation-Id`, **When** os logs e as mensagens são inspecionados, **Then** o mesmo `correlationId` aparece nos logs do Gateway e de Inscrições e nas duas mensagens publicadas, e o `registrationId` aparece nos logs da operação.
 5. **Given** uma inscrição criada, **When** o evento é inspecionado, **Then** traz o envelope do ADR-008, `aggregateVersion` crescente por inscrição, payload só com identificadores e válido contra o schema do repositório.
 6. **Given** o publicador reiniciado, **When** ele volta, **Then** publica todos os eventos pendentes; nack ou mensagem não roteável mantêm a linha pendente até o confirm do broker (T15, T29).
+6a. **Given** uma linha pendente que o broker devolve como não roteável (sem fila ligada) à frente de outras linhas, **When** o publicador roda, **Then** as linhas seguintes são publicadas e marcadas, a não roteável continua pendente com ERROR e é tentada de novo no ciclo seguinte; a atividade publicada no Núcleo chega a Inscrições mesmo sem nenhuma fila de inspeção ligada.
 7. **Given** o broker indisponível durante a inscrição, **When** o participante solicita, **Then** a inscrição é concluída e os eventos aguardam para publicação.
 
 ---
@@ -189,6 +191,7 @@ Toda operação do serviço exige token válido e papel adequado, valida o token
 
 - **FR-019**: Cada inscrição criada MUST registrar `registration.created.v1` e `registration.confirmed.v1` na mesma transação da reserva (Transactional Outbox); `aggregateId` é o `registrationId` e a `aggregateVersion` cresce a cada mudança de estado da inscrição; `registration.created.v1` MUST ter versão menor que a de `registration.confirmed.v1`.
 - **FR-020**: O publicador MUST marcar uma linha como publicada somente após a confirmação do broker, manter pendente em nack ou mensagem não roteável e retomar os pendentes após reinício (T15, T29).
+- **FR-020a**: Uma linha que o broker devolve como não roteável MUST permanecer pendente (com ERROR), mas MUST NOT impedir a publicação das linhas seguintes; nack, timeout e falha de conexão continuam interrompendo o lote. A regra vale para o publicador de Inscrições e para o do Núcleo (código da S1, corrigido nesta spec), de modo que `activity.published.v1` chegue a Inscrições sem depender de uma fila de inspeção ou de um consumidor para `event.published.v1`.
 - **FR-021**: Todo evento publicado MUST seguir o envelope do ADR-008 e o payload do PRD §9 (sem dados pessoais além de identificadores), e MUST validar contra o JSON Schema versionado em `contracts/events/`. O repositório MUST conter o schema de cada evento produzido (`registration.created.v1`, `registration.confirmed.v1`, `activity.capacity-conflict.v1`).
 - **FR-022**: O contrato HTTP do serviço MUST ser descrito em OpenAPI 3.1 em `contracts/http/`, com erros RFC 9457 e `errors[{field, message}]` em validação, e MUST ser validado nos testes. Os códigos de status de cada operação são os do OpenAPI, que é normativo.
 
@@ -197,15 +200,14 @@ Toda operação do serviço exige token válido e papel adequado, valida o token
 - **FR-023**: Toda rota (exceto a verificação de saúde) MUST exigir token válido (401) e o serviço MUST validá-lo por conta própria, sem confiar em cabeçalhos de identidade do cliente (ADR-004). Solicitar inscrição exige `PARTICIPANT`; os demais papéis recebem 403. A disponibilidade aceita qualquer um dos três papéis; usuário sem papel algum → 403.
 - **FR-024**: O `X-Correlation-Id` MUST ser propagado do pedido HTTP para os logs, para a inscrição e para as mensagens da outbox; logs MUST ser JSON, com `correlationId` e `registrationId` nas operações de inscrição, e MUST NOT conter token, valor de `Idempotency-Key`, corpo de requisição ou dado pessoal.
 - **FR-025**: O serviço MUST ser dono exclusivo dos próprios dados, com credenciais de banco próprias e sem ler o banco do Núcleo (constituição, Princípio II); suas migrações seguem a regra de migrações da constituição.
-- **FR-026**: O serviço MUST expor verificação de saúde sem autenticação, só com `status`, e subir do zero pelo Compose, com seed fictício, seguindo o README (T14); segredos só por variáveis de ambiente (T21).
+- **FR-026**: O serviço MUST expor verificação de saúde sem autenticação, só com `status`, e subir do zero pelo Compose, com os dados de seed do Núcleo e do Keycloak, seguindo o README (T14); segredos só por variáveis de ambiente (T21).
 - **FR-027**: O Gateway MUST rotear as operações do serviço, e o Nginx MUST NOT encaminhar `/actuator`.
 
 ### Key Entities *(include if feature involves data)*
 
-- **Inscrição**: liga um participante (identificado só pelo `sub`) a uma atividade; tem estado (nesta spec, só `CONFIRMED`), `correlationId`, versão de agregado e instante de criação. No máximo uma inscrição ativa por participante e atividade.
+- **Inscrição**: liga um participante (identificado só pelo `sub`) a uma atividade; tem estado (nesta spec, só `CONFIRMED`), `correlationId`, versão de agregado e instante de criação. Guarda também a chave de idempotência do pedido que a criou, única por participante, o que permite repetir a mesma resposta. No máximo uma inscrição ativa por participante e atividade.
 - **Capacidade da atividade (réplica)**: cópia local, por atividade, de capacidade, ocupação, preço, janela de inscrição, `waitlistEnabled` e versão do último evento aplicado. A ocupação é do serviço; o restante vem do Núcleo.
 - **Vínculo organizador↔organização (réplica)**: cópia local do vínculo, com versão e marcador de remoção. Nesta spec é mantida (T28), mas ainda não é consultada por nenhuma operação.
-- **Chave de idempotência**: associa um participante e uma chave à atividade pedida e à inscrição resultante, para repetir a mesma resposta.
 - **Mensagem de saída (outbox)**: registro atômico de um evento de domínio a publicar, com envelope, estado da entrega e versão do agregado.
 - **Evento processado**: registro dos `messageId` já consumidos, para deduplicar entregas repetidas.
 
@@ -232,4 +234,5 @@ Toda operação do serviço exige token válido e papel adequado, valida o token
 - **Consistência eventual:** uma atividade só aceita inscrição depois que o evento do Núcleo for consumido (ADR-009). O pedido antes disso recebe 404.
 - **Seed:** o serviço não precisa de dados de seed próprios; as atividades e os vínculos chegam pelos eventos do Núcleo. Usuários de seed e Compose seguem o realm e o `.env.example` da S1.
 - **Eventos da inscrição:** a criação direta em `CONFIRMED` emite os dois eventos na mesma transação; os valores exatos das versões são definidos no plano, respeitando a ordem da FR-019.
+- **Correção no Núcleo:** a FR-020a obriga a mexer no publicador da outbox do Núcleo (S1), que hoje para o lote na primeira linha não roteável. É a única mudança de comportamento do Núcleo nesta spec; o ADR-006 é ajustado no mesmo PR.
 - **Fora do escopo:** cancelamento e fila (S3), pagamento (S4, S5), notificações (S6), cancelamento de atividade (S7), check-in (S8), certificados (S9), relatórios (S10) e interface (S13). Dependências existentes: o Núcleo (S1) publica `activity.*` e `organization.*`, o Keycloak emite os tokens, e o RabbitMQ e o PostgreSQL já estão no Compose.

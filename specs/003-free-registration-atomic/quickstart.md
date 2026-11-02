@@ -27,7 +27,7 @@ Resultado esperado: `V1` (`schema`) com `success = t`.
 
 ## 2. Filas de inspeção
 
-A S2 liga a fila `registrations.core` à `core.events`, então os eventos do Núcleo passam a ser consumidos e deixam de ficar pendentes. Os eventos de Inscrições saem em `registrations.events`, que ainda não tem consumidor (S6 e S10); sem uma fila ligada, ficam pendentes na outbox (T29). Para vê-los, crie uma fila de inspeção em cada exchange:
+A S2 liga a fila `registrations.core` à `core.events`, então os eventos do Núcleo passam a ser consumidos e deixam de ficar pendentes. Os eventos de Inscrições saem em `registrations.events`, que ainda não tem consumidor (S6 e S10); sem uma fila ligada, ficam pendentes na outbox (T29). As filas de inspeção abaixo servem só para **ler** as mensagens: o fluxo (atividade publicada no Núcleo, réplica em Inscrições, inscrição) funciona sem elas, porque uma linha não roteável fica pendente sem travar as seguintes (FR-020a). Para ler as mensagens, crie uma fila de inspeção em cada exchange:
 
 ```bash
 source .env
@@ -65,6 +65,7 @@ O script `scripts/s2-smoke.sh` obtém tokens dos usuários de seed, cria mais do
 10. Como `organizer@`: reduzir a capacidade da atividade para 1 → a disponibilidade passa a `capacity = 2` e `reserved = 2` em até 30 s, e `activity.capacity-conflict.v1` aparece em `debug.registrations-events` (ADR-007, T27 na parte da redução).
 11. `GET /api/registrations/{id}`: o dono recebe 200; o outro participante, o organizador e o admin recebem 404. `GET /api/registrations` lista só as próprias.
 12. Chamar Inscrições direto, sem passar pelo Gateway (`curl localhost:8082/api/registrations`, porta só em loopback, `REGISTRATIONS_PORT`), com `X-User-Id` forjado e sem token → 401 (FR-023).
+13. Pelo Nginx, `curl $BASE/actuator/health` não retorna 200 com `status`: só `/api/` e `/auth/` são encaminhados (FR-027).
 
 A concorrência (T08) e o `x-death` do retry são provados pelos testes de integração, com carga e relógio que o roteiro manual não reproduz.
 

@@ -95,7 +95,7 @@ registrations/
     │   ├── availability/    # AvailabilityController (leitura da réplica)
     │   ├── replica/         # ActivityReplica (upsert + clamp), MemberReplica, CoreEventsListener, ProcessedEvents
     │   ├── outbox/          # copiado do Núcleo: OutboxWriter, OutboxPublisher, RabbitConfig (registrations.events)
-    │   ├── messaging/       # topologia de consumo (fila, retry 1..3, DLQ) e republicação com contagem de tentativas
+    │   ├── messaging/       # ConsumerTopology (exchange core.events, fila, retry 1..3, DLQ) e ConsumerRetry (republicação com contagem de tentativas)
     │   └── web/             # copiado do Núcleo: SecurityConfig, CurrentUser, ProblemDetailHandler,
     │                        #   ProblemException, CorrelationIdFilter
     ├── main/resources/
@@ -146,9 +146,10 @@ docker-compose.yml           # + registrations; gateway depende dele e recebe RE
 
 - **`x-death` em mensagem republicada:** não confirmei que o RabbitMQ preserva e incrementa o cabeçalho quando o cliente republica a mensagem. O teste da mensagem venenosa decide; o fallback é um cabeçalho próprio e uma emenda de uma linha no ADR-003 (research R7).
 - **Precedência das rotas do Gateway:** a ordem de declaração não está confirmada na documentação lida; o `RoutingIT` prova, e a propriedade `order` é o remédio (research R2).
-- **Dockerfiles existentes:** o POM pai listando `registrations` quebra o build das imagens `core` e `gateway` se elas não copiarem `registrations/pom.xml`. A tarefa de Dockerfile vem antes de qualquer outra mudança no POM pai.
+- **Dockerfiles existentes:** o POM pai listando `registrations` quebra o build das imagens `core` e `gateway` se elas não copiarem `registrations/pom.xml`; e copiar um arquivo que ainda não existe também quebra. Por isso o módulo, a linha no POM pai e a mudança nos dois Dockerfiles entram na mesma tarefa (T001).
 - **Memória do Docker:** `./mvnw verify` com o Compose no ar falhou em 2026-11-02 (Keycloak do Testcontainers sem ficar pronto em 120 s, Docker com cerca de 3 GB). A suposição de causa não foi confirmada; o quickstart manda derrubar o Compose antes dos testes.
-- **Eventos de Inscrições sem consumidor:** até S6 e S10, `registrations.events` não tem fila ligada; a outbox acumula, o publicador registra ERROR por linha e a publicação em ordem para na primeira linha não roteável. Não afeta a inscrição. Marcado `ponytail:` (backoff por linha ou fila de auditoria se o ruído atrapalhar; research R6).
+- **Eventos sem consumidor:** até S6 e S10, `registrations.events` não tem fila ligada, e o Núcleo continua com `event.published.v1` sem fila. As linhas ficam pendentes com ERROR a cada ciclo. Com a correção da FR-020a (T051, T052, research R6) elas não travam as linhas seguintes. Marcado `ponytail:` (backoff por linha se o ruído atrapalhar).
+- **Correção no código da S1:** a FR-020a muda `core/.../outbox/OutboxPublisher.java` e o texto do ADR-006. É a única mudança de comportamento do Núcleo nesta spec; os testes `OutboxPublisherFailureIT` do Núcleo cobrem a regressão (T051).
 - **Divergência do PRD sobre o T27:** o PRD §12.1 e a matriz colocam o T27 só na S3, mas o ADR-007 exige o clamp no consumidor da S2. Resolvida na documentação deste PR.
 - **Linha quente por atividade:** sob carga alta, as reservas se serializam em `activity_capacity`. É o custo conhecido do ADR-007 (`ponytail:` no código).
 
