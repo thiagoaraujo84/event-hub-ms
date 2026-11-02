@@ -67,7 +67,7 @@
 ## Ambiguidades e conflitos
 
 - [x] CHK037 O conflito entre "mesma resposta" (FR-009) e a resposta reconstruída com o estado atual (research R5) está resolvido ou declarado como adiado para a S3? [Conflict, Spec §FR-009] — fechado: Clarifications, FR-009
-- [ ] CHK038 A atribuição do T27 só à S3 (PRD §12.1 e §15) está conciliada com o tratamento da redução de capacidade na S2? [Conflict, Spec §FR-017]
+- [x] CHK038 A atribuição do T27 só à S3 (PRD §12.1 e §15) está conciliada com o tratamento da redução de capacidade na S2? [Conflict, Spec §FR-017] — fechado: PRD §12.1, §13 e §15 atualizados em 2026-11-02 (T27 dividido entre S2 e S3, RF03 e RF06 com a S2, nota do RF06)
 - [x] CHK039 A diferença em relação ao PRD RF06 (atividade lotada com `waitlistEnabled` responde 409 em vez de `WAITLISTED`) está registrada como limitação temporária da S2? [Assumption, Spec §Assumptions] — fechado: Assumptions (RF06); a nota no PRD vem com o T045
 
 ## Notes
@@ -75,4 +75,4 @@
 - Mark items `[x]` only after review confirms the requirement-quality criterion is satisfied
 - Leave items unchecked when they still require clarification, correction, or reviewer evaluation
 - Itens que apontam divergência entre a spec e os artefatos (CHK009, CHK037, CHK038) vêm das análises de 2026-11-02; a decisão de cada um fica com o revisor
-- Revisão de 2026-11-02: 38 dos 39 itens fechados nos artefatos da S2 (spec, plano, pesquisa, modelo, tarefas e contratos). O CHK038 fica aberto até o T045 conciliar o PRD §12.1, §13 e §15
+- Revisão de 2026-11-02: os 39 itens fechados. O CHK038 fechou com a edição do PRD §12.1, §13 e §15 (T045)

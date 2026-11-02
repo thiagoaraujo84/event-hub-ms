@@ -140,7 +140,7 @@ Respeitar o limite de vagas sob concorrência e permitir lista de espera quando 
 - O total de vagas reservadas e confirmadas nunca ultrapassa a capacidade (ADR-007).
 - Testes concorrentes com carga próxima e muito acima da capacidade não produzem overbooking.
 - Toda reserva pendente tem prazo de expiração `expiresAt = min(agora + REGISTRATION_TTL, limite da atividade)`, em que `REGISTRATION_TTL` é configurável (padrão 15 minutos) e o limite da atividade é `registrationClosesAt` (obrigatório e no máximo igual a `startsAt`, RF03). Se o prazo resultante já tiver passado, a inscrição é rejeitada com 422 (inscrições encerradas). A mesma regra vale para promoção da lista de espera.
-- Sem vaga e com lista de espera habilitada, a inscrição entra em `WAITLISTED`; sem lista de espera, a solicitação é rejeitada com 409.
+- Sem vaga e com lista de espera habilitada, a inscrição entra em `WAITLISTED`; sem lista de espera, a solicitação é rejeitada com 409. Na S2 a lista de espera ainda não existe: atividade lotada responde 409 mesmo com `waitlistEnabled`, e o estado `WAITLISTED` entra com a S3 (§12.1).
 - Cancelamento, recusa ou expiração libera a vaga e promove o primeiro da fila (FIFO): atividade gratuita → `CONFIRMED`; paga → `PENDING_PAYMENT` com novo prazo e nova solicitação de pagamento.
 - Aumento de capacidade promove da lista de espera, em FIFO, até preencher as vagas novas (ADR-007).
 
@@ -425,8 +425,8 @@ A implementação é organizada por **spec**, isto é, por fatia vertical que en
 | Spec | Entrega | RF / RN | Testes | Prioridade | Depende de |
 |---|---|---|---|---|---|
 | **S1** | Núcleo: eventos e atividades publicáveis (inclui Gateway, JWT, outbox e as convenções de logs e contratos) | RF02 (criar, editar, publicar), RF03 (criar, editar, publicar), RF01 (papéis), RN07 | T01, T11, T12, T14, T15, T21, T29 | P1 | — |
-| **S2** | Inscrição gratuita com reserva atômica | RF04, RF05, RF06 (capacidade), RN01 | T02, T08, T16, T28 | P1 | S1 |
-| **S3** | Cancelamento e lista de espera | RF05 (cancelar), RF06 (fila), RN04 | T18, T27 | P1 (cancelamento) / P2 (fila) | S2 |
+| **S2** | Inscrição gratuita com reserva atômica | RF03 (redução de capacidade abaixo das vagas ocupadas), RF04, RF05, RF06 (capacidade), RN01 | T02, T08, T16, T28, T27 (só a redução) | P1 | S1 |
+| **S3** | Cancelamento e lista de espera | RF05 (cancelar), RF06 (fila), RN04 | T18, T27 (só o aumento e a promoção da fila) | P1 (cancelamento) / P2 (fila) | S2 |
 | **S4** | Inscrição paga: cobrança e confirmação | RF07, RN02 | T03, T04, T05, T26 | P1 | S2 |
 | **S5** | Recusa, expiração, provedor fora e pagamento tardio | RF07, RN02, RN03, RN08 | T06, T07, T17, T22, T23, T31, T32 | P1 | S4 |
 | **S6** | Notificações (primeiro serviço Python) | RF08, RN05 | T09, T10, T13, T24 | P2 (a demonstração do RQ03 é P1) | S2 |
@@ -478,7 +478,7 @@ Os testes automatizados de pagamento usam um **stub do Asaas** que dispara o web
 | T24 | Falha na resolução do e-mail (Keycloak indisponível) | Entrega repetida e enviada à DLQ se esgotar; inscrição inalterada | Teste e log |
 | T25 | Participante com dados de cadastro incompletos ou CPF/CNPJ inválido | Cadastro recusado; se o dado faltar na cobrança, `payment.rejected` com `PROFILE_INCOMPLETE` e vaga liberada | Teste com stub |
 | T26 | Cliente Asaas e dados pessoais | Cliente criado uma vez por participante e reutilizado; nenhum nome, CPF/CNPJ, endereço ou e-mail em eventos, logs ou banco de Pagamentos | Teste e busca automatizada |
-| T27 | Capacidade alterada | Reduzir abaixo de `reserved`: `capacity` passa a `reserved`, com WARN e `activity.capacity-conflict.v1`; aumentar promove a fila em FIFO | Teste e log |
+| T27 | Capacidade alterada | Reduzir abaixo de `reserved` (S2): a capacidade efetiva passa a `reserved`, a pedida continua guardada, com WARN e `activity.capacity-conflict.v1`; aumentar promove a fila em FIFO (S3) | Teste e log |
 | T28 | Eventos fora de ordem nas réplicas | `member-removed` antes de `member-added`, e `activity.updated` antigo reprocessado depois de um novo: estado final correto | Teste com mensagens reordenadas |
 | T29 | Outbox sem confirmação do broker | Nack ou mensagem não roteável mantém a linha pendente; só é marcada publicada após o confirm | Teste e log |
 | T30 | Cancelamento de atividade | Inscrições ativas viram `CANCELLED` (`ACTIVITY_CANCELLED`), cobranças removidas, fila sem promoção | Teste |
@@ -517,7 +517,7 @@ Os testes automatizados de pagamento usam um **stub do Asaas** que dispara o web
 |---|---|---|---|---|
 | RF01 | Keycloak, Gateway, todos | 004 | T11, T12, T25 | S1, S11 |
 | RF02 | Núcleo | 001, 004, 008 | T12, T33 | S1, S7, S12 |
-| RF03 | Núcleo, Inscrições (capacidade) | 001, 007, 008, 009 | T01, T27, T30, T33 | S1, S7, S12 |
+| RF03 | Núcleo, Inscrições (capacidade) | 001, 007, 008, 009 | T01, T27, T30, T33 | S1, S2, S7, S12 |
 | RF04 | Núcleo, Inscrições (disponibilidade) | 001, 009 | T01 | S1, S2 |
 | RF05 | Inscrições | 005, 007 | T02, T16 | S2, S3 |
 | RF06 | Inscrições | 007, 009 | T08, T18, T27 | S2, S3 |

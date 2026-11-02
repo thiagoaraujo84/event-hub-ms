@@ -53,7 +53,7 @@
 - [x] CHK027 O privilégio mínimo do banco está definido: o usuário que roda o serviço é o dono do banco e executa as migrações, e a separação entre usuário de migração e de execução é exigida ou dispensada? [Gap, Spec §FR-025] — fechado: Assumptions (riscos aceitos)
 - [x] CHK028 Os requisitos de transporte (TLS na borda e HTTP puro entre Nginx, Gateway, serviço, broker e banco) estão declarados como premissa do protótipo? [Assumption, Gap] — fechado: Assumptions (riscos aceitos)
 - [x] CHK029 Há requisito sobre versões e varredura de imagens base e dependências (supply chain), ou o `check-secrets.sh` (T21) é o único controle e isso está dito? [Gap, Dependency, Spec §FR-026] — fechado: Assumptions (riscos aceitos)
-- [ ] CHK030 O critério "nenhum segredo no repositório, nas imagens ou nos logs" cobre de forma verificável as imagens e os logs do novo serviço `registrations`? [Measurability, Spec §FR-026, SC-007]
+- [x] CHK030 O critério "nenhum segredo no repositório, nas imagens ou nos logs" cobre de forma verificável as imagens e os logs do novo serviço `registrations`? [Measurability, Spec §FR-026, SC-007] — fechado: SC-007 agora cobre repositório e logs de `core`, `gateway` e `registrations` e declara as imagens fora da busca; a verificação vem com T043 e T044
 
 ## Critérios de aceite e rastreabilidade
 
@@ -66,4 +66,4 @@
 - Mark items `[x]` only after review confirms the requirement-quality criterion is satisfied
 - Leave items unchecked when they still require clarification, correction, or reviewer evaluation
 - Vários itens (CHK002, CHK006, CHK014, CHK021, CHK028) perguntam se um risco aceito está declarado; para um protótipo local, "declarado fora do escopo" é uma resposta válida
-- Revisão de 2026-11-02: 32 dos 33 itens fechados. Os riscos aceitos (`aud`, credencial única do RabbitMQ, dono do banco rodando migrações, HTTP interno, sem limite de taxa, sem retenção, cadeia de suprimentos) estão em Assumptions da spec. O CHK030 fica aberto: o SC-007 não menciona imagens, e a busca de segredos nos logs de `registrations` só se completa com o T043 e o T044
+- Revisão de 2026-11-02: os 33 itens fechados. Os riscos aceitos (`aud`, credencial única do RabbitMQ, dono do banco rodando migrações, HTTP interno, sem limite de taxa, sem retenção, cadeia de suprimentos) estão em Assumptions da spec. O CHK030 fechou com o ajuste do SC-007; a busca de segredos nos logs de `registrations` continua sendo verificada pelo T043 e pelo T044

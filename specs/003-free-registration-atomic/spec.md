@@ -238,7 +238,7 @@ Toda operação do serviço exige token válido e papel adequado, valida o token
 - **SC-004**: Depois que o Núcleo publica ou altera uma atividade, a inscrição passa a respeitar o novo estado em até 30 segundos em operação normal (consistência eventual, ADR-009).
 - **SC-005**: Em 100% das reordenações e repetições de eventos testadas, as réplicas terminam no estado do evento mais novo, e a ocupação nunca fica abaixo do número de inscrições que ocupam vaga (T28).
 - **SC-006**: 100% das tentativas sem token, com token malformado, expirado ou de outro realm, ou com papel insuficiente (inclusive sem papel algum) são recusadas, tanto pelo Gateway quanto diretamente pelo serviço (T11, T12).
-- **SC-007**: 100% dos eventos produzidos em uma execução completa validam contra o schema versionado e não contêm dados pessoais; a busca automatizada de segredos não encontra ocorrência nos logs nem no repositório (T21).
+- **SC-007**: 100% dos eventos produzidos em uma execução completa validam contra o schema versionado e não contêm dados pessoais; a busca automatizada de segredos não encontra ocorrência no repositório (histórico completo) nem nos logs de `core`, `gateway` e `registrations`; as imagens ficam fora da busca (risco aceito, ver Assumptions) (T21).
 - **SC-008**: Um mesmo `correlationId` permite achar, em uma única busca nos logs e nas mensagens, o caminho do pedido de inscrição até os eventos publicados (RQ06).
 - **SC-009**: Depois de parar e reiniciar o publicador, 100% dos eventos pendentes são entregues, e nenhum evento é marcado como publicado sem a confirmação do broker (T15, T29).
 
