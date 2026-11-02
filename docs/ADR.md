@@ -156,11 +156,12 @@ Usar **Keycloak** com OpenID Connect e tokens JWT.
 - **Keycloak atrás do Nginx.** `KC_HTTP_RELATIVE_PATH=/auth` (o caminho `/auth` não é o padrão do Keycloak atual), `KC_HOSTNAME` com a URL pública completa (`http://localhost:<porta>/auth`), `KC_HOSTNAME_BACKCHANNEL_DYNAMIC=true` e `KC_PROXY_HEADERS=xforwarded`. Assim o `iss` dos tokens sempre usa a URL pública, e as chamadas internas (JWKS, Admin API) usam `keycloak:8080`.
 - **Roteamento por caminho no Gateway.** `GET /api/registrations/{id}/payment` é roteado para **Pagamentos**, em rota declarada antes de `/api/registrations/**` (Inscrições); Pagamentos autoriza pelo `participantId` recebido em `payment.requested.v1`. `GET /api/activities/{id}/availability` é de Inscrições; as demais rotas de atividades são do Núcleo. O frontend compõe as respostas, sem HTTP entre serviços.
 - Fluxo do Frontend: **Authorization Code com PKCE**. O realm é versionado como JSON exportado, com usuários de seed (sem credenciais reais).
-- Papéis (realm roles): `PARTICIPANT`, `ORGANIZER`, `ADMIN`. `ADMIN` gerencia organizações e consulta dados, sem poder editar eventos de outras organizações.
+- Papéis (realm roles): `PARTICIPANT`, `ORGANIZER`, `ADMIN`. `ADMIN` é reservado à gestão de organizações, que no protótipo não tem operação (organizações e vínculos vêm do seed do Núcleo, PRD §4); não pode editar eventos de outras organizações.
 - O e-mail do usuário é o login no Keycloak. Notificações resolve o destinatário pelo `sub` (identificador do usuário) via Admin REST API, com um cliente confidencial de service account e a role `view-users`; os eventos não carregam e-mail (ADR-008).
 - Nome, CPF/CNPJ e endereço do usuário são atributos obrigatórios do perfil no Keycloak. Pagamentos os lê por `sub` com uma service account própria (role `view-users`) para criar o cliente no Asaas e NÃO os persiste. Cada serviço usa credenciais distintas e somente leitura.
 - O CPF/CNPJ é validado, **incluindo os dígitos verificadores**, por uma **SPI de validador do User Profile** do Keycloak, em módulo Maven próprio (`keycloak-spi/`) copiado para `/opt/keycloak/providers/` da imagem. O atributo `cpfCnpj` do realm passa a usar esse validador em vez de apenas o padrão de formato. A SPI DEVE ser compilada para a versão de Java do contêiner do Keycloak (a verificar na implementação) e é entregue em spec própria; até lá o realm valida só o formato.
 - O vínculo organizador↔organização NÃO fica no Keycloak: reside no Núcleo (`organization_member`), chaveado pelo `sub` do JWT. O Núcleo é a fonte de verdade da propriedade de eventos.
+- **Realm de desenvolvimento.** Os usuários de seed têm `id` fixo (PRD §5.2), para que o seed do Núcleo vincule o organizador a uma organização. `organizer2@eventhub.local` (`…0004`) é o organizador da "Outra Organização" nos testes de acesso entre organizações. O cliente `eventhub-web` aceita também `http://localhost:3000/*` como redirect e `http://localhost:3000` como web origin, **somente para desenvolvimento** com `next dev` fora do Compose; o realm é local e não há realm de produção.
 
 ### Alternativas consideradas
 1. Autenticação em cada serviço.
@@ -341,6 +342,7 @@ Todo evento usa um **envelope JSON**:
 Relatórios guarda o **último estado por inscrição** e calcula os indicadores por agregação em consulta, sem contadores incrementais, que seriam corrompidos por eventos fora de ordem.
 - O catálogo de eventos e seus payloads é mantido no PRD §9.
 - O contrato executável de cada tipo de evento é um **JSON Schema** em `contracts/events/<type>.json` (por exemplo, `registration.confirmed.v1.json`). Produtores e consumidores, em Java e em Python, DEVEM validar seus payloads contra o mesmo arquivo nos testes. Não há geração de código a partir dos schemas.
+- **Contratos HTTP.** As APIs expostas pelo Gateway são descritas em OpenAPI 3.1 em `contracts/http/<serviço>.openapi.yaml` (primeiro: `core.openapi.yaml`, do Núcleo), com erros RFC 9457 (Problem Details) e `errors[{field, message}]` em validação. O produtor valida suas respostas e o consumidor valida o que recebe contra o mesmo arquivo nos testes. O frontend gera seus tipos TypeScript a partir do contrato (`openapi-typescript`) e confere no CI que estão atualizados.
 
 ### Alternativas consideradas
 1. Envelope JSON próprio, com um JSON Schema por tipo validado nos testes (escolhida).
@@ -370,7 +372,7 @@ O check-in exige saber se o participante tem inscrição `CONFIRMED`. Inscriçõ
 ### Decisão
 1. **Check-in pertence a Inscrições.** A presença é um atributo da inscrição confirmada (`checkedInAt`), sem novo estado. O check-in é idempotente e publica `registration.checked-in.v1` para Certificados e Relatórios.
 2. **Réplica local.** O Núcleo publica `activity.published.v1`, `activity.updated.v1` e `activity.cancelled.v1`, com o estado completo da atividade. Inscrições mantém `activity_capacity` (capacidade, preço, janela de inscrição, `version`) a partir deles e NÃO consulta o Núcleo por HTTP ao inscrever. Capacidade alterada segue o ADR-007.
-3. **Vínculo de organização.** O Núcleo publica `organization.member-added.v1` e `organization.member-removed.v1`. Inscrições (para autorizar o check-in) e Relatórios (para filtrar indicadores) mantêm réplica de `organization_member`; nenhum dos dois consulta o Núcleo por HTTP.
+3. **Vínculo de organização.** O Núcleo publica `organization.member-added.v1` e `organization.member-removed.v1` (no protótipo, só o primeiro, a partir do seed, PRD §4; os consumidores tratam os dois, e o T28 injeta o segundo). Inscrições (para autorizar o check-in) e Relatórios (para filtrar indicadores) mantêm réplica de `organization_member`; nenhum dos dois consulta o Núcleo por HTTP.
 4. **Aplicação nas réplicas.** Todas as réplicas e projeções seguem a regra de versão do ADR-008 (aplicar só se `aggregateVersion` for maior; manter tombstones).
 5. **Cancelamento de atividade.** Ao consumir `activity.cancelled.v1`, Inscrições fecha a atividade para novas inscrições e muda todas as inscrições `WAITLISTED`, `PENDING_PAYMENT` e `CONFIRMED` dela para `CANCELLED` (motivo `ACTIVITY_CANCELLED`), publicando um `registration.cancelled.v1` por inscrição; Pagamentos remove as cobranças pendentes e Notificações avisa os participantes. Não há promoção da fila. **Não há reembolso** (PRD §4): inscrições pagas e confirmadas são canceladas sem devolução automática do valor.
 6. **Certificados** mantém réplica de presenças (de `checked-in`) e de horários de término (de `activity.*`). Elegível = check-in válido na atividade e atividade já encerrada; unicidade por `(participantId, activityId)`. Não há evento de término de atividade, então um **job agendado** (intervalo configurável) avalia as atividades com `endsAt` já vencido e emite os certificados de forma idempotente.
@@ -480,7 +482,7 @@ A primeira spec exige fixar linguagens, versões e bibliotecas para que os servi
 | Gateway | Spring Cloud Gateway Server WebMVC (`spring-cloud-starter-gateway-server-webmvc`) |
 | Build | Maven com Maven Wrapper; POM pai único com os BOMs do Spring Boot e do Spring Cloud |
 | Acesso a dados | Spring `JdbcClient` com SQL explícito |
-| Migrações | Flyway, SQL puro |
+| Migrações | Flyway, SQL puro, roll-forward (sem undo) |
 | RabbitMQ | Spring AMQP |
 | Testes | JUnit 5 e Testcontainers (PostgreSQL e RabbitMQ) |
 
@@ -497,6 +499,8 @@ A primeira spec exige fixar linguagens, versões e bibliotecas para que os servi
 
 **Frontend:** Next.js 16.x (ADR-010). A versão do Node é fixada na spec do frontend.
 
+**Bibliotecas de teste do Núcleo e do Gateway (S1, aprovadas):** `testcontainers-keycloak` 4.4.0 (Keycloak real nos testes de integração), `com.networknt:json-schema-validator` 2.0.1 (payloads de eventos contra `contracts/events/`; a 3.x usa Jackson 3 e conflita com o validador de OpenAPI), `swagger-request-validator-core` 3.0.0 (respostas HTTP contra `contracts/http/`, publicado hoje como `openapi-request-validator-core`) e o contêiner `zricethezav/gitleaks` em `scripts/check-secrets.sh`. Spring Boot 4.1.2 com Spring Cloud 2025.1.4 (a linha Spring Cloud ainda é construída sobre o Boot 4.0; o Gateway WebMVC foi verificado com os testes da S1).
+
 Bibliotecas já decididas em outros ADRs: `spring-security-oauth2-resource-server` e PyJWT (ADR-004), logging nativo do Spring Boot e `structlog` (ADR-011), JSON Schema em `contracts/events/` (ADR-008).
 
 ### Alternativas consideradas
@@ -507,6 +511,8 @@ Bibliotecas já decididas em outros ADRs: `spring-security-oauth2-resource-serve
 5. FastStream em Python: oferece validação Pydantic e AsyncAPI, mas a opção de retry foi removida na versão 0.6.0 (a documentação a chama de erro de design), o backoff precisaria ser escrito à mão do mesmo jeito, e a biblioteca é 0.x com quebra de API entre versões.
 6. `psycopg` 3 com migrações SQL puras em Python: consistente com `JdbcClient` e Flyway, mas exige um executor de migrações e mais mapeamento manual.
 7. Python 3.14: mais recente, porém sem verificação de wheels estáveis para as dependências escolhidas.
+8. Liquibase nos serviços Java, para ter rollback: em SQL puro o rollback de cada changeset é escrito à mão (só alguns tipos de change têm rollback automático), e exigiria reescrever `V1` e `V2`. O `DATABASECHANGELOG` não traz nada que o `flyway_schema_history` já não registre.
+9. Flyway com scripts de undo escritos à mão: dá rollback, mas nada verifica nem registra que o undo rodou. Descartado em favor de roll-forward (a constituição proíbe editar migração aplicada; correção é nova migração).
 
 ### Consequências
 **Positivas:** SQL explícito nos dois lados, o que combina com ADR-006 e ADR-007; um único modelo de programação (servlet com virtual threads) nos quatro módulos Java; poucas bibliotecas "mágicas" a defender.

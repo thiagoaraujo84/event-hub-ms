@@ -1,0 +1,98 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://eventhub.local/contracts/events/activity.updated.v1.json",
+  "title": "activity.updated.v1",
+  "description": "Atividade publicada alterada; estado completo do agregado; aggregateId = activityId. Envelope do ADR-008; consumidores ignoram campos desconhecidos.",
+  "type": "object",
+  "required": [
+    "messageId",
+    "type",
+    "occurredAt",
+    "correlationId",
+    "aggregateId",
+    "aggregateVersion",
+    "payload"
+  ],
+  "properties": {
+    "messageId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "type": {
+      "const": "activity.updated.v1"
+    },
+    "occurredAt": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "correlationId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "aggregateId": {
+      "type": "string",
+      "minLength": 1
+    },
+    "aggregateVersion": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "payload": {
+      "type": "object",
+      "required": [
+        "activityId",
+        "eventId",
+        "organizationId",
+        "capacity",
+        "price",
+        "startsAt",
+        "endsAt",
+        "registrationOpensAt",
+        "registrationClosesAt",
+        "waitlistEnabled"
+      ],
+      "properties": {
+        "activityId": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "eventId": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "organizationId": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "capacity": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "price": {
+          "type": "string",
+          "pattern": "^\\d{1,7}\\.\\d{2}$",
+          "description": "Reais com duas casas; \"0.00\" = gratuita."
+        },
+        "startsAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "endsAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "registrationOpensAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "registrationClosesAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "waitlistEnabled": {
+          "type": "boolean"
+        }
+      }
+    }
+  }
+}

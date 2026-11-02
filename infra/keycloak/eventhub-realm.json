@@ -85,6 +85,7 @@
   ],
   "users": [
     {
+      "id": "00000000-0000-4000-8000-000000000001",
       "username": "participant@eventhub.local",
       "email": "participant@eventhub.local",
       "emailVerified": true,
@@ -126,6 +127,7 @@
       ]
     },
     {
+      "id": "00000000-0000-4000-8000-000000000002",
       "username": "organizer@eventhub.local",
       "email": "organizer@eventhub.local",
       "emailVerified": true,
@@ -167,6 +169,49 @@
       ]
     },
     {
+      "id": "00000000-0000-4000-8000-000000000004",
+      "username": "organizer2@eventhub.local",
+      "email": "organizer2@eventhub.local",
+      "emailVerified": true,
+      "enabled": true,
+      "firstName": "Olga",
+      "lastName": "Organizadora",
+      "attributes": {
+        "cpfCnpj": [
+          "12345678909"
+        ],
+        "postalCode": [
+          "01310100"
+        ],
+        "address": [
+          "Avenida Paulista"
+        ],
+        "addressNumber": [
+          "1000"
+        ],
+        "province": [
+          "Bela Vista"
+        ],
+        "cityName": [
+          "São Paulo"
+        ],
+        "state": [
+          "SP"
+        ]
+      },
+      "credentials": [
+        {
+          "type": "password",
+          "value": "${SEED_USER_PASSWORD}",
+          "temporary": false
+        }
+      ],
+      "realmRoles": [
+        "ORGANIZER"
+      ]
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000003",
       "username": "admin@eventhub.local",
       "email": "admin@eventhub.local",
       "emailVerified": true,

@@ -4,9 +4,11 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Estado do repositório
 
-Fase de especificação: não há código dos serviços, build, lint nem testes ainda. O conteúdo é `docs/` (em português), `.specify/` (Spec Kit), `.claude/skills/speckit-*` e a infraestrutura local em `docker-compose.yml` + `infra/`. Comandos de teste só existirão com a implementação; não presuma nenhum.
+A S1 está implementada: `gateway/` (Spring Cloud Gateway WebMVC) e `core/` (Núcleo), Maven multimódulo na raiz (`pom.xml`, `./mvnw`, JDK 25 via SDKMAN: `.sdkmanrc`). Os demais serviços ainda são só especificação (`docs/`, `.specify/`, `.claude/skills/speckit-*`).
 
-Infraestrutura local: `cp .env.example .env && docker compose up -d --wait`; `docker compose down -v` apaga os dados. O Compose só tem PostgreSQL, RabbitMQ, Keycloak e Nginx. O realm do Keycloak (`infra/keycloak/eventhub-realm.json`) é importado só na criação do banco; para reimportar após editar, use `down -v`. Os placeholders `${...}` do realm vêm do ambiente do contêiner do Keycloak. Bancos: `infra/postgres/init/01-databases.sh` roda apenas com o volume vazio.
+Comandos: `./mvnw verify` (testes de integração com Testcontainers: PostgreSQL, RabbitMQ e Keycloak reais; os `*IT` rodam junto com os `*Test`), `scripts/s1-smoke.sh` (roteiro do quickstart contra o Compose no ar) e `scripts/check-secrets.sh` (gitleaks + logs). Fila de inspeção da outbox: `specs/002-core-events-activities/quickstart.md`, passo 2.
+
+Infraestrutura local: `cp .env.example .env && docker compose up -d --build --wait`; `docker compose down -v` apaga os dados. O Compose tem PostgreSQL, RabbitMQ, Keycloak, Núcleo, Gateway e Nginx. O realm do Keycloak (`infra/keycloak/eventhub-realm.json`) é importado só na criação do banco; para reimportar após editar, use `down -v`. Os placeholders `${...}` do realm vêm do ambiente do contêiner do Keycloak. Bancos: `infra/postgres/init/01-databases.sh` roda apenas com o volume vazio.
 
 ## Fonte de verdade
 
@@ -31,6 +33,7 @@ Frontend: componentes com HeroUI v3 (React, sobre Tailwind CSS v4 e React Aria).
 
 Pontos que só aparecem lendo vários documentos:
 
+- **Migrações são roll-forward** (constituição, Restrições Técnicas): migração aplicada é imutável e a correção é uma nova migração, sem undo. Para ver o que foi aplicado: `flyway_schema_history` (Java) ou `alembic_version` (Python); comando no `quickstart.md`, passo 1.
 - **Serviços não se chamam por HTTP.** HTTP é só cliente → Nginx → Gateway → serviço. Toda integração entre serviços é por eventos RabbitMQ (envelope versionado, ADR-008). Por isso não há Circuit Breaker.
 - **Saga orquestrada por Inscrições** (ADR-005): `payment.requested` → Pagamentos → `payment.approved/rejected` → Inscrições. Inscrições é dona do estado final; Pagamentos é dono da cobrança e do vínculo com o Asaas. Outbox em Núcleo, Inscrições e Pagamentos, com publisher confirms (ADR-006).
 - **Check-in pertence a Inscrições** (ADR-009), não ao Núcleo.
