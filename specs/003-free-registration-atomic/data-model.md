@@ -18,7 +18,7 @@ Banco `registrations`, usuário `registrations` (ADR-002). Migrações Flyway em
 | `version` | bigint | `aggregateVersion` do último evento aplicado |
 | `updated_at` | timestamptz | |
 
-`CHECK (reserved >= 0 AND reserved <= capacity)` (ADR-007, rede de segurança). Sem coluna de estado nem tombstone: a S2 não recebe `activity.cancelled.v1` (S7).
+`CHECK (reserved >= 0 AND reserved <= capacity)` (ADR-007, rede de segurança), mais as regras do Núcleo como defesa em profundidade: `CHECK (capacity >= 1)`, `CHECK (price >= 0)`, `CHECK (ends_at > starts_at)` e `CHECK (registration_opens_at < registration_closes_at AND registration_closes_at <= starts_at)`. Um evento que viole alguma delas é falha de consumo (retry e DLQ, FR-016a), nunca aplicado parcialmente. Sem coluna de estado nem tombstone: a S2 não recebe `activity.cancelled.v1` (S7).
 
 **Aplicação de evento:** upsert com `WHERE a.version < EXCLUDED.version` e `capacity = GREATEST(EXCLUDED.capacity, a.reserved)` (research R3). `reserved` nunca é tocado por evento.
 

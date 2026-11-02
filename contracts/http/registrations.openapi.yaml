@@ -6,7 +6,7 @@ info:
     Contrato HTTP de Inscrições (S2): solicitar e consultar inscrição em atividade gratuita e consultar a disponibilidade.
     Todas as rotas passam por Nginx -> Gateway (`/api/`) e exigem JWT do Keycloak (ADR-004).
     Inscrições valida o token de novo e nunca confia em cabeçalhos de identidade; o participante é o `sub` do token.
-    A disponibilidade vem da réplica local da atividade e pode atrasar em relação ao Núcleo logo após uma alteração (RF04).
+    A disponibilidade vem da réplica local da atividade e pode atrasar em relação ao Núcleo logo após uma alteração, no máximo 30 segundos em operação normal (RF04).
     Erros seguem o RFC 9457 (application/problem+json).
     Cancelar inscrição e lista de espera são da S3; inscrição paga é da S4.
 servers:
@@ -25,7 +25,7 @@ paths:
         Ordem das decisões para um pedido novo e bem formado:
         atividade desconhecida (404), atividade paga (422), inscrições fora da janela (422),
         inscrição ativa já existente do participante (409) e sem vaga (409).
-        Repetir o pedido já atendido (mesma chave e mesma atividade) devolve a mesma inscrição, antes de qualquer outra checagem.
+        Repetir o pedido já atendido (mesma chave e mesma atividade) devolve 201 com a mesma inscrição (mesmo identificador e mesma atividade, com o estado atual), antes de qualquer outra checagem.
       parameters:
         - $ref: '#/components/parameters/IdempotencyKey'
       requestBody:
@@ -151,7 +151,7 @@ components:
         application/problem+json:
           schema: { $ref: '#/components/schemas/Problem' }
     Unauthorized:
-      description: Sem token ou token inválido/expirado
+      description: Sem token, ou token inválido, expirado, de outro realm ou com `sub` que não é UUID
       content:
         application/problem+json:
           schema: { $ref: '#/components/schemas/Problem' }

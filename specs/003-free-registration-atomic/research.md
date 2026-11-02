@@ -35,6 +35,7 @@ A stack e os mecanismos já estão fixados no ADR-012 e nos ADR-003, 004, 006, 0
   - Linha retornada com `capacity` diferente da capacidade pedida: houve clamp (FR-017). O serviço registra WARN e grava `activity.capacity-conflict.v1` na outbox, na mesma transação.
   - O `ON CONFLICT DO UPDATE` bloqueia a linha e relê `a.reserved` no valor mais recente, então uma reserva concorrente não escapa do `GREATEST`. A reserva (`UPDATE ... WHERE reserved < capacity`) espera o mesmo bloqueio e enxerga a capacidade nova.
   - A `CHECK (reserved >= 0 AND reserved <= capacity)` é a rede de segurança do ADR-007 e falha só se o código errar.
+  - A tabela repete as regras do Núcleo (`capacity >= 1`, `price >= 0`, `ends_at > starts_at`, janela de inscrição ordenada e até `starts_at`). Um evento que as viole falha no consumo, com retry e DLQ (FR-016a), em vez de gravar um dado incoerente. O clamp continua válido, porque `GREATEST(pedido, reserved)` nunca é menor que 1.
   - `published` e `updated` usam o mesmo caminho (upsert, FR-014a): o `updated` de uma atividade desconhecida cria a réplica, e o `published` tardio (versão menor) é descartado (clarify de 2026-11-02).
 - **Alternativas:** `SELECT` da versão seguido de `UPDATE` (corrida entre consumidor e reserva); só `published` cria a réplica (réplica fica velha para sempre se a ordem inverter, ver ADR-003).
 
@@ -56,7 +57,7 @@ A stack e os mecanismos já estão fixados no ADR-012 e nos ADR-003, 004, 006, 0
   6. Gravar `registration.created.v1` (versão 1) e `registration.confirmed.v1` (versão 2) na outbox, com o `correlationId` do MDC. A inscrição fica com `version = 2`.
 - **Concorrência da mesma chave:** o segundo `INSERT` espera a transação do primeiro (índice único). Se o primeiro confirma, o segundo vê `DO NOTHING` e relê; se o primeiro desfaz (lotado), o segundo prossegue sozinho e cai no mesmo 409. Tentativas recusadas não consomem a chave.
 - **Por que a reserva é o penúltimo passo:** o bloqueio da linha `activity_capacity` é o ponto quente (ADR-007) e fica retido até o commit. Reservar depois das checagens e do `INSERT` evita retê-lo em pedidos que seriam recusados por outro motivo. Gravar a outbox depois da reserva acrescenta dois `INSERT` curtos ao tempo de retenção; fica aceito (`ponytail:` no código: linha quente por atividade, particionar contador se a carga pedir).
-- **Resposta do replay:** reconstruída da linha (identificador, atividade, estado, instante). Na S2 só existe `CONFIRMED`, então a resposta é idêntica à original. Quando a S3 permitir cancelar, o replay mostrará o estado atual, que é o comportamento REST esperado de um recurso (decisão a revisitar na S3, se T16 pedir o corpo original).
+- **Resposta do replay:** reconstruída da linha (identificador, atividade, estado, instante). Na S2 só existe `CONFIRMED`, então a resposta é idêntica à original. Quando a S3 permitir cancelar, o replay mostrará o estado atual, que é o comportamento REST esperado de um recurso (decidido na clarificação de 2026-11-02: estado atual, sem guardar o corpo original).
 - **Status do replay:** 201, como na S1, para o cliente tratar a primeira chamada e a repetição do mesmo jeito.
 - **Alternativas:** tabela `idempotency_key` com corpo guardado (copia o Núcleo, mas duplica o dado da inscrição); `SELECT ... FOR UPDATE` na atividade (ADR-007, alternativa 1); reservar antes de inserir (consome a vaga num pedido duplicado e exige compensação).
 
@@ -85,6 +86,7 @@ A stack e os mecanismos já estão fixados no ADR-012 e nos ADR-003, 004, 006, 0
 - **`GET /api/activities/{id}/availability`:** qualquer um dos três papéis (como as consultas do Núcleo); sem papel, 403.
 - **`GET /api/registrations` e `GET /api/registrations/{id}`:** qualquer um dos três papéis, com filtro por dono no SQL (`participant_id = sub`). A inscrição de outro usuário e a inexistente são indistinguíveis (404). Para `ORGANIZER` e `ADMIN` a lista é vazia, porque eles não têm inscrições (a consulta por organizador é da S8 e da S10).
 - **Validação do JWT:** igual ao Núcleo (JWKS interno, `iss` público, tolerância de 5 s), sem confiar em cabeçalhos de identidade (ADR-004). O `sub` é o `participant_id`.
+- **Ordem das recusas em `POST /api/registrations`:** 401 (token), 403 (papel, no filtro de segurança), 415, 400 e, por fim, as regras de negócio (R5). Um `sub` que não seja UUID é 401: `CurrentUser.from` do Núcleo faz `UUID.fromString` sem proteção e viraria 500 se fosse copiado como está, então a cópia valida o `sub` e o handler responde 401 (T053, T013).
 - **`/actuator`:** só `health`, sem detalhes; o Nginx só encaminha `/api/`.
 
 ## R9. Testes

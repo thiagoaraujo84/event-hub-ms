@@ -153,6 +153,8 @@ docker-compose.yml           # + registrations; gateway depende dele e recebe RE
 - **Divergência do PRD sobre o T27:** o PRD §12.1 e a matriz colocam o T27 só na S3, mas o ADR-007 exige o clamp no consumidor da S2. Resolvida na documentação deste PR.
 - **Linha quente por atividade:** sob carga alta, as reservas se serializam em `activity_capacity`. É o custo conhecido do ADR-007 (`ponytail:` no código).
 
+- **Riscos de segurança aceitos:** a subseção "Riscos aceitos do protótipo" de `spec.md` (Assumptions) reúne o `aud` não verificado, a credencial única do RabbitMQ, o dono do banco rodando migrações, o HTTP interno sem TLS, a ausência de limite de taxa e de corpo, a falta de retenção e a cadeia de suprimentos limitada ao `check-secrets.sh`. Cada item tem o motivo escrito lá.
+
 ## Complexity Tracking
 
 Nenhuma violação da constituição a justificar.

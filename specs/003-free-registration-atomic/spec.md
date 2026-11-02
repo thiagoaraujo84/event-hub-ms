@@ -8,7 +8,7 @@
 
 **Input**: User description: "S2"
 
-**Rastreabilidade** (PRD §12.1, constituição): RF04 (disponibilidade, parte de Inscrições) · RF05 (solicitar e consultar; cancelar é a S3) · RF06 (capacidade; fila é a S3) · RN01 · RQ04, RQ06, RQ07 (parte transversal) · ADR-002, ADR-003, ADR-004, ADR-006, ADR-007, ADR-008, ADR-009, ADR-011, ADR-012 · Testes: **T02, T08, T16, T28**, e os transversais **T11, T12, T15, T21** quando tocados · Prioridade: P1 · Depende de: S1. Cria o serviço **Inscrições** (primeiro código dele) e é a base das specs S3, S4, S6, S8, S10 e S13.
+**Rastreabilidade** (PRD §12.1, constituição): RF04 (disponibilidade, parte de Inscrições) · RF05 (solicitar e consultar; cancelar é a S3) · RF06 (capacidade; fila é a S3) · RN01, RN07 · RQ04, RQ06, RQ07 (parte transversal) · constituição, Princípios II a VI · ADR-002, ADR-003, ADR-004, ADR-006, ADR-007, ADR-008, ADR-009, ADR-011, ADR-012 · Testes: **T02, T08, T16, T28**, e os transversais **T11, T12, T15, T21** quando tocados · Prioridade: P1 · Depende de: S1. Cria o serviço **Inscrições** (primeiro código dele) e é a base das specs S3, S4, S6, S8, S10 e S13.
 
 ## Clarifications
 
@@ -17,6 +17,7 @@
 - Q: A S2 mantém a réplica local dos vínculos organizador↔organização mesmo sem operação que a use antes da S8 e da S10? → A: Sim (opção A): consome `organization.member-added.v1` e `organization.member-removed.v1`, com versão e marcador de remoção, e cobre o T28 completo, como o PRD §12.1 já prevê.
 - Q: `activity.updated.v1` de uma atividade desconhecida cria a réplica? → A: Sim (opção A): `activity.published.v1` e `activity.updated.v1` fazem upsert da réplica sob a regra de versão; o evento mais novo prevalece, qualquer que seja o tipo, e o `published` tardio de versão menor é descartado.
 - Q: Como a S2 impede que uma mensagem do Núcleo sem fila ligada (como `event.published.v1`) trave a entrega das seguintes, entre elas `activity.published.v1`? → A: Opção A: o publicador da outbox deixa a linha não roteável pendente, com ERROR, mas segue para as linhas seguintes e a tenta de novo no ciclo seguinte; nack e timeout do broker continuam interrompendo o lote. A correção vale para o publicador do Núcleo (código da S1, ajustado nesta spec) e para o de Inscrições; o ADR-006 é ajustado no mesmo PR.
+- Q: Na repetição de um pedido já atendido, a resposta mostra o estado atual da inscrição ou o corpo original da primeira resposta? → A: Estado atual: a resposta é reconstruída da linha da inscrição (identificador, atividade, estado e instante), sem guardar o corpo original. Na S2 é idêntica à original, porque só existe `CONFIRMED`; a partir da S3 o replay pode mostrar `CANCELLED`.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -63,12 +64,12 @@ Se o cliente repete a mesma solicitação (retry de rede, clique duplo), com a m
 
 **Why this priority**: sem isso, uma falha de rede gera inscrição duplicada e vaga perdida; é exigência do RF05 e do T16.
 
-**Independent Test**: enviar a mesma solicitação duas vezes, em sequência e em paralelo, com a mesma chave, e conferir uma única inscrição, a mesma resposta nas duas chamadas e a ocupação aumentada em um (T16).
+**Independent Test**: enviar a mesma solicitação duas vezes, em sequência e em paralelo, com a mesma chave, e conferir uma única inscrição, a mesma inscrição na resposta das duas chamadas e a ocupação aumentada em um (T16).
 
 **Acceptance Scenarios**:
 
 1. **Given** uma solicitação já atendida, **When** o mesmo participante repete a solicitação com a mesma chave e a mesma atividade, **Then** recebe a mesma inscrição, e a ocupação e os eventos de domínio não mudam.
-2. **Given** duas solicitações idênticas simultâneas, **When** são processadas, **Then** existe uma única inscrição e as duas respostas são a mesma.
+2. **Given** duas solicitações idênticas simultâneas, **When** são processadas, **Then** existe uma única inscrição e as duas respostas trazem a mesma inscrição.
 3. **Given** uma chave já usada pelo participante, **When** ele a reutiliza para outra atividade, **Then** a solicitação é recusada com 422 (`idempotency-key-reuse`) e nada é criado.
 4. **Given** uma solicitação sem o cabeçalho `Idempotency-Key`, ou com chave malformada, **When** chega ao serviço, **Then** é recusada com 400, sem efeito.
 5. **Given** a mesma chave usada por dois participantes diferentes, **When** ambos solicitam, **Then** cada um é tratado de forma independente.
@@ -139,6 +140,7 @@ Toda operação do serviço exige token válido e papel adequado, valida o token
 ### Edge Cases
 
 - **Idempotência vem primeiro:** repetir uma solicitação já atendida (mesma chave e mesma atividade) devolve a resposta original mesmo que, entre as duas chamadas, a janela tenha encerrado ou a atividade tenha lotado.
+- **Ordem geral das recusas** em `POST /api/registrations`: sem token ou token inválido (401) → papel (403) → `Content-Type` (415) → cabeçalho e corpo (400) → as regras de negócio abaixo.
 - **Precedência das recusas** para uma solicitação nova e bem formada: atividade desconhecida (404) → atividade paga (422) → janela fechada ou não aberta (422) → inscrição ativa já existente (409) → sem vaga (409). Os dois 409 são distinguidos pelo tipo do problema.
 - **Corpo inválido:** JSON malformado, campo desconhecido, `activityId` ausente ou que não seja UUID → 400 `validation`; `Content-Type` diferente de `application/json` → 415.
 - **Mesma chave, duas solicitações concorrentes e diferentes** (atividades distintas): uma é atendida e a outra recebe 422 `idempotency-key-reuse`, sem efeito parcial.
@@ -150,7 +152,8 @@ Toda operação do serviço exige token válido e papel adequado, valida o token
 - **Atividade com lista de espera habilitada:** o indicador é replicado, mas não tem efeito na S2: sem vaga, a resposta é 409.
 - **Inscrição já feita e atividade depois alterada ou cancelada no Núcleo:** alterações de horário e preço não afetam inscrições existentes; o cancelamento da atividade e seu efeito sobre as inscrições é a S7.
 - **Reinício do serviço no meio da publicação de um lote:** nenhum evento é perdido; a entrega repetida é tolerada pelos consumidores (idempotência).
-- **Dado pessoal:** nenhum nome, CPF/CNPJ, endereço ou e-mail é recebido, guardado, logado ou publicado; o participante é identificado só pelo `sub` do token.
+- **Dado pessoal:** nenhum nome, CPF/CNPJ, endereço ou e-mail é recebido, guardado, logado ou publicado; o participante é identificado só pelo `sub` do token. Identificadores (`sub` e ids de domínio) são permitidos (constituição, Princípio VI).
+- **Enumeração de recursos:** a diferença entre 403 (sem papel) e 404 (inscrição alheia ou inexistente) segue a FR-012 e a FR-023; não há garantia de tempo de resposta constante (fora do escopo do protótipo, como na S1), e os ids são UUIDs aleatórios.
 
 ## Requirements *(mandatory)*
 
@@ -158,24 +161,24 @@ Toda operação do serviço exige token válido e papel adequado, valida o token
 
 **Solicitação de inscrição (RF05, RF06, RN01)**
 
-- **FR-001**: O sistema MUST permitir que um participante autenticado (`PARTICIPANT`) solicite inscrição em uma atividade informando só o identificador da atividade, e MUST exigir o cabeçalho `Idempotency-Key` (1 a 100 caracteres ASCII imprimíveis sem espaço, 0x21–0x7E); ausente ou malformado → 400 `validation`, sem efeito.
+- **FR-001**: O sistema MUST permitir que um participante autenticado (`PARTICIPANT`) solicite inscrição em uma atividade informando só o identificador da atividade, e MUST exigir o cabeçalho `Idempotency-Key` (1 a 100 caracteres ASCII imprimíveis sem espaço, 0x21–0x7E); ausente ou malformado → 400 `validation`, sem efeito. O participante nunca vem do cliente: um campo de identidade no corpo (por exemplo `participantId`) é campo desconhecido e resulta em 400, e query e cabeçalhos de identidade são ignorados (FR-023). A chave é obrigatória aqui porque o RF05 a exige, ao contrário das criações do Núcleo, onde ela é opcional.
 - **FR-002**: Para uma atividade gratuita publicada, com inscrições abertas e vaga livre, o sistema MUST criar a inscrição já no estado `CONFIRMED` e ocupar uma vaga, tudo em uma única operação atômica; o participante da inscrição é o `sub` do token.
-- **FR-003**: O sistema MUST recusar com 422 a solicitação para atividade paga (preço maior que zero), e com 422 a solicitação fora da janela (antes de `registrationOpensAt` ou a partir de `registrationClosesAt`), sem reservar vaga nem criar inscrição. Os tipos de problema distinguem "paga", "inscrições ainda não abertas" e "inscrições encerradas".
-- **FR-004**: O sistema MUST recusar com 409 a solicitação quando não há vaga livre, sem criar inscrição, inclusive quando a atividade tem `waitlistEnabled` (a lista de espera é a S3).
-- **FR-005**: O sistema MUST permitir no máximo uma inscrição ativa por participante e atividade; nova solicitação com outra chave, enquanto houver inscrição ativa, é recusada com 409 (tipo distinto do 409 de lotação). A unicidade MUST ser garantida no armazenamento, não só na aplicação.
+- **FR-003**: O sistema MUST recusar com 422 a solicitação para atividade paga (preço maior que zero), e com 422 a solicitação fora da janela (antes de `registrationOpensAt` ou a partir de `registrationClosesAt`), sem reservar vaga nem criar inscrição. A janela é `[registrationOpensAt, registrationClosesAt)` pelo relógio do servidor, em UTC, sem tolerância. Os tipos de problema são `paid-activity-not-supported`, `registration-not-open` e `registration-closed`.
+- **FR-004**: O sistema MUST recusar com 409 a solicitação quando não há vaga livre, sem criar inscrição, inclusive quando a atividade tem `waitlistEnabled` (a lista de espera é a S3). Tipo de problema `activity-full`.
+- **FR-005**: O sistema MUST permitir no máximo uma inscrição ativa por participante e atividade; nova solicitação com outra chave, enquanto houver inscrição ativa, é recusada com 409, tipo `already-registered` (distinto do `activity-full` da lotação). A unicidade MUST ser garantida no armazenamento, não só na aplicação.
 - **FR-006**: A reserva MUST ser decidida de forma atômica no armazenamento do serviço: a ocupação MUST NOT superar a capacidade, e o número de inscrições que ocupam vaga MUST ser igual à ocupação, inclusive sob solicitações simultâneas (RN01, ADR-007). Uma restrição no armazenamento MUST servir de rede de segurança contra ocupação negativa ou acima da capacidade.
 - **FR-007**: Uma solicitação recusada MUST NOT deixar inscrição, ocupação alterada nem evento de domínio.
-- **FR-008**: Atividade desconhecida (inexistente, não publicada ou ainda não replicada) → 404.
+- **FR-008**: Atividade desconhecida (inexistente, não publicada ou ainda não replicada) → 404. Os três motivos são indistinguíveis de propósito: o serviço não revela se a atividade existe mas ainda não foi publicada ou replicada.
 
 **Idempotência (RF05, T16)**
 
-- **FR-009**: Repetir uma solicitação já atendida (mesmo participante, mesma chave e mesma atividade) MUST devolver a mesma inscrição e a mesma resposta, sem nova inscrição, nova ocupação ou novo evento, e MUST ser decidido antes das demais checagens de estado da atividade (janela, lotação). Isso vale também para repetições simultâneas.
+- **FR-009**: Repetir uma solicitação já atendida (mesmo participante, mesma chave e mesma atividade) MUST devolver 201 com a mesma inscrição (mesmo identificador e mesma atividade, com o estado atual), sem nova inscrição, nova ocupação ou novo evento, e MUST ser decidido antes das demais checagens de estado da atividade (janela, lotação). Isso vale também para repetições simultâneas. Repetir o pedido com a mesma chave é seguro depois de timeout ou de erro 5xx.
 - **FR-010**: Mesma chave do mesmo participante com atividade diferente MUST ser recusada com 422, tipo `idempotency-key-reuse`. A chave vale por participante: o mesmo valor usado por outro participante é independente.
 
 **Consulta (RF04, RF05)**
 
-- **FR-011**: O sistema MUST expor a disponibilidade de uma atividade (capacidade, ocupação e janela de inscrição) a qualquer usuário autenticado com ao menos um dos três papéis, sem dados de participantes; atividade desconhecida → 404. O valor reflete a réplica local e MAY atrasar em relação ao Núcleo logo após uma alteração.
-- **FR-012**: O sistema MUST permitir que o participante consulte uma inscrição própria pelo identificador e liste as próprias inscrições; inscrição de outro usuário (qualquer papel) ou inexistente → 404, sem distinguir os casos.
+- **FR-011**: O sistema MUST expor a disponibilidade de uma atividade (capacidade, ocupação e janela de inscrição) a qualquer usuário autenticado com ao menos um dos três papéis, sem dados de participantes; atividade desconhecida → 404. O valor reflete a réplica local e MAY atrasar em relação ao Núcleo logo após uma alteração, no máximo 30 segundos em operação normal (SC-004). No contrato a ocupação é o campo `reserved`.
+- **FR-012**: O sistema MUST permitir que o participante consulte uma inscrição própria pelo identificador e liste as próprias inscrições, da mais recente para a mais antiga e sem paginação (o volume por usuário é pequeno); inscrição de outro usuário (qualquer papel) ou inexistente → 404, sem distinguir os casos.
 - **FR-013**: A inscrição MUST seguir exclusivamente as transições do PRD §8.1; nesta spec só existe a criação direta em `CONFIRMED`. Qualquer outra transição não é oferecida.
 
 **Réplicas locais e consumo de eventos (ADR-008, ADR-009, T28)**
@@ -184,29 +187,42 @@ Toda operação do serviço exige token válido e papel adequado, valida o token
 - **FR-014a**: `activity.published.v1` e `activity.updated.v1` MUST criar a réplica da atividade quando ela ainda não existe e atualizá-la quando existe (upsert), ambos sob a regra de versão da FR-015: o evento mais novo prevalece, qualquer que seja o tipo, e o de versão menor ou igual é descartado.
 - **FR-015**: Todo consumidor MUST aplicar um evento de réplica somente se a `aggregateVersion` for maior que a local e descartá-lo sem erro caso contrário; remoções MUST ser guardadas como marcadores com a versão, para um evento antigo não ressuscitar o dado.
 - **FR-016**: Todo consumidor MUST ser idempotente: uma mensagem repetida (mesmo `messageId`) MUST NOT produzir efeito duplicado. Campos desconhecidos no evento MUST ser ignorados.
-- **FR-017**: Ao consumir `activity.updated.v1` com capacidade menor que a ocupação atual, o serviço MUST ajustar a capacidade para a ocupação, registrar WARN, publicar `activity.capacity-conflict.v1` e NÃO falhar o consumo nem alterar inscrições existentes. Com capacidade maior, MUST apenas atualizar o limite (a promoção da fila é a S3).
+- **FR-016a**: Um evento consumido com payload inválido ou incoerente (campo obrigatório ausente, tipo errado, capacidade menor que 1, janela de inscrição invertida) MUST ser tratado como falha de consumo: retry com os atrasos de 5 s, 30 s e 2 min e, esgotadas as três tentativas, a fila de mensagens mortas (ADR-003); o evento nunca é aplicado parcialmente. O log da falha traz só `messageId`, `type` e o nome da exceção, sem o payload.
+- **FR-017**: Ao consumir `activity.updated.v1` com capacidade menor que a ocupação atual, o serviço MUST ajustar a capacidade para a ocupação, registrar WARN, publicar `activity.capacity-conflict.v1` (com `aggregateId` igual ao `activityId` e `aggregateVersion` igual à versão do evento `activity.*` do Núcleo que causou o conflito) e NÃO falhar o consumo nem alterar inscrições existentes. Com capacidade maior, MUST apenas atualizar o limite (a promoção da fila é a S3).
 - **FR-018**: A ocupação da réplica MUST ser preservada ao aplicar eventos da atividade: um evento do Núcleo MUST NOT zerar nem reduzir as vagas já ocupadas.
 
 **Eventos de domínio e confiabilidade (ADR-006, ADR-008)**
 
-- **FR-019**: Cada inscrição criada MUST registrar `registration.created.v1` e `registration.confirmed.v1` na mesma transação da reserva (Transactional Outbox); `aggregateId` é o `registrationId` e a `aggregateVersion` cresce a cada mudança de estado da inscrição; `registration.created.v1` MUST ter versão menor que a de `registration.confirmed.v1`.
+- **FR-019**: Cada inscrição criada MUST registrar `registration.created.v1` e `registration.confirmed.v1` na mesma transação da reserva (Transactional Outbox); `aggregateId` é o `registrationId` e a `aggregateVersion` cresce a cada mudança de estado da inscrição; `registration.created.v1` MUST ter versão menor que a de `registration.confirmed.v1`. Na S2, `registration.created.v1` traz `status` `CONFIRMED` e versão 1, e `registration.confirmed.v1` traz versão 2. Falha ao gravar a outbox desfaz a reserva e a inscrição (FR-007).
 - **FR-020**: O publicador MUST marcar uma linha como publicada somente após a confirmação do broker, manter pendente em nack ou mensagem não roteável e retomar os pendentes após reinício (T15, T29).
-- **FR-020a**: Uma linha que o broker devolve como não roteável MUST permanecer pendente (com ERROR), mas MUST NOT impedir a publicação das linhas seguintes; nack, timeout e falha de conexão continuam interrompendo o lote. A regra vale para o publicador de Inscrições e para o do Núcleo (código da S1, corrigido nesta spec), de modo que `activity.published.v1` chegue a Inscrições sem depender de uma fila de inspeção ou de um consumidor para `event.published.v1`.
+- **FR-020a**: Uma linha que o broker devolve como não roteável (mensagem devolvida com `mandatory`, sem fila ligada à chave de roteamento) MUST permanecer pendente (com ERROR), mas MUST NOT impedir a publicação das linhas seguintes; nack, timeout e falha de conexão continuam interrompendo o lote. A regra vale para o publicador de Inscrições e para o do Núcleo (código da S1, corrigido nesta spec), de modo que `activity.published.v1` chegue a Inscrições sem depender de uma fila de inspeção ou de um consumidor para `event.published.v1`.
 - **FR-021**: Todo evento publicado MUST seguir o envelope do ADR-008 e o payload do PRD §9 (sem dados pessoais além de identificadores), e MUST validar contra o JSON Schema versionado em `contracts/events/`. O repositório MUST conter o schema de cada evento produzido (`registration.created.v1`, `registration.confirmed.v1`, `activity.capacity-conflict.v1`).
-- **FR-022**: O contrato HTTP do serviço MUST ser descrito em OpenAPI 3.1 em `contracts/http/`, com erros RFC 9457 e `errors[{field, message}]` em validação, e MUST ser validado nos testes. Os códigos de status de cada operação são os do OpenAPI, que é normativo.
+- **FR-022**: O contrato HTTP do serviço MUST ser descrito em OpenAPI 3.1 em `contracts/http/`, com erros RFC 9457 e `errors[{field, message}]` em validação, e MUST ser validado nos testes. Os códigos de status de cada operação são os do OpenAPI, que é normativo, assim como os corpos de resposta e os tipos de problema. A versão (`info.version`) segue semver: acréscimo compatível sobe o minor; mudança incompatível sobe o major e exige atualizar os consumidores no mesmo PR.
 
 **Segurança, rastreabilidade e operação (RF01, RN07, RQ06, RQ07, RQ08)**
 
-- **FR-023**: Toda rota (exceto a verificação de saúde) MUST exigir token válido (401) e o serviço MUST validá-lo por conta própria, sem confiar em cabeçalhos de identidade do cliente (ADR-004). Solicitar inscrição exige `PARTICIPANT`; os demais papéis recebem 403. A disponibilidade aceita qualquer um dos três papéis; usuário sem papel algum → 403.
-- **FR-024**: O `X-Correlation-Id` MUST ser propagado do pedido HTTP para os logs, para a inscrição e para as mensagens da outbox; logs MUST ser JSON, com `correlationId` e `registrationId` nas operações de inscrição, e MUST NOT conter token, valor de `Idempotency-Key`, corpo de requisição ou dado pessoal.
+- **FR-023**: Toda rota (exceto a verificação de saúde) MUST exigir token válido (401) e o serviço MUST validá-lo por conta própria, sem confiar em cabeçalhos de identidade do cliente (ADR-004). O token só é aceito se assinado por uma chave do JWKS do realm `eventhub`, com `iss` igual à URL pública do realm e `exp`/`nbf` válidos (tolerância de relógio padrão da biblioteca); token de outro realm → 401; um `sub` que não seja UUID → 401. A audiência (`aud`) não é verificada (risco aceito, ADR-004). Os papéis vêm de `realm_access.roles` e se somam: quem tem `PARTICIPANT` pode se inscrever, ainda que tenha também outro papel. A autorização de domínio é o papel mais a propriedade do recurso (FR-012). Em `POST /api/registrations` a ordem é: 401, depois 403 (papel), depois 415 e 400, depois as regras de negócio.
+
+  | Operação | Papel exigido | Propriedade | Recusa |
+  |---|---|---|---|
+  | `GET /actuator/health` | nenhum | | |
+  | `POST /api/registrations` | `PARTICIPANT` | a inscrição é do `sub` | 401, 403 |
+  | `GET /api/registrations` | qualquer um dos três | só as do `sub` | 401, 403 |
+  | `GET /api/registrations/{id}` | qualquer um dos três | só do dono | 401, 403, 404 (alheia ou inexistente) |
+  | `GET /api/activities/{id}/availability` | qualquer um dos três | nenhuma (dado público) | 401, 403, 404 |
+
+  Usuário sem papel algum recebe 403 em todas as rotas, exceto a de saúde.
+
+- **FR-024**: O `X-Correlation-Id` MUST ser propagado do pedido HTTP para os logs, para a inscrição e para as mensagens da outbox, e a resposta MUST devolver o valor usado; um valor ausente ou que não seja UUID é substituído por um UUID novo. Logs MUST ser JSON, com `correlationId` e `registrationId` nas operações de inscrição, e MUST NOT conter token, valor de `Idempotency-Key`, corpo de requisição, dado pessoal nem texto livre vindo do cliente (só identificadores validados como UUID e o `type` do evento). Respostas de erro MUST NOT expor pilha, SQL ou nomes de tabela; erro inesperado responde 500 com um problema genérico. Respostas 401, 403 e 422 `idempotency-key-reuse` são registradas em WARN com `correlationId`, `sub` (quando houver), rota e status.
 - **FR-025**: O serviço MUST ser dono exclusivo dos próprios dados, com credenciais de banco próprias e sem ler o banco do Núcleo (constituição, Princípio II); suas migrações seguem a regra de migrações da constituição.
-- **FR-026**: O serviço MUST expor verificação de saúde sem autenticação, só com `status`, e subir do zero pelo Compose, com os dados de seed do Núcleo e do Keycloak, seguindo o README (T14); segredos só por variáveis de ambiente (T21).
-- **FR-027**: O Gateway MUST rotear as operações do serviço, e o Nginx MUST NOT encaminhar `/actuator`.
+- **FR-026**: O serviço MUST expor verificação de saúde sem autenticação, só com `status`, e subir do zero pelo Compose, com os dados de seed do Núcleo e do Keycloak, seguindo o README (T14); segredos só por variáveis de ambiente (T21); valores fictícios com prefixo `dev-` só no `.env.example` (FR-029 da S1). Só `health` fica exposto no actuator, e os demais endpoints ficam desligados.
+- **FR-027**: O Gateway MUST rotear as operações do serviço, com a rota de disponibilidade (`/api/activities/*/availability`) declarada antes da rota de atividades do Núcleo, e o Nginx MUST NOT encaminhar `/actuator`.
+- **FR-028**: Só o Nginx é público. As portas de PostgreSQL, RabbitMQ, Núcleo e Inscrições, quando publicadas no host para depuração, MUST estar ligadas apenas a loopback (`127.0.0.1`); o Gateway e o `/actuator` ficam só na rede interna do Compose.
 
 ### Key Entities *(include if feature involves data)*
 
-- **Inscrição**: liga um participante (identificado só pelo `sub`) a uma atividade; tem estado (nesta spec, só `CONFIRMED`), `correlationId`, versão de agregado e instante de criação. Guarda também a chave de idempotência do pedido que a criou, única por participante, o que permite repetir a mesma resposta. No máximo uma inscrição ativa por participante e atividade.
-- **Capacidade da atividade (réplica)**: cópia local, por atividade, de capacidade, ocupação, preço, janela de inscrição, `waitlistEnabled` e versão do último evento aplicado. A ocupação é do serviço; o restante vem do Núcleo.
+- **Inscrição**: liga um participante (identificado só pelo `sub`) a uma atividade; tem estado (nesta spec, só `CONFIRMED`), `correlationId`, versão de agregado e instante de criação. Guarda também a chave de idempotência do pedido que a criou, única por participante, o que permite devolver a mesma inscrição na repetição. No máximo uma inscrição ativa por participante e atividade.
+- **Capacidade da atividade (réplica)**: cópia local, por atividade, de capacidade, ocupação (`reserved` no contrato), preço, janela de inscrição, `waitlistEnabled` e versão do último evento aplicado. A ocupação é do serviço; o restante vem do Núcleo.
 - **Vínculo organizador↔organização (réplica)**: cópia local do vínculo, com versão e marcador de remoção. Nesta spec é mantida (T28), mas ainda não é consultada por nenhuma operação.
 - **Mensagem de saída (outbox)**: registro atômico de um evento de domínio a publicar, com envelope, estado da entrega e versão do agregado.
 - **Evento processado**: registro dos `messageId` já consumidos, para deduplicar entregas repetidas.
@@ -217,10 +233,10 @@ Toda operação do serviço exige token válido e papel adequado, valida o token
 
 - **SC-001**: Com a atividade publicada, um participante autenticado se inscreve e vê a inscrição confirmada, usando só a API documentada, em menos de 2 minutos a partir de um token já obtido.
 - **SC-002**: Em 100% das execuções de concorrência (incluindo N próximo e N muito acima da capacidade), o número de inscrições confirmadas é igual à capacidade, a ocupação informada coincide com esse número e nunca a supera (T08).
-- **SC-003**: Em 100% das repetições da mesma solicitação (sequenciais e simultâneas) existe uma única inscrição, as respostas são idênticas e a ocupação sobe em um (T16).
+- **SC-003**: Em 100% das repetições da mesma solicitação (sequenciais e simultâneas) existe uma única inscrição, todas as respostas trazem a mesma inscrição e a ocupação sobe em um (T16).
 - **SC-004**: Depois que o Núcleo publica ou altera uma atividade, a inscrição passa a respeitar o novo estado em até 30 segundos em operação normal (consistência eventual, ADR-009).
 - **SC-005**: Em 100% das reordenações e repetições de eventos testadas, as réplicas terminam no estado do evento mais novo, e a ocupação nunca fica abaixo do número de inscrições que ocupam vaga (T28).
-- **SC-006**: 100% das tentativas sem token, com token inválido ou com papel insuficiente são recusadas, tanto pelo Gateway quanto diretamente pelo serviço (T11, T12).
+- **SC-006**: 100% das tentativas sem token, com token malformado, expirado ou de outro realm, ou com papel insuficiente (inclusive sem papel algum) são recusadas, tanto pelo Gateway quanto diretamente pelo serviço (T11, T12).
 - **SC-007**: 100% dos eventos produzidos em uma execução completa validam contra o schema versionado e não contêm dados pessoais; a busca automatizada de segredos não encontra ocorrência nos logs nem no repositório (T21).
 - **SC-008**: Um mesmo `correlationId` permite achar, em uma única busca nos logs e nas mensagens, o caminho do pedido de inscrição até os eventos publicados (RQ06).
 - **SC-009**: Depois de parar e reiniciar o publicador, 100% dos eventos pendentes são entregues, e nenhum evento é marcado como publicado sem a confirmação do broker (T15, T29).
@@ -235,4 +251,18 @@ Toda operação do serviço exige token válido e papel adequado, valida o token
 - **Seed:** o serviço não precisa de dados de seed próprios; as atividades e os vínculos chegam pelos eventos do Núcleo. Usuários de seed e Compose seguem o realm e o `.env.example` da S1.
 - **Eventos da inscrição:** a criação direta em `CONFIRMED` emite os dois eventos na mesma transação; os valores exatos das versões são definidos no plano, respeitando a ordem da FR-019.
 - **Correção no Núcleo:** a FR-020a obriga a mexer no publicador da outbox do Núcleo (S1), que hoje para o lote na primeira linha não roteável. É a única mudança de comportamento do Núcleo nesta spec; o ADR-006 é ajustado no mesmo PR.
+- **Riscos aceitos do protótipo** (ambiente local, um único domínio de confiança; PRD §4 deixa fora produção e alta disponibilidade):
+  - O `aud` do token não é verificado: um token válido do realm é aceito por qualquer serviço (ADR-004).
+  - Há uma credencial única do RabbitMQ para todos os serviços, e o consumidor confia que todo publicador da `core.events` é o Núcleo, sem autenticidade nem integridade por mensagem.
+  - O usuário do banco é o dono dele e roda as migrações; não há usuário de migração separado do de execução.
+  - O tráfego entre Nginx, Gateway, serviços, broker e banco é HTTP ou TCP sem TLS.
+  - Não há limite de taxa nem proteção contra contas descartáveis ou ocupação em massa de vagas, e os tamanhos máximos de corpo e de cabeçalhos são os padrões do servidor.
+  - Chaves de idempotência, `processed_events`, outbox e DLQ não expiram nem têm política de retenção ou exclusão (LGPD); guardam só identificadores.
+  - Token revogado ou usuário desativado vale até o `exp` do token.
+  - O `check-secrets.sh` é o único controle de cadeia de suprimentos; não há varredura de imagens nem de dependências.
+  - Não há metas de latência nem de vazão (RQ02 é P2).
+  - CORS não se aplica: o navegador usa a mesma origem pelo Nginx (ADR-004).
+  - Falha do Gateway ou de Inscrições aparece como 502 ou 503 da infraestrutura, fora do escopo desta spec.
+  - O contrato de `organization.member-removed.v1` é do Núcleo e evolui pelo ADR-008, embora nenhum serviço o produza no protótipo.
+  - O PRD RF06 manda entrar em `WAITLISTED` quando lotada e `waitlistEnabled`; até a S3 a resposta é 409.
 - **Fora do escopo:** cancelamento e fila (S3), pagamento (S4, S5), notificações (S6), cancelamento de atividade (S7), check-in (S8), certificados (S9), relatórios (S10) e interface (S13). Dependências existentes: o Núcleo (S1) publica `activity.*` e `organization.*`, o Keycloak emite os tokens, e o RabbitMQ e o PostgreSQL já estão no Compose.

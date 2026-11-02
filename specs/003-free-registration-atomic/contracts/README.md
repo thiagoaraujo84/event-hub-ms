@@ -16,7 +16,7 @@ Erros do `createRegistration`, na ordem em que são decididos para um pedido nov
 | Situação | Status | `type` (`https://eventhub.local/problems/...`) |
 |---|---|---|
 | Cabeçalho ou corpo inválido | 400 | `validation` |
-| Sem token | 401 | |
+| Sem token, token inválido, expirado, de outro realm ou com `sub` que não é UUID | 401 | |
 | Sem o papel `PARTICIPANT` | 403 | `forbidden` |
 | `Content-Type` diferente de JSON | 415 | `unsupported-media-type` |
 | Atividade desconhecida | 404 | `not-found` |
@@ -27,7 +27,7 @@ Erros do `createRegistration`, na ordem em que são decididos para um pedido nov
 | Sem vaga | 409 | `activity-full` |
 | Mesma chave, outra atividade | 422 | `idempotency-key-reuse` |
 
-A repetição de um pedido já atendido (mesma chave e mesma atividade) é decidida antes de todas as checagens de estado e devolve 201 com a mesma inscrição.
+A repetição de um pedido já atendido (mesma chave e mesma atividade) é decidida antes de todas as checagens de estado e devolve 201 com a mesma inscrição (mesmo identificador e mesma atividade, com o estado atual).
 
 ## Eventos: `contracts/events/*.json` (JSON Schema 2020-12)
 
