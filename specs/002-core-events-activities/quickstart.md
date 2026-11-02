@@ -16,6 +16,15 @@ docker compose up -d --build --wait
 
 Resultado esperado: `postgres`, `rabbitmq`, `keycloak`, `core`, `gateway` e `nginx` ficam saudáveis. As migrações do Núcleo rodam, incluindo o seed das organizações e dos vínculos.
 
+Para conferir quais migrações foram aplicadas:
+
+```bash
+docker compose exec postgres psql -U core -d core -c \
+  "select installed_rank, version, description, success, installed_on from flyway_schema_history order by installed_rank"
+```
+
+Resultado esperado: `V1` (`schema`) e `V2` (`seed dev data`) com `success = t`.
+
 ## 2. Fila de inspeção
 
 Na S1 ainda não há consumidores. Sem uma fila ligada, as mensagens voltam como não roteáveis e ficam pendentes na outbox (T29, research R6). Para ver os eventos chegando, crie uma fila de inspeção:

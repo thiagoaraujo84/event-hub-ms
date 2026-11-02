@@ -482,7 +482,7 @@ A primeira spec exige fixar linguagens, versões e bibliotecas para que os servi
 | Gateway | Spring Cloud Gateway Server WebMVC (`spring-cloud-starter-gateway-server-webmvc`) |
 | Build | Maven com Maven Wrapper; POM pai único com os BOMs do Spring Boot e do Spring Cloud |
 | Acesso a dados | Spring `JdbcClient` com SQL explícito |
-| Migrações | Flyway, SQL puro |
+| Migrações | Flyway, SQL puro, roll-forward (sem undo) |
 | RabbitMQ | Spring AMQP |
 | Testes | JUnit 5 e Testcontainers (PostgreSQL e RabbitMQ) |
 
@@ -511,6 +511,8 @@ Bibliotecas já decididas em outros ADRs: `spring-security-oauth2-resource-serve
 5. FastStream em Python: oferece validação Pydantic e AsyncAPI, mas a opção de retry foi removida na versão 0.6.0 (a documentação a chama de erro de design), o backoff precisaria ser escrito à mão do mesmo jeito, e a biblioteca é 0.x com quebra de API entre versões.
 6. `psycopg` 3 com migrações SQL puras em Python: consistente com `JdbcClient` e Flyway, mas exige um executor de migrações e mais mapeamento manual.
 7. Python 3.14: mais recente, porém sem verificação de wheels estáveis para as dependências escolhidas.
+8. Liquibase nos serviços Java, para ter rollback: em SQL puro o rollback de cada changeset é escrito à mão (só alguns tipos de change têm rollback automático), e exigiria reescrever `V1` e `V2`. O `DATABASECHANGELOG` não traz nada que o `flyway_schema_history` já não registre.
+9. Flyway com scripts de undo escritos à mão: dá rollback, mas nada verifica nem registra que o undo rodou. Descartado em favor de roll-forward (a constituição proíbe editar migração aplicada; correção é nova migração).
 
 ### Consequências
 **Positivas:** SQL explícito nos dois lados, o que combina com ADR-006 e ADR-007; um único modelo de programação (servlet com virtual threads) nos quatro módulos Java; poucas bibliotecas "mágicas" a defender.

@@ -31,6 +31,7 @@ Versões e bibliotecas (ADR-012): Java 25, Spring Boot 4.1 e Spring Cloud 2025.1
 
 Pontos que só aparecem lendo vários documentos:
 
+- **Migrações são roll-forward** (constituição, Restrições Técnicas): migração aplicada é imutável e a correção é uma nova migração, sem undo. Para ver o que foi aplicado: `flyway_schema_history` (Java) ou `alembic_version` (Python); comando no `quickstart.md`, passo 1.
 - **Serviços não se chamam por HTTP.** HTTP é só cliente → Nginx → Gateway → serviço. Toda integração entre serviços é por eventos RabbitMQ (envelope versionado, ADR-008). Por isso não há Circuit Breaker.
 - **Saga orquestrada por Inscrições** (ADR-005): `payment.requested` → Pagamentos → `payment.approved/rejected` → Inscrições. Inscrições é dona do estado final; Pagamentos é dono da cobrança e do vínculo com o Asaas. Outbox em Núcleo, Inscrições e Pagamentos, com publisher confirms (ADR-006).
 - **Check-in pertence a Inscrições** (ADR-009), não ao Núcleo.
