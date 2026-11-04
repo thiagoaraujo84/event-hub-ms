@@ -89,7 +89,7 @@ registrations/
     │   │                    #   RegistrationRepository (consultas novas), RegistrationStatus (já completo)
     │   ├── waitlist/        # WaitlistPromotion (novo): vagas livres, primeiros da fila, promoção e eventos
     │   ├── replica/         # ActivityReplica: chama WaitlistPromotion quando o upsert foi aplicado
-    │   └── web/             # SecurityConfig (+ matcher do cancelamento), ProblemDetailHandler (+ WARN do 422)
+    │   └── web/             # SecurityConfig (+ matcher do cancelamento), ProblemDetailHandler (sem mudança: já registra WARN para 401, 403 e 422)
     ├── main/resources/db/migration/V3__waitlist.sql
     └── test/java/eventhub/registrations/   # novos ITs de fila, cancelamento, promoção e concorrência
 gateway/
@@ -102,9 +102,9 @@ CLAUDE.md                    # S3 implementada
 
 ## Ordem de implementação (test-first, constituição V)
 
-1. **Contratos e testes de contrato:** schemas e OpenAPI já escritos; estender `ContractValidators` e `OutboxEnvelopeContractIT` aos eventos novos.
-2. **Migração e fila (US3):** `V3__waitlist.sql`; testes vermelhos de entrada na fila (201 `WAITLISTED`, 409 sem fila, precedência, replay), depois a mudança em `RegistrationService.create` (R4).
-3. **Cancelamento (US1, US2):** testes de cancelar `CONFIRMED` e `WAITLISTED`, repetição, prazo com relógio fixo, dono, papéis e 404; depois o endpoint, o `SecurityConfig` e o serviço (R5), ainda sem promoção.
+1. **Contratos e testes de contrato:** schemas e OpenAPI já escritos; estender o `OutboxEnvelopeContractIT` aos eventos novos (o `ContractValidators.assertValidEvent` já lê o schema pelo nome do tipo em `contracts/events/`, então não muda).
+2. **Cancelamento (US1, US2):** testes de cancelar `CONFIRMED` e `WAITLISTED`, repetição, prazo com relógio fixo, dono, papéis e 404; depois o endpoint, o `SecurityConfig` e o serviço (R5), ainda sem promoção.
+3. **Migração e fila (US3):** `V3__waitlist.sql`; testes vermelhos de entrada na fila (201 `WAITLISTED`, 409 sem fila, precedência, replay), depois a mudança em `RegistrationService.create` (R4). A fila só depende da Fundação e pode andar em paralelo com o cancelamento; as tarefas seguem a prioridade do spec (cancelamento P1 antes da fila P2).
 4. **Promoção por cancelamento (US4, T18):** testes de FIFO, ocupação e eventos; depois `WaitlistPromotion` e a chamada no cancelamento (R3).
 5. **Aumento de capacidade (US5, T27):** testes de `min(N, K)`, lista vazia, reentrega e redução + cancelamento; depois a chamada em `ActivityReplica` (R6).
 6. **Concorrência de fila:** o teste de criações e cancelamentos em paralelo com o invariante conferido por rodada, antes de afinar a ordem dos bloqueios (R1, R10).

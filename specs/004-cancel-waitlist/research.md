@@ -95,7 +95,7 @@ A stack e os mecanismos já estão fixados no ADR-012 e nos ADR-003, 006, 007, 0
 
 - **Autorização:** `POST .../cancel` exige `PARTICIPANT` (403 para `ORGANIZER`, `ADMIN` ou sem papel); a propriedade do recurso vem da consulta por `participant_id = sub` (404 para alheia). Nenhum cabeçalho de identidade é lido (FR-023 da S2).
 - **Gateway e Nginx:** sem mudança de rota; o `RoutingIT` ganha um caso para o caminho `.../cancel`, que prova a rota existente.
-- **Logs:** uma linha INFO por cancelamento (`registrationId`) e por promoção (`registrationId` do promovido). O `registrationId` do cancelamento já vem no MDC; a promoção o põe no MDC por inscrição e o restaura. Recusas 401, 403 e 422 seguem o WARN da S2 (o 422 `cancellation-closed` entra na lista de WARN de `ProblemDetailHandler`).
+- **Logs:** uma linha INFO por cancelamento (`registrationId`) e por promoção (`registrationId` do promovido). O `registrationId` do cancelamento já vem no MDC; a promoção o põe no MDC por inscrição e o restaura. Recusas 401, 403 e 422 seguem o WARN da S2 (o `ProblemDetailHandler` da S2 já registra WARN para 422, então o `cancellation-closed` não exige mudança de código; só o teste o confere).
 - **Sem dado pessoal:** nenhum campo novo guarda ou publica dado pessoal.
 
 ## R10. O que os testes têm de provar (e com que carga)
