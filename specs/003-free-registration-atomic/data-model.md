@@ -65,7 +65,7 @@ Qualquer outra transição não é oferecida na S2 (cancelar e fila são da S3; 
 
 ## outbox
 
-Idêntica à do Núcleo: `id bigserial PK`, `message_id uuid UNIQUE`, `type`, `aggregate_id`, `aggregate_version`, `payload jsonb`, `correlation_id uuid`, `occurred_at`, `created_at`, `published_at`; índice parcial `(id) WHERE published_at IS NULL`.
+Idêntica à do Núcleo: `id bigserial PK`, `message_id uuid UNIQUE`, `type`, `aggregate_id`, `aggregate_version`, `payload jsonb`, `correlation_id uuid`, `occurred_at`, `created_at`, `published_at`, `next_attempt_at` (nula; adiada em V2 pelo backoff das linhas não roteáveis); índice parcial `(id) WHERE published_at IS NULL`.
 
 ## processed_events
 
