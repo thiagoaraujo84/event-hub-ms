@@ -15,6 +15,8 @@
 ### Session 2026-11-04
 
 - Q: Ao promover da fila para `CONFIRMED`, o sistema publica só `registration.promoted.v1` ou também `registration.confirmed.v1`? → A: Os dois (opção B), na mesma transação: `registration.promoted.v1` (com `status` `CONFIRMED`) e depois `registration.confirmed.v1`, com `aggregateVersion` consecutivas na inscrição. Quem conta ou notifica pela confirmação não precisa tratar a promoção como caso especial.
+- Q: Uma atividade com lista de espera deve ter um tamanho máximo para a fila? → A: Não (opção A): a fila não tem limite, e isso é um risco aceito do protótipo, escrito em Assumptions (a fila como alvo de abuso: contas descartáveis e entrar e sair repetidamente). Não há recusa nova nem configuração de tamanho; reavaliar se o protótipo for além do ambiente local.
+- Q: Quando o cancelamento ou a entrada na fila não conclui por falha de infraestrutura (por exemplo, o bloqueio da atividade no banco estoura), o que o cliente recebe? → A: 500 com o problema genérico da S2 (sem pilha, SQL ou nome de tabela), sem efeito parcial, e repetir a mesma solicitação é seguro (opção A); nenhum status ou tipo de problema novo.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -51,6 +53,7 @@ Só o participante dono cancela a inscrição, e só até o início da atividade
 4. **Given** uma inscrição de P, **When** outro usuário (qualquer papel, inclusive `ORGANIZER` e `ADMIN`) tenta cancelá-la, **Then** a resposta é 404, sem revelar que ela existe e sem efeito.
 5. **Given** um identificador de inscrição inexistente, **When** alguém tenta cancelá-lo, **Then** a resposta é 404.
 6. **Given** uma requisição sem token válido, ou de usuário sem o papel `PARTICIPANT`, **When** tenta cancelar, **Then** é recusada com 401 ou 403, sem efeito (T11, T12).
+7. **Given** um identificador de inscrição que não é UUID, **When** alguém tenta cancelá-lo, **Then** a resposta é 400 (`validation`), sem efeito.
 
 ---
 
@@ -110,6 +113,7 @@ Quando o organizador aumenta a capacidade de uma atividade (evento `activity.upd
 4. **Given** uma atividade cuja capacidade foi reduzida abaixo da ocupação (capacidade efetiva maior que a pedida), **When** uma inscrição é cancelada, **Then** a capacidade efetiva é recalculada como o maior valor entre a pedida e a ocupação, e só há promoção se, depois do recálculo, restar vaga livre; caso contrário a vaga liberada apenas reduz o excesso e ninguém é promovido.
 5. **Given** a promoção por aumento de capacidade concluída, **When** os eventos são inspecionados, **Then** há um par `registration.promoted.v1` e `registration.confirmed.v1` por participante promovido, com `aggregateVersion` crescente por inscrição.
 6. **Given** uma atividade com `waitlistEnabled` alterado de ligado para desligado depois que já há gente na fila, **When** o evento é consumido, **Then** quem já está na lista continua nela e continua sendo promovido em FIFO, mas novas solicitações lotadas passam a receber 409.
+7. **Given** uma atividade que já começou e tem gente na lista, **When** a capacidade aumenta, **Then** ninguém é promovido, as inscrições `WAITLISTED` ficam como estão e a capacidade é atualizada.
 
 ---
 
@@ -134,15 +138,17 @@ As operações novas exigem token válido e papel adequado, validam o token por 
 ### Edge Cases
 
 - **Idempotência vem primeiro no cancelamento:** repetir o cancelamento de uma inscrição já `CANCELLED` devolve 200 com o estado atual, mesmo que, entre as duas chamadas, a atividade tenha começado.
-- **Ordem das recusas** em `POST /api/registrations/{id}/cancel`: sem token válido (401) → papel (403) → inscrição inexistente ou de outro usuário (404) → inscrição já `CANCELLED` (200, sem efeito) → atividade já iniciada (422) → cancelamento.
+- **Ordem das recusas** em `POST /api/registrations/{id}/cancel`: sem token válido (401) → papel (403) → identificador que não é UUID (400) → inscrição inexistente ou de outro usuário (404) → inscrição já `CANCELLED` (200, sem efeito) → atividade já iniciada (422) → cancelamento.
 - **Precedência das recusas** em `POST /api/registrations` (inalterada em relação à S2): atividade desconhecida (404) → paga (422) → janela fechada ou não aberta (422) → inscrição ativa já existente, incluindo `WAITLISTED` (409) → sem vaga: entra na lista se `waitlistEnabled`, senão 409.
 - **Lista de espera de atividade paga:** a S3 não cria `WAITLISTED` em atividade paga, porque a S2 recusa atividade paga antes da decisão de lotação (422); a lista e a promoção de inscrição paga (com `PENDING_PAYMENT`, prazo e `payment.requested.v1`) são da S4.
+- **Preço alterado depois de a fila existir:** a atividade nunca tem fila paga na S3 (a criação paga é recusada). Se o preço mudar depois por `activity.updated.v1`, as inscrições existentes não são afetadas (regra da S2) e a promoção continua levando a `CONFIRMED`; a promoção de inscrição paga é da S4, que decide o caso.
 - **Atividade que começou:** não há cancelamento a partir de `startsAt`; a promoção por aumento de capacidade não ocorre depois do início (não há mais o que frequentar), e as inscrições `WAITLISTED` ficam como estão.
 - **Promoção e janela de inscrição:** a promoção não depende da janela `[registrationOpensAt, registrationClosesAt)`, porque o participante pediu a inscrição dentro dela; vale só a regra do início da atividade acima.
 - **Fila e concorrência:** com fila não vazia, uma vaga nunca fica visível como livre fora da transação que a promove; uma solicitação nova nunca passa na frente de quem já espera.
 - **Capacidade efetiva maior que a pedida (S2):** liberar vagas primeiro reduz o excesso; promove-se só quando, depois de recalcular a efetiva a partir da pedida, houver vaga livre (US5, cenário 4).
 - **Cancelamento já sem efeito de promoção:** cancelar a inscrição `WAITLISTED` do primeiro, do meio ou do último da fila não promove ninguém e não altera a ocupação.
 - **Cancelamento de atividade e expiração:** o cancelamento da atividade (que cancela em massa sem promover) é a S7; a expiração e a recusa de pagamento (que também liberam vaga e promovem) são da S4 e da S5. A S3 deixa o mecanismo de liberar e promover reutilizável, mas nenhuma dessas causas é acionada aqui.
+- **Falha de infraestrutura no cancelamento ou na entrada na fila** (inclusive espera de bloqueio no banco que estoura): a resposta é 500 com o problema genérico (FR-024 da S2), sem efeito parcial; repetir é seguro porque o cancelamento é idempotente por estado e o `POST` é idempotente pela `Idempotency-Key`. Não há status novo (clarificação de 2026-11-04).
 - **Falha do consumo de um evento de capacidade:** segue o retry e a DLQ da S2; a promoção só vale quando a transação do consumo é confirmada, e uma reentrega não promove duas vezes.
 - **Dado pessoal:** nenhum nome, CPF/CNPJ, endereço ou e-mail é recebido, guardado, logado ou publicado; o participante é identificado só pelo `sub`. A posição na fila não é exposta a ninguém além do que o estado `WAITLISTED` já mostra.
 
@@ -152,12 +158,18 @@ As operações novas exigem token válido e papel adequado, validam o token por 
 
 **Cancelamento (RF05, RN04)**
 
-- **FR-001**: O sistema MUST permitir que o participante dono (`PARTICIPANT`) cancele a própria inscrição ativa em `POST /api/registrations/{id}/cancel`, sem corpo, até o início da atividade; a inscrição passa a `CANCELLED` (estado terminal). O participante nunca vem do cliente: é o `sub` do token (FR-023 da S2).
+- **FR-001**: O sistema MUST permitir que o participante dono (`PARTICIPANT`) cancele a própria inscrição ativa em `POST /api/registrations/{id}/cancel`, sem corpo, até o início da atividade; a inscrição passa a `CANCELLED` (estado terminal). O participante nunca vem do cliente: é o `sub` do token (FR-023 da S2). O cancelamento válido responde 200 com a inscrição no estado `CANCELLED` (mesmo formato da S2).
 - **FR-002**: O cancelamento de uma inscrição `CONFIRMED` MUST liberar a vaga (a ocupação diminui em um) na mesma transação em que o estado muda, e MUST registrar `registration.cancelled.v1` na mesma transação (Transactional Outbox). Um cancelamento nunca deixa a ocupação negativa.
 - **FR-003**: O cancelamento de uma inscrição `WAITLISTED` MUST mudar o estado para `CANCELLED` sem alterar a ocupação, e MUST registrar `registration.cancelled.v1`. Os demais da fila MUST manter a ordem relativa.
 - **FR-004**: Repetir o cancelamento de uma inscrição já `CANCELLED` MUST devolver 200 com a inscrição `CANCELLED`, sem nova liberação de vaga, sem novo evento e sem promoção, mesmo em repetições simultâneas. A decisão MUST vir antes da checagem do início da atividade.
-- **FR-005**: O sistema MUST recusar com 422 o cancelamento, a partir de `startsAt` da atividade (pelo relógio do servidor, em UTC, sem tolerância), de uma inscrição ainda ativa, tipo de problema `cancellation-closed`, sem alterar nada.
-- **FR-006**: Inscrição de outro usuário (qualquer papel) ou inexistente MUST resultar em 404, sem distinguir os casos e sem efeito. Usuário sem o papel `PARTICIPANT` MUST receber 403; sem token válido, 401 (FR-023 da S2).
+- **FR-005**: O sistema MUST recusar com 422 o cancelamento, a partir de `startsAt` da atividade (pelo relógio do servidor, em UTC, sem tolerância), de uma inscrição ainda ativa, tipo de problema `cancellation-closed`, sem alterar nada. O 422 segue a família das recusas por tempo da S2 (`registration-closed`, `registration-not-open`); o 409 fica reservado a conflito de estado ou de vaga.
+- **FR-006**: Inscrição de outro usuário (qualquer papel) ou inexistente MUST resultar em 404, sem distinguir os casos e sem efeito. Usuário sem o papel `PARTICIPANT` MUST receber 403; sem token válido, 401 (FR-023 da S2). Um identificador de inscrição que não é UUID MUST resultar em 400 `validation`, sem efeito. Operações e papéis da S3:
+
+  | Operação | Papel exigido | Propriedade | Recusa |
+  |---|---|---|---|
+  | `POST /api/registrations` | `PARTICIPANT` | a inscrição é do `sub`; agora também pode nascer `WAITLISTED` | 401, 403 (e as da S2) |
+  | `POST /api/registrations/{id}/cancel` | `PARTICIPANT` | só o dono | 401, 403, 400, 404 (alheia ou inexistente), 422 |
+  | `GET /api/registrations`, `GET /api/registrations/{id}`, `GET /api/activities/{id}/availability` | qualquer um dos três | inalterada (S2) | inalterada (S2) |
 - **FR-007**: O cancelamento MUST seguir exclusivamente as transições do PRD §8.1 existentes nesta spec (`CONFIRMED` → `CANCELLED` e `WAITLISTED` → `CANCELLED`); a inscrição `CANCELLED` MUST NOT contar como ativa, de modo que o participante pode se inscrever de novo na mesma atividade. Outras transições (`PENDING_PAYMENT`, `PAYMENT_REJECTED`, `EXPIRED`) não existem na S3.
 - **FR-008**: `registration.cancelled.v1` MUST trazer um `reason` que distinga o cancelamento pelo participante do cancelamento da atividade (`ACTIVITY_CANCELLED`, S7). Nesta spec o único motivo produzido é o do participante.
 - **FR-009**: Cancelamentos simultâneos de inscrições distintas da mesma atividade, e de uma mesma inscrição, MUST NOT produzir overbooking nem liberação dupla; a ocupação MUST ser igual ao número de inscrições que ocupam vaga ao fim de qualquer execução concorrente.
@@ -177,16 +189,22 @@ As operações novas exigem token válido e papel adequado, validam o token por 
 - **FR-017**: A capacidade efetiva MUST ser recalculada como o maior valor entre a capacidade pedida e a ocupação sempre que a ocupação mudar, de modo que, depois de uma redução abaixo da ocupação (S2), liberar vagas reduz primeiro o excesso; só há promoção se, depois do recálculo, restar vaga livre. O limite `reserved <= capacity` MUST valer em todo momento.
 - **FR-018**: A promoção MUST NOT superar a capacidade e MUST promover no máximo uma inscrição por vaga liberada; a mesma vaga MUST NOT ser dada a duas inscrições, nem a uma solicitação nova passando à frente da fila, mesmo sob concorrência (RN01, ADR-007).
 - **FR-019**: A promoção MUST NOT depender da janela de inscrição; MUST NOT ocorrer depois do início da atividade. Quem já está na fila quando `waitlistEnabled` passa a falso continua na fila e continua sendo promovido; novos pedidos lotados passam a receber 409.
-- **FR-020**: Cada promoção MUST registrar, na mesma transação, `registration.promoted.v1` (com `status` `CONFIRMED`) e `registration.confirmed.v1`, nessa ordem, com `aggregateVersion` consecutivas e maiores que a da inscrição antes da promoção (a de `promoted` menor que a de `confirmed`, como na FR-019 da S2). O payload de cada um é o do PRD §9.
+- **FR-020**: Cada promoção MUST registrar, na mesma transação, `registration.promoted.v1` (com `status` `CONFIRMED`) e `registration.confirmed.v1`, nessa ordem, com `aggregateVersion` consecutivas e maiores que a da inscrição antes da promoção (a de `promoted` menor que a de `confirmed`, como na FR-019 da S2). O payload de cada um é o do PRD §9. Os consumidores aplicam a regra de versão do ADR-008: a entrega invertida de `promoted` e `confirmed` não muda o estado final, porque a versão do `confirmed` é maior.
 - **FR-021**: A promoção e o consumo de eventos de capacidade MUST ser idempotentes: uma mensagem repetida (mesmo `messageId`) ou de versão antiga MUST NOT promover de novo (FR-015 e FR-016 da S2).
 
 **Eventos, contratos e operação (ADR-006, ADR-008, RQ06, RQ07)**
 
 - **FR-022**: Todo evento novo (`registration.cancelled.v1`, `registration.promoted.v1`) e o `registration.confirmed.v1` emitido na promoção MUST seguir o envelope do ADR-008 e o payload do PRD §9, sem dados pessoais além de identificadores, e MUST validar contra um JSON Schema versionado em `contracts/events/`. O schema de `registration.created.v1` MUST aceitar o estado `WAITLISTED`.
 - **FR-023**: O contrato HTTP em `contracts/http/registrations.openapi.yaml` MUST descrever a operação de cancelamento, o estado `WAITLISTED` nas respostas e os novos tipos de problema, com erros RFC 9457, e MUST ser validado nos testes; a versão (`info.version`) segue o semver da FR-022 da S2.
-- **FR-024**: O `X-Correlation-Id` MUST ser propagado do pedido de cancelamento para os logs e as mensagens da outbox; na promoção causada por um evento do Núcleo, MUST valer o `correlationId` desse evento. Logs MUST ser JSON, com `correlationId` e `registrationId`, sem token, corpo, dado pessoal nem texto livre do cliente (FR-024 da S2). Cada cancelamento e cada promoção MUST gerar uma linha INFO.
+- **FR-024**: O `X-Correlation-Id` MUST ser propagado do pedido de cancelamento para os logs e as mensagens da outbox; na promoção causada por um evento do Núcleo, MUST valer o `correlationId` desse evento. Logs MUST ser JSON, com `correlationId` e `registrationId`, sem token, corpo, dado pessoal nem texto livre do cliente (FR-024 da S2). Cada cancelamento e cada promoção MUST gerar uma linha INFO. As recusas 401, 403 e 422 (`cancellation-closed`) MUST ser registradas em WARN com `correlationId`, `sub` (quando houver, só se for UUID), rota e status (FR-024 da S2). Um evento do Núcleo sem `correlationId` UUID válido é falha de consumo (retry e DLQ, FR-016a da S2): a promoção nunca inventa um `correlationId` no lugar.
 - **FR-025**: A outbox, o publicador, o consumo com retry e DLQ, as réplicas e a segurança (JWT validado no serviço, papéis, 404 para inscrição alheia) MUST ser os da S2, sem novo mecanismo.
 - **FR-026**: O Gateway já roteia `/api/registrations/**` para Inscrições; a rota do cancelamento MUST funcionar sem mudança de roteamento, e o Nginx MUST continuar sem encaminhar `/actuator`.
+- **FR-027**: Uma falha inesperada de infraestrutura no cancelamento, na entrada na fila ou na promoção MUST desfazer toda a operação (sem efeito parcial nem evento órfão) e, nas rotas HTTP, responder 500 com o problema genérico, sem pilha, SQL nem nome de tabela; a repetição da mesma solicitação MUST ser segura.
+- **FR-028**: As consultas das próprias inscrições (`GET /api/registrations` e `GET /api/registrations/{id}`) MUST mostrar os estados `WAITLISTED` e `CANCELLED` (a inscrição cancelada não é apagada e segue na lista, na ordem da S2); a inscrição de outro usuário continua 404 (FR-012 da S2).
+- **FR-029**: Nenhuma rota MUST expor a posição ou o tamanho da fila de uma atividade; o único sinal é o `status` `WAITLISTED` da própria inscrição, e a disponibilidade continua sem contar a fila (`reserved` não inclui `WAITLISTED`).
+- **FR-030**: A promoção MUST agir como o próprio serviço, sem identidade de usuário: nenhum token, cabeçalho ou campo do cliente a influencia, e ela é rastreada pelo `correlationId` da causa e pelo `registrationId` do promovido.
+- **FR-031**: A trilha de auditoria do cancelamento e da promoção são os logs estruturados (FR-024) e os eventos da outbox (quem: `participantId`; quando: `occurredAt`; motivo: `reason`; causa: `correlationId`), sem tabela de auditoria separada. Na outbox, `registration.cancelled.v1` MUST ser gravado antes dos eventos da promoção que ele causa.
+- **FR-032**: A documentação normativa MUST ser atualizada no mesmo PR (constituição I, PRD §15): PRD §8.5 e §9 (a promoção publica `registration.promoted.v1` e `registration.confirmed.v1`; `reason` do cancelamento), ADR-007 (serialização da fila) e a matriz de rastreabilidade.
 
 ### Key Entities *(include if feature involves data)*
 
@@ -201,7 +219,7 @@ As operações novas exigem token válido e papel adequado, validam o token por 
 
 - **SC-001**: Em 100% dos cancelamentos válidos de inscrição `CONFIRMED`, a leitura de disponibilidade seguinte à resposta já mostra a vaga liberada (ou ocupada pelo promovido), sem esperar nenhum evento (T18).
 - **SC-002**: Em 100% das execuções com K participantes na lista e M vagas liberadas, exatamente os min(K, M) primeiros, na ordem de entrada, passam a `CONFIRMED`, e os demais continuam na fila na mesma ordem (T18).
-- **SC-003**: Em 100% das execuções concorrentes (cancelamentos, novos pedidos e aumentos de capacidade, com N muito acima da capacidade), as inscrições `CONFIRMED` nunca superam a capacidade, a ocupação informada coincide com o número delas, e com fila não vazia a ocupação é igual à capacidade ao fim de cada operação confirmada (T08 estendido).
+- **SC-003**: Em 100% das execuções concorrentes (cancelamentos, novos pedidos e aumentos de capacidade, com N muito acima da capacidade), as inscrições `CONFIRMED` nunca superam a capacidade, a ocupação informada coincide com o número delas, e com fila não vazia a ocupação é igual à capacidade ao fim de cada operação confirmada (T08 estendido). Observável pela API: a disponibilidade mostra `reserved` igual a `capacity` enquanto houver participantes com a inscrição em `WAITLISTED`.
 - **SC-004**: Em 100% das repetições do cancelamento (sequenciais e simultâneas) a vaga é liberada uma única vez e existe uma única mensagem `registration.cancelled.v1`.
 - **SC-005**: Depois que o Núcleo aumenta a capacidade de uma atividade com fila, as promoções correspondentes terminam em até 30 segundos em operação normal (consistência eventual, ADR-009) e nunca são repetidas por reentrega (T27).
 - **SC-006**: 100% das tentativas de cancelar sem token, com token inválido, sem o papel `PARTICIPANT` ou a inscrição de outro participante são recusadas (401, 403 ou 404), diretamente no serviço e pelo Gateway (T11, T12).
@@ -222,5 +240,7 @@ As operações novas exigem token válido e papel adequado, validam o token por 
 - **Estado do contrato:** o enum de `status` de `registration.created.v1` e das respostas HTTP ganha `WAITLISTED`; como nenhum consumidor existe até a S6, o plano decide se isso é uma emenda compatível de v1 (ADR-008), e registra a decisão.
 - **Reuso da S2:** outbox, publicador, consumo com retry em filas TTL e DLQ, deduplicação por `messageId`, regra de versão das réplicas, segurança, correlação e logs vêm prontos; esta spec acrescenta comportamento, não infraestrutura.
 - **Consistência eventual:** a promoção por aumento de capacidade acontece depois que o evento do Núcleo é consumido (ADR-009); a promoção por cancelamento é imediata, na mesma transação.
-- **Riscos aceitos do protótipo:** os da S2 se mantêm (por exemplo, o `aud` do token não é verificado, a credencial única do RabbitMQ, sem limite de taxa nem proteção contra ocupação em massa da fila, sem retenção de dados). Em particular, sem limite de taxa, um participante pode entrar e sair da fila repetidamente; não há controle contra isso no protótipo.
+- **Riscos aceitos do protótipo:** os da S2 se mantêm (por exemplo, o `aud` do token não é verificado, a credencial única do RabbitMQ, sem limite de taxa nem proteção contra ocupação em massa da fila, sem retenção de dados). Em particular, a fila é um alvo de abuso aceito: sem limite de taxa, um participante pode entrar e sair dela repetidamente, e contas descartáveis podem enchê-la; a fila não tem tamanho máximo (clarificação de 2026-11-04) e nenhuma recusa nem configuração a protege no protótipo. As linhas `WAITLISTED` e `CANCELLED` também não expiram.
+- **Consumidores dos eventos novos** (PRD §9): `registration.cancelled.v1` é consumido por Pagamentos (S4, aborta ou remove a cobrança), Notificações (S6, avisa) e Relatórios (S10); `registration.promoted.v1` e o `registration.confirmed.v1` da promoção, por Notificações (S6, avisa o promovido) e Relatórios (S10). A S3 só garante o contrato e a publicação; o consumo é das specs citadas.
+- **Terminologia:** "fila" e "lista de espera" são sinônimos (as inscrições `WAITLISTED` de uma atividade, em ordem de entrada); "ocupação" é o campo `reserved` do contrato de disponibilidade e conta só as inscrições que ocupam vaga.
 - **Fora do escopo:** pagamento e promoção paga (S4, S5), notificações (S6), cancelamento de evento e de atividade (S7), check-in (S8), certificados (S9), relatórios (S10) e interface (S14).
