@@ -17,8 +17,8 @@ import eventhub.registrations.support.IntegrationTestBase;
 import eventhub.registrations.support.Participants;
 
 /**
- * US4.6, SC-003 (T08 estendido): criações e cancelamentos em paralelo nunca deixam vaga livre com fila, nem ocupação
- * acima da capacidade; o timeout de 60 s por tarefa prova a ausência de deadlock.
+ * US4.6, SC-003 (T08 estendido): criações, cancelamentos e aumentos de capacidade em paralelo nunca deixam vaga livre
+ * com fila, nem ocupação acima da capacidade; o timeout de 60 s por tarefa prova a ausência de deadlock.
  */
 class WaitlistConcurrencyIT extends IntegrationTestBase {
 
@@ -120,6 +120,48 @@ class WaitlistConcurrencyIT extends IntegrationTestBase {
             assertThat(promoted).as("os primeiros da fila, na ordem de entrada")
                     .containsExactlyElementsOf(queueBefore.subList(0, CANCELS));
         }
+    }
+
+    @Test
+    void capacityIncreasesDuringCreationsAndCancellationsKeepTheQueueInvariant() throws Exception {
+        Participants.token(CREATIONS + LATE_CREATIONS - 1);
+        var activity = replicateActivity(CAPACITY, "0.00", true);
+        var created = parallel(java.util.stream.IntStream.range(0, CREATIONS)
+                .<Callable<Response>>mapToObj(i -> () -> register(Participants.token(i), activity)).toList());
+        var queueBefore = queue(activity);
+
+        var tasks = new ArrayList<Callable<Integer>>();
+        for (int i = 0, cancels = 0; i < CREATIONS && cancels < CANCELS; i++) {
+            if (created.get(i).json().get("status").asString().equals("CONFIRMED")) {
+                var token = Participants.token(i);
+                var id = UUID.fromString(created.get(i).json().get("id").asString());
+                tasks.add(() -> cancel(token, id).status());
+                cancels++;
+            }
+        }
+        for (int i = CREATIONS; i < CREATIONS + LATE_CREATIONS; i++) {
+            var token = Participants.token(i);
+            tasks.add(() -> register(token, activity).status());
+        }
+        tasks.add(() -> {
+            publishCoreEvent("activity.updated.v1", activity.toString(), 2,
+                    activityPayload(activity, CAPACITY + 2, "0.00", hoursAgo(1), inDays(1), true));
+            publishCoreEvent("activity.updated.v1", activity.toString(), 3,
+                    activityPayload(activity, CAPACITY + 4, "0.00", hoursAgo(1), inDays(1), true));
+            return 200;
+        });
+
+        var statuses = parallel(tasks);
+        awaitReplicaVersion(activity, 3);
+
+        assertThat(statuses).allSatisfy(s -> assertThat(s).isIn(200, 201));
+        assertQueueInvariant(activity);
+        assertThat(reserved(activity)).isEqualTo(CAPACITY + 4);
+        var promoted = jdbc.sql("SELECT aggregate_id FROM outbox WHERE type = 'registration.promoted.v1' "
+                + "AND payload->>'activityId' = ? ORDER BY id").param(activity.toString())
+                .query(String.class).list().stream().map(UUID::fromString).toList();
+        assertThat(promoted).as("uma promoção por vaga liberada ou nova, na ordem da fila")
+                .containsExactlyElementsOf(queueBefore.subList(0, CANCELS + 4));
     }
 
     @Test

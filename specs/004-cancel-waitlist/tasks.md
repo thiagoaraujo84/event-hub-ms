@@ -201,3 +201,7 @@
 - **Test-first**: para cada tarefa de implementação, o teste correspondente deve ter sido executado e visto falhar antes (constituição V). Sem mocks como única prova: Keycloak, PostgreSQL e RabbitMQ reais.
 - **Risco que os testes decidem**: deadlock e vaga perdida na ordem de bloqueios (T016, T018). Se falhar, aplicar o remédio do plano (bloquear a atividade no início da criação) e atualizar a documentação no mesmo PR.
 - **Pontos de parada**: depois da Fase 2, de US1 (MVP), de US6 (P1 completo), de US4 (invariante da fila provado) e de US5 (T27).
+
+## Phase 10: Convergence
+
+- [X] T029 Estender `registrations/src/test/java/eventhub/registrations/registration/WaitlistConcurrencyIT.java` com uma rodada em que aumentos de capacidade (`activity.updated.v1` publicados em `core.events` com versões crescentes) chegam enquanto criações e cancelamentos correm em paralelo; ao fim da rodada, conferir o mesmo invariante (`CONFIRMED` nunca acima da capacidade, `reserved` = `CONFIRMED`, fila não vazia implica `reserved` = `capacity`, promoções em ordem de `waitlist_seq`) e ausência de deadlock (timeout de 60 s); se falhar, corrigir na causa raiz per SC-003 (partial)
