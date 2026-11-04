@@ -61,6 +61,40 @@ class StructuredLoggingIT extends IntegrationTestBase {
     }
 
     @Test
+    void theCancellationLeavesATraceableJsonLogAndTheSameCorrelationIdInTheEvent(CapturedOutput out) {
+        var activity = replicateActivity(10, "0.00");
+        var started = replicateActivity(10, "0.00");
+        var token = token("participant");
+        var key = "chave-secreta-" + UUID.randomUUID();
+        var registrationId = call("POST", "/api/registrations", token, "{\"activityId\":\"" + activity + "\"}",
+                "Idempotency-Key", key).json().get("id").asString();
+        var late = call("POST", "/api/registrations", token, "{\"activityId\":\"" + started + "\"}",
+                "Idempotency-Key", "k-" + UUID.randomUUID()).json().get("id").asString();
+        startActivityNow(started);
+        var correlation = UUID.randomUUID().toString();
+
+        var res = call("POST", "/api/registrations/" + registrationId + "/cancel", token, null,
+                "X-Correlation-Id", correlation);
+        var closed = call("POST", "/api/registrations/" + late + "/cancel", token, null, "X-Correlation-Id", correlation);
+
+        assertThat(res.status()).isEqualTo(200);
+        assertThat(closed.status()).isEqualTo(422);
+        assertThat(res.header("X-Correlation-Id")).isEqualTo(correlation);
+        var lines = jsonLines(out);
+        assertThat(lines).anyMatch(l -> "INFO".equals(l.path("level").asString())
+                && l.path("message").asString().contains("Inscrição cancelada")
+                && correlation.equals(mdc(l, "correlationId")) && registrationId.equals(mdc(l, "registrationId")));
+        assertThat(lines).anyMatch(l -> "WARN".equals(l.path("level").asString())
+                && l.path("message").asString().contains("status=422")
+                && l.path("message").asString().contains("rota=POST /api/registrations/" + late + "/cancel")
+                && correlation.equals(mdc(l, "correlationId")));
+        assertThat(outboxEnvelopes("registration.cancelled.v1")).singleElement()
+                .satisfies(e -> assertThat(e.get("correlationId").asString()).isEqualTo(correlation));
+        assertThat(out.getOut()).doesNotContain(token).doesNotContain("Bearer ").doesNotContain(key)
+                .doesNotContain("@eventhub.local");
+    }
+
+    @Test
     void aConsumptionFailureLogsOnlyMessageIdTypeAndTheExceptionNeverThePayload(CapturedOutput out) {
         var secret = "valor-sensivel-" + UUID.randomUUID();
         var messageId = UUID.randomUUID().toString();

@@ -115,6 +115,11 @@ public abstract class IntegrationTestBase {
     /** Payload de `activity.*` com o estado completo; o início da atividade é um dia depois do encerramento. */
     protected static Map<String, Object> activityPayload(UUID activityId, int capacity, String price,
                                                           Instant opensAt, Instant closesAt) {
+        return activityPayload(activityId, capacity, price, opensAt, closesAt, false);
+    }
+
+    protected static Map<String, Object> activityPayload(UUID activityId, int capacity, String price,
+                                                          Instant opensAt, Instant closesAt, boolean waitlistEnabled) {
         var startsAt = closesAt.plus(1, ChronoUnit.DAYS);
         var payload = new LinkedHashMap<String, Object>();
         payload.put("activityId", activityId.toString());
@@ -126,7 +131,7 @@ public abstract class IntegrationTestBase {
         payload.put("endsAt", startsAt.plus(2, ChronoUnit.HOURS).toString());
         payload.put("registrationOpensAt", opensAt.toString());
         payload.put("registrationClosesAt", closesAt.toString());
-        payload.put("waitlistEnabled", false);
+        payload.put("waitlistEnabled", waitlistEnabled);
         return payload;
     }
 
@@ -140,16 +145,45 @@ public abstract class IntegrationTestBase {
 
     /** Publica `activity.published.v1` e espera a réplica; janela aberta agora (abertura 1 h atrás, encerramento em 1 dia). */
     protected UUID replicateActivity(int capacity, String price) {
+        return replicateActivity(capacity, price, false);
+    }
+
+    protected UUID replicateActivity(int capacity, String price, boolean waitlistEnabled) {
         var id = UUID.randomUUID();
-        publishActivity("activity.published.v1", id, capacity, price, hoursAgo(1), inDays(1), 1);
+        publishActivity("activity.published.v1", id, capacity, price, hoursAgo(1), inDays(1), 1, waitlistEnabled);
         return id;
     }
 
     protected void publishActivity(String type, UUID activityId, int capacity, String price,
                                    Instant opensAt, Instant closesAt, long version) {
+        publishActivity(type, activityId, capacity, price, opensAt, closesAt, version, false);
+    }
+
+    protected void publishActivity(String type, UUID activityId, int capacity, String price,
+                                   Instant opensAt, Instant closesAt, long version, boolean waitlistEnabled) {
         publishCoreEvent(type, activityId.toString(), version,
-                activityPayload(activityId, capacity, price, opensAt, closesAt));
+                activityPayload(activityId, capacity, price, opensAt, closesAt, waitlistEnabled));
         awaitReplicaVersion(activityId, version);
+    }
+
+    /** Leva a atividade a já ter começado (e terminado), dentro das CHECK da réplica, sem relógio falso. */
+    protected void startActivityNow(UUID activityId) {
+        jdbc.sql("""
+                UPDATE activity_capacity SET registration_opens_at = now() - interval '4 hours',
+                    registration_closes_at = now() - interval '3 hours', starts_at = now() - interval '2 hours',
+                    ends_at = now() - interval '1 hour' WHERE activity_id = ?
+                """).param(activityId).update();
+    }
+
+    protected int reserved(UUID activityId) {
+        return jdbc.sql("SELECT reserved FROM activity_capacity WHERE activity_id = ?").param(activityId)
+                .query(Integer.class).single();
+    }
+
+    /** Ids das inscrições na lista de espera da atividade, na ordem da fila. */
+    protected java.util.List<UUID> queue(UUID activityId) {
+        return jdbc.sql("SELECT id FROM registration WHERE activity_id = ? AND status = 'WAITLISTED' ORDER BY waitlist_seq")
+                .param(activityId).query(UUID.class).list();
     }
 
     protected void awaitReplicaVersion(UUID activityId, long version) {

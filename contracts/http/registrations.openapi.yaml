@@ -1,14 +1,14 @@
 openapi: 3.1.0
 info:
-  title: EventHub Inscrições — inscrição gratuita e disponibilidade
-  version: 0.1.0
+  title: EventHub Inscrições — inscrição gratuita, cancelamento e lista de espera
+  version: 0.2.0
   description: |
-    Contrato HTTP de Inscrições (S2): solicitar e consultar inscrição em atividade gratuita e consultar a disponibilidade.
+    Contrato HTTP de Inscrições (S2 e S3): solicitar, consultar e cancelar inscrição em atividade gratuita, entrar na lista de espera e consultar a disponibilidade.
     Todas as rotas passam por Nginx -> Gateway (`/api/`) e exigem JWT do Keycloak (ADR-004).
     Inscrições valida o token de novo e nunca confia em cabeçalhos de identidade; o participante é o `sub` do token.
     A disponibilidade vem da réplica local da atividade e pode atrasar em relação ao Núcleo logo após uma alteração, no máximo 30 segundos em operação normal (RF04).
     Erros seguem o RFC 9457 (application/problem+json).
-    Cancelar inscrição e lista de espera são da S3; inscrição paga é da S4.
+    Inscrição paga é da S4.
 servers:
   - url: /api
 security:
@@ -20,11 +20,13 @@ paths:
       operationId: createRegistration
       summary: |
         Solicita inscrição em uma atividade gratuita (papel PARTICIPANT).
-        A inscrição nasce CONFIRMED e ocupa uma vaga, de forma atômica.
+        A inscrição nasce CONFIRMED e ocupa uma vaga, de forma atômica. Sem vaga e com lista de espera habilitada
+        na atividade, nasce WAITLISTED (não ocupa vaga) e entra no fim da fila (FIFO).
       description: |
         Ordem das decisões para um pedido novo e bem formado:
         atividade desconhecida (404), atividade paga (422), inscrições fora da janela (422),
-        inscrição ativa já existente do participante (409) e sem vaga (409).
+        inscrição ativa já existente do participante, inclusive WAITLISTED (409), e sem vaga: entra na lista se a atividade
+        tem lista de espera, senão 409.
         Repetir o pedido já atendido (mesma chave e mesma atividade) devolve 201 com a mesma inscrição (mesmo identificador e mesma atividade, com o estado atual), antes de qualquer outra checagem.
       parameters:
         - $ref: '#/components/parameters/IdempotencyKey'
@@ -35,7 +37,7 @@ paths:
             schema: { $ref: '#/components/schemas/RegistrationRequest' }
       responses:
         '201':
-          description: Inscrição criada, ou a mesma inscrição em repetição do pedido
+          description: Inscrição criada (CONFIRMED ou WAITLISTED), ou a mesma inscrição em repetição do pedido, no estado atual
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Registration' }
@@ -45,7 +47,7 @@ paths:
         '404': { $ref: '#/components/responses/NotFound' }
         '409':
           description: |
-            Sem vaga (type .../problems/activity-full) ou participante já tem inscrição ativa na atividade
+            Sem vaga e sem lista de espera (type .../problems/activity-full) ou participante já tem inscrição ativa na atividade
             (type .../problems/already-registered)
           content:
             application/problem+json:
@@ -90,6 +92,34 @@ paths:
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
+
+  /registrations/{registrationId}/cancel:
+    parameters:
+      - $ref: '#/components/parameters/RegistrationId'
+    post:
+      operationId: cancelRegistration
+      summary: Cancela uma inscrição própria (papel PARTICIPANT), sem corpo
+      description: |
+        Permitido até o início da atividade (`startsAt`, pelo relógio do servidor, em UTC, sem tolerância).
+        CONFIRMED -> CANCELLED libera a vaga e promove, na mesma transação, o primeiro da lista de espera, se houver.
+        WAITLISTED -> CANCELLED só sai da fila. Não gera estorno.
+        Ordem das decisões: 401, 403 (papel), 400 (identificador não UUID), 404 (inexistente ou de outro usuário),
+        200 se já CANCELLED (repetição, sem efeito), 422 `cancellation-closed` se a atividade já começou.
+      responses:
+        '200':
+          description: A inscrição, em CANCELLED (também na repetição do cancelamento)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Registration' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422':
+          description: A atividade já começou (type .../problems/cancellation-closed)
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
 
   /activities/{activityId}/availability:
     parameters:
@@ -157,14 +187,14 @@ components:
           schema: { $ref: '#/components/schemas/Problem' }
     Forbidden:
       description: |
-        Sem nenhum dos papéis PARTICIPANT, ORGANIZER ou ADMIN, ou, em createRegistration, sem o papel PARTICIPANT
+        Sem nenhum dos papéis PARTICIPANT, ORGANIZER ou ADMIN, ou, em createRegistration e cancelRegistration, sem o papel PARTICIPANT
       content:
         application/problem+json:
           schema: { $ref: '#/components/schemas/Problem' }
     NotFound:
       description: |
         Atividade desconhecida (inexistente, não publicada ou ainda não replicada) em createRegistration e
-        getActivityAvailability; inscrição inexistente ou de outro usuário (qualquer papel) em getRegistration
+        getActivityAvailability; inscrição inexistente ou de outro usuário (qualquer papel) em getRegistration e cancelRegistration
       content:
         application/problem+json:
           schema: { $ref: '#/components/schemas/Problem' }
@@ -185,7 +215,7 @@ components:
         activityId: { type: string, format: uuid }
         status:
           type: string
-          description: Estados do PRD §8.1. A S2 só produz CONFIRMED.
+          description: Estados do PRD §8.1. A S3 produz CONFIRMED, WAITLISTED e CANCELLED.
           enum: [WAITLISTED, PENDING_PAYMENT, CONFIRMED, PAYMENT_REJECTED, EXPIRED, CANCELLED]
         createdAt: { type: string, format: date-time }
 
@@ -201,7 +231,7 @@ components:
         reserved:
           type: integer
           minimum: 0
-          description: Vagas ocupadas (PENDING_PAYMENT + CONFIRMED)
+          description: Vagas ocupadas (PENDING_PAYMENT + CONFIRMED); WAITLISTED não ocupa vaga
         registrationOpensAt: { type: string, format: date-time }
         registrationClosesAt: { type: string, format: date-time }
 

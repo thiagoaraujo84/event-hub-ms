@@ -51,6 +51,11 @@ class RegistrationController {
         return ResponseEntity.status(HttpStatus.CREATED).body(service.create(user.id(), key, request.activityId()));
     }
 
+    @PostMapping("/{registrationId}/cancel")
+    Registration cancel(@PathVariable UUID registrationId, Authentication authentication) {
+        return service.cancel(CurrentUser.from(authentication).id(), registrationId);
+    }
+
     @GetMapping
     List<Registration> listMine(Authentication authentication) {
         return repository.listByParticipant(CurrentUser.from(authentication).id());

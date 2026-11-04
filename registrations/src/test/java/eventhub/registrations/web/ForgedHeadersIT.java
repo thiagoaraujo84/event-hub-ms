@@ -7,6 +7,7 @@ import java.util.UUID;
 import org.junit.jupiter.api.Test;
 
 import eventhub.registrations.support.IntegrationTestBase;
+import eventhub.registrations.support.Participants;
 
 /** FR-023: cabeçalhos de identidade vindos do cliente nunca são lidos. */
 class ForgedHeadersIT extends IntegrationTestBase {
@@ -55,5 +56,22 @@ class ForgedHeadersIT extends IntegrationTestBase {
 
         assertThat(res.status()).isEqualTo(200);
         assertThat(res.json().size()).isZero();
+    }
+
+    @Test
+    void forgedHeadersDoNotLetAnyoneCancelSomeoneElsesRegistration() {
+        var activity = replicateActivity(5, "0.00");
+        var own = call("POST", "/api/registrations", token("participant"), "{\"activityId\":\"" + activity + "\"}",
+                "Idempotency-Key", "k-own");
+        var id = own.json().get("id").asString();
+        var owner = "00000000-0000-4000-8000-000000000001";
+
+        assertThat(call("POST", "/api/registrations/" + id + "/cancel", null, null, FORGED).status()).isEqualTo(401);
+        assertThat(call("POST", "/api/registrations/" + id + "/cancel", Participants.token(0), null,
+                "X-User-Id", owner, "X-Participant-Id", owner, "X-Roles", "PARTICIPANT").status()).isEqualTo(404);
+        assertThat(jdbc.sql("SELECT status FROM registration WHERE id = ?").param(UUID.fromString(id))
+                .query(String.class).single()).isEqualTo("CONFIRMED");
+        assertThat(jdbc.sql("SELECT count(*) FROM outbox WHERE type = 'registration.cancelled.v1'")
+                .query(Long.class).single()).isZero();
     }
 }

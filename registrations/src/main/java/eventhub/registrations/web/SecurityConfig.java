@@ -38,6 +38,7 @@ class SecurityConfig {
                 .authorizeHttpRequests(a -> a
                         .requestMatchers("/actuator/**").permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/registrations").hasRole("PARTICIPANT")
+                        .requestMatchers(HttpMethod.POST, "/api/registrations/*/cancel").hasRole("PARTICIPANT")
                         .requestMatchers("/api/**").hasAnyRole(ROLES)
                         .anyRequest().denyAll())
                 .oauth2ResourceServer(o -> o

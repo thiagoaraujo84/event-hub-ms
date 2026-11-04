@@ -140,7 +140,7 @@ Respeitar o limite de vagas sob concorrência e permitir lista de espera quando 
 - O total de vagas reservadas e confirmadas nunca ultrapassa a capacidade (ADR-007).
 - Testes concorrentes com carga próxima e muito acima da capacidade não produzem overbooking.
 - Toda reserva pendente tem prazo de expiração `expiresAt = min(agora + REGISTRATION_TTL, limite da atividade)`, em que `REGISTRATION_TTL` é configurável (padrão 15 minutos) e o limite da atividade é `registrationClosesAt` (obrigatório e no máximo igual a `startsAt`, RF03). Se o prazo resultante já tiver passado, a inscrição é rejeitada com 422 (inscrições encerradas). A mesma regra vale para promoção da lista de espera.
-- Sem vaga e com lista de espera habilitada, a inscrição entra em `WAITLISTED`; sem lista de espera, a solicitação é rejeitada com 409. Na S2 a lista de espera ainda não existe: atividade lotada responde 409 mesmo com `waitlistEnabled`, e o estado `WAITLISTED` entra com a S3 (§12.1).
+- Sem vaga e com lista de espera habilitada, a inscrição entra em `WAITLISTED`; sem lista de espera, a solicitação é rejeitada com 409. A lista de espera e o estado `WAITLISTED` entram com a S3 (§12.1); na S2, atividade lotada respondia 409 mesmo com `waitlistEnabled`.
 - Cancelamento, recusa ou expiração libera a vaga e promove o primeiro da fila (FIFO): atividade gratuita → `CONFIRMED`; paga → `PENDING_PAYMENT` com novo prazo e nova solicitação de pagamento.
 - Aumento de capacidade promove da lista de espera, em FIFO, até preencher as vagas novas (ADR-007).
 
@@ -293,7 +293,7 @@ Estados no serviço Pagamentos: `PENDING_CREATION`, `CHARGE_CREATED`, `APPROVED`
 ### 8.5 Cancelamento e promoção
 1. O participante cancela (`POST /api/registrations/{id}/cancel`) até o início da atividade.
 2. Inscrições muda para `CANCELLED`, libera a vaga e grava `registration.cancelled.v1`.
-3. Se havia fila, o primeiro é promovido na mesma transação (§8.1) e `registration.promoted.v1` é publicado.
+3. Se havia fila, o primeiro é promovido na mesma transação (§8.1) e `registration.promoted.v1` é publicado; promovido a `CONFIRMED`, ele é seguido de `registration.confirmed.v1`, com `aggregateVersion` maior (ADR-008).
 4. Pagamentos, ao consumir `registration.cancelled.v1` (ou `registration.expired.v1`), vai a `CANCELLED`: aborta a criação da cobrança ou a remove no Asaas (§8.2).
 
 ### 8.6 Check-in e certificado
@@ -337,8 +337,8 @@ O envelope e as regras de versionamento estão no ADR-008. Todos os eventos incl
 | `organization.member-added.v1`, `organization.member-removed.v1` | Núcleo | Inscrições, Relatórios | `organizationId`, `userId` |
 | `registration.created.v1` | Inscrições | Relatórios, Notificações | `registrationId`, `activityId`, `participantId`, `status` |
 | `registration.confirmed.v1` | Inscrições | Notificações, Relatórios | `registrationId`, `activityId`, `participantId` |
-| `registration.promoted.v1` | Inscrições | Notificações, Relatórios | `registrationId`, `activityId`, `participantId`, `status` |
-| `registration.cancelled.v1` | Inscrições | Pagamentos, Notificações, Relatórios | `registrationId`, `activityId`, `participantId`, `reason` |
+| `registration.promoted.v1` | Inscrições | Notificações, Relatórios | `registrationId`, `activityId`, `participantId`, `status` (`CONFIRMED` ou `PENDING_PAYMENT`; para `CONFIRMED`, seguido de `registration.confirmed.v1`) |
+| `registration.cancelled.v1` | Inscrições | Pagamentos, Notificações, Relatórios | `registrationId`, `activityId`, `participantId`, `reason` (`PARTICIPANT_REQUEST` ou `ACTIVITY_CANCELLED`) |
 | `registration.expired.v1` | Inscrições | Pagamentos, Notificações, Relatórios | `registrationId`, `activityId`, `participantId` |
 | `registration.checked-in.v1` | Inscrições | Certificados, Relatórios | `registrationId`, `activityId`, `participantId`, `checkedInAt` |
 | `payment.requested.v1` | Inscrições | Pagamentos | `registrationId`, `participantId`, `amount`, `expiresAt` |

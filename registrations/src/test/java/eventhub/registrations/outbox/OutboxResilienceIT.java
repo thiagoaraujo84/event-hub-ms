@@ -76,6 +76,57 @@ class OutboxResilienceIT extends IntegrationTestBase {
         assertThat(jdbc.sql("SELECT count(*) FROM outbox WHERE published_at IS NULL").query(Long.class).single()).isZero();
     }
 
+    private long pending() {
+        return jdbc.sql("SELECT count(*) FROM outbox WHERE published_at IS NULL").query(Long.class).single();
+    }
+
+    private java.util.List<String> receivedTypes() {
+        var types = new java.util.ArrayList<String>();
+        for (var m = rabbit.receive(queue, 3000); m != null; m = rabbit.receive(queue, 500)) {
+            types.add(m.getMessageProperties().getReceivedRoutingKey());
+        }
+        return types;
+    }
+
+    @Test
+    void aCancellationWithTheStoppedPublisherIsPublishedAfterTheRestart() {
+        var activity = replicateActivity(10, "0.00");
+        var id = call("POST", "/api/registrations", token("participant"), "{\"activityId\":\"" + activity + "\"}",
+                "Idempotency-Key", "k-cancel").json().get("id").asString();
+
+        assertThat(call("POST", "/api/registrations/" + id + "/cancel", token("participant"), null).status())
+                .isEqualTo(200);
+        assertThat(jdbc.sql("SELECT count(*) FROM outbox WHERE type = 'registration.cancelled.v1' AND published_at IS NULL")
+                .query(Long.class).single()).isEqualTo(1L);
+
+        publisher.publishPending();
+
+        assertThat(pending()).isZero();
+        assertThat(receivedTypes()).containsExactly("registration.created.v1", "registration.confirmed.v1",
+                "registration.cancelled.v1");
+    }
+
+    @Test
+    void aPromotionWithTheStoppedPublisherIsPublishedInOrderAfterTheRestart() {
+        var activity = replicateActivity(1, "0.00", true);
+        var first = call("POST", "/api/registrations", eventhub.registrations.support.Participants.token(0),
+                "{\"activityId\":\"" + activity + "\"}", "Idempotency-Key", "k-a").json().get("id").asString();
+        call("POST", "/api/registrations", eventhub.registrations.support.Participants.token(1),
+                "{\"activityId\":\"" + activity + "\"}", "Idempotency-Key", "k-b");
+        publisher.publishPending();
+        receivedTypes();
+
+        assertThat(call("POST", "/api/registrations/" + first + "/cancel",
+                eventhub.registrations.support.Participants.token(0), null).status()).isEqualTo(200);
+        assertThat(pending()).isEqualTo(3L);
+
+        publisher.publishPending();
+
+        assertThat(pending()).isZero();
+        assertThat(receivedTypes()).containsExactly("registration.cancelled.v1", "registration.promoted.v1",
+                "registration.confirmed.v1");
+    }
+
     @Test
     void concurrentPublishersDoNotDuplicateDelivery() throws Exception {
         insertPendingOutbox(30, "registration.confirmed.v1");
