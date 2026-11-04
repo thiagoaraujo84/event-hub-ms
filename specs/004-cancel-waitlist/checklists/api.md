@@ -32,7 +32,7 @@
 
 ## Consistência entre requisitos
 
-- [ ] CHK015 O FR-020 (promoção publica `promoted` e `confirmed`) está consistente com o PRD §8.5 e §9, que só citam `registration.promoted.v1`? A atualização do PRD está listada como entrega do mesmo PR? [Conflict, Spec §FR-020; PRD §8.5, §9] — aberto: conflito real: PRD §8.5 e §9 ainda só citam `promoted`; a atualização está prevista no plano, mas não foi feita
+- [x] CHK015 O FR-020 (promoção publica `promoted` e `confirmed`) está consistente com o PRD §8.5 e §9, que só citam `registration.promoted.v1`? A atualização do PRD está listada como entrega do mesmo PR? [Conflict, Spec §FR-020; PRD §8.5, §9] — resolvido: PRD §8.5 e §9 agora citam `promoted` seguido de `confirmed` e os valores de `reason` (commit 821d258)
 - [x] CHK016 Os valores permitidos de `reason` e de `status` nos schemas novos (`ACTIVITY_CANCELLED`, `PENDING_PAYMENT`) estão consistentes com o que a S3 produz e com o que o spec diz sobre S4 e S7? [Consistency, Spec §FR-008, FR-020] — fechado: FR-008, FR-020, Edge Cases (S4 e S7) e research R7
 - [x] CHK017 A precedência das recusas do `POST /api/registrations` com fila (404, 422, 409 `already-registered`, depois fila ou 409 `activity-full`) é a mesma no spec, nas edge cases e no OpenAPI? [Consistency, Spec §FR-010, Edge Cases] — fechado: FR-010, Edge Cases "Precedência" e OpenAPI `createRegistration`
 - [x] CHK018 O 422 do cancelamento fora do prazo é coerente com os 422 de janela de inscrição da S2 (mesma família de recusa por tempo), e a escolha entre 409 e 422 está justificada? [Consistency, Spec §FR-005; S2 FR-003] — fechado: FR-005 (422 na família das recusas por tempo; 409 só para conflito de estado ou de vaga)
