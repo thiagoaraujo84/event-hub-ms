@@ -23,14 +23,18 @@ import tools.jackson.databind.json.JsonMapper;
 
 /**
  * Publica a outbox na exchange `core.events` (ADR-006). Um único publicador por serviço; a linha só é marcada
- * com ack do broker e sem return. ponytail: um ERROR por linha não roteável a cada ciclo até haver fila ligada
- * (backoff por linha se o ruído atrapalhar).
+ * com ack do broker e sem return. Uma linha devolvida como não roteável (nenhuma fila ligada à chave) fica
+ * pendente, com ERROR, mas não trava as seguintes: é problema de configuração, não do broker. Nack, timeout e
+ * exceção continuam interrompendo o lote. ponytail: um ERROR por linha não roteável a cada ciclo até haver fila
+ * ligada (backoff por linha se o ruído atrapalhar).
  */
 @Component
 public class OutboxPublisher {
 
     private static final Logger log = LoggerFactory.getLogger(OutboxPublisher.class);
     private static final int BATCH = 100;
+
+    private enum Result { PUBLISHED, UNROUTABLE, FAILED }
 
     private record Row(long id, UUID messageId, String type, String aggregateId, long aggregateVersion, String payload,
                        UUID correlationId, java.time.Instant occurredAt) {
@@ -66,16 +70,19 @@ public class OutboxPublisher {
                             rs.getObject("correlation_id", UUID.class), rs.getObject("occurred_at", java.time.OffsetDateTime.class).toInstant()))
                     .list();
             for (var row : rows) {
-                // preserva a ordem: se uma linha falha, as seguintes esperam o próximo ciclo
-                if (!publish(row)) {
+                var result = publish(row);
+                if (result == Result.FAILED) {
+                    // nack, timeout ou exceção: as seguintes esperam o próximo ciclo, preservando a ordem
                     break;
                 }
-                jdbc.sql("UPDATE outbox SET published_at = now() WHERE id = :id").param("id", row.id()).update();
+                if (result == Result.PUBLISHED) {
+                    jdbc.sql("UPDATE outbox SET published_at = now() WHERE id = :id").param("id", row.id()).update();
+                }
             }
         });
     }
 
-    private boolean publish(Row row) {
+    private Result publish(Row row) {
         MDC.put("correlationId", row.correlationId().toString());
         try {
             var envelope = new LinkedHashMap<String, Object>();
@@ -97,20 +104,20 @@ public class OutboxPublisher {
             var confirm = correlation.getFuture().get(confirmTimeout.toMillis(), TimeUnit.MILLISECONDS);
             if (!confirm.ack()) {
                 log.error("Broker recusou (nack) o evento publicado: type={} messageId={}", row.type(), row.messageId());
-                return false;
+                return Result.FAILED;
             }
             if (correlation.getReturned() != null) {
                 log.error("Evento não roteável (sem fila ligada): type={} messageId={}", row.type(), row.messageId());
-                return false;
+                return Result.UNROUTABLE;
             }
             log.info("Evento publicado: type={} messageId={} aggregateId={}", row.type(), row.messageId(), row.aggregateId());
-            return true;
+            return Result.PUBLISHED;
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
-            return false;
+            return Result.FAILED;
         } catch (Exception e) {
             log.error("Falha ao publicar evento: type={} messageId={} ({})", row.type(), row.messageId(), e.toString());
-            return false;
+            return Result.FAILED;
         } finally {
             MDC.remove("correlationId");
         }

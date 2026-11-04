@@ -4,6 +4,7 @@ COPY .mvn .mvn
 COPY mvnw pom.xml ./
 COPY core/pom.xml core/pom.xml
 COPY gateway/pom.xml gateway/pom.xml
+COPY registrations/pom.xml registrations/pom.xml
 RUN ./mvnw -B -q -pl gateway -am dependency:go-offline
 COPY gateway gateway
 RUN ./mvnw -B -q -pl gateway -am -DskipTests package

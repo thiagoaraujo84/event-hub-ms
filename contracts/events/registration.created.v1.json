@@ -1,0 +1,71 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://eventhub.local/contracts/events/registration.created.v1.json",
+  "title": "registration.created.v1",
+  "description": "Inscrição criada; aggregateId = registrationId. Na S2 a inscrição gratuita nasce CONFIRMED. Envelope do ADR-008; consumidores ignoram campos desconhecidos.",
+  "type": "object",
+  "required": [
+    "messageId",
+    "type",
+    "occurredAt",
+    "correlationId",
+    "aggregateId",
+    "aggregateVersion",
+    "payload"
+  ],
+  "properties": {
+    "messageId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "type": {
+      "const": "registration.created.v1"
+    },
+    "occurredAt": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "correlationId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "aggregateId": {
+      "type": "string",
+      "minLength": 1
+    },
+    "aggregateVersion": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "payload": {
+      "type": "object",
+      "required": [
+        "registrationId",
+        "activityId",
+        "participantId",
+        "status"
+      ],
+      "properties": {
+        "registrationId": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "activityId": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "participantId": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "status": {
+          "enum": [
+            "WAITLISTED",
+            "PENDING_PAYMENT",
+            "CONFIRMED"
+          ]
+        }
+      }
+    }
+  }
+}

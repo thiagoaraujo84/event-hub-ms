@@ -14,7 +14,7 @@ echo "== gitleaks (histórico completo) =="
 docker run --rm -v "$PWD:/repo" zricethezav/gitleaks:latest git /repo --config /repo/.gitleaks.toml --redact --no-banner || fail=1
 
 echo "== logs do Compose =="
-logs="$(docker compose logs --no-color core gateway 2>/dev/null || true)"
+logs="$(docker compose logs --no-color core gateway registrations 2>/dev/null || true)"
 patterns=("@eventhub.local" "52998224725" "11144477735" "39053344705" "12345678909")
 if [ -f .env ]; then
   while IFS='=' read -r key value; do
