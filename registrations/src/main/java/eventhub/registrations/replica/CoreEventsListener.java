@@ -83,7 +83,7 @@ class CoreEventsListener {
 
     private static ActivityState activity(JsonNode p) {
         return new ActivityState(uuid(p, "activityId"), uuid(p, "eventId"), uuid(p, "organizationId"),
-                (int) longField(p, "capacity"), new BigDecimal(text(p, "price")),
+                Math.toIntExact(longField(p, "capacity")), new BigDecimal(text(p, "price")),
                 Instant.parse(text(p, "startsAt")), Instant.parse(text(p, "endsAt")),
                 Instant.parse(text(p, "registrationOpensAt")), Instant.parse(text(p, "registrationClosesAt")),
                 bool(p, "waitlistEnabled"));

@@ -78,6 +78,13 @@ class ConsumerRetryIT extends IntegrationTestBase {
     void payloadsThatBreakTheReplicaRulesGoToTheDlqWithoutChangingTheReplica() {
         var zeroCapacity = UUID.randomUUID();
         var invertedWindow = UUID.randomUUID();
+        var hugeCapacity = UUID.randomUUID();
+        // 2^32 + 1: um cast para int a gravaria como capacidade 1
+        publishCoreEvent("activity.published.v1", hugeCapacity.toString(), 1,
+                activityPayload(hugeCapacity, Integer.MAX_VALUE, "0.00", hoursAgo(1), inDays(1)));
+        var overflowing = new LinkedHashMap<>(activityPayload(hugeCapacity, 1, "0.00", hoursAgo(1), inDays(1)));
+        overflowing.put("capacity", 4_294_967_297L);
+        publishCoreEvent("activity.updated.v1", hugeCapacity.toString(), 2, overflowing);
         publishCoreEvent("activity.published.v1", zeroCapacity.toString(), 1,
                 activityPayload(zeroCapacity, 0, "0.00", hoursAgo(1), inDays(1)));
         var inverted = new LinkedHashMap<>(activityPayload(invertedWindow, 10, "0.00", hoursAgo(1), inDays(1)));
@@ -86,11 +93,14 @@ class ConsumerRetryIT extends IntegrationTestBase {
 
         awaitDlq();
         awaitDlq();
+        awaitDlq();
 
         assertThat(jdbc.sql("SELECT count(*) FROM activity_capacity WHERE activity_id IN (?, ?)")
                 .params(zeroCapacity, invertedWindow).query(Long.class).single()).isZero();
+        assertThat(jdbc.sql("SELECT capacity FROM activity_capacity WHERE activity_id = ?")
+                .param(hugeCapacity).query(Integer.class).single()).isEqualTo(Integer.MAX_VALUE);
         assertThat(jdbc.sql("SELECT count(*) FROM processed_events").query(Long.class).single())
-                .as("a falha desfaz o registro de deduplicação").isZero();
+                .as("só o published válido fica registrado; a falha desfaz a deduplicação das demais").isEqualTo(1);
     }
 
     @Test

@@ -2,6 +2,7 @@ package eventhub.registrations.web;
 
 import java.io.IOException;
 import java.util.List;
+import java.util.UUID;
 
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
@@ -77,7 +78,8 @@ public class ProblemDetailHandler {
 
     @ExceptionHandler(ProblemException.class)
     ResponseEntity<Body> problem(ProblemException ex, HttpServletRequest request) {
-        if (ex.status() == HttpStatus.FORBIDDEN || ex.status() == HttpStatus.UNPROCESSABLE_CONTENT) {
+        if (ex.status() == HttpStatus.UNAUTHORIZED || ex.status() == HttpStatus.FORBIDDEN
+                || ex.status() == HttpStatus.UNPROCESSABLE_CONTENT) {
             logWarn(request, ex.status());
         }
         return body(ex.status(), ex.type(), ex.getMessage(), request.getRequestURI(), ex.errors());
@@ -121,8 +123,17 @@ public class ProblemDetailHandler {
     /** WARN sem corpo, token, Authorization nem Idempotency-Key (FR-028); o correlationId vem do MDC. */
     private static void logWarn(HttpServletRequest request, HttpStatus status) {
         var auth = SecurityContextHolder.getContext().getAuthentication();
-        var sub = auth != null && auth.getPrincipal() instanceof Jwt jwt ? jwt.getSubject() : null;
+        var sub = auth != null && auth.getPrincipal() instanceof Jwt jwt ? uuidOrNull(jwt.getSubject()) : null;
         log.warn("Requisição recusada: sub={} rota={} {} status={}", sub, request.getMethod(),
                 request.getRequestURI(), status.value());
+    }
+
+    /** Só um UUID vai para o log; um `sub` malformado é texto que o log não deve repetir (FR-024). */
+    private static String uuidOrNull(String value) {
+        try {
+            return value == null ? null : UUID.fromString(value).toString();
+        } catch (IllegalArgumentException e) {
+            return null;
+        }
     }
 }

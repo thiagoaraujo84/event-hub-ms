@@ -270,3 +270,10 @@
 - **Test-first**: para cada tarefa de implementação, o teste correspondente deve ter sido executado e visto falhar antes (constituição V). Sem mocks como única prova: Keycloak, PostgreSQL e RabbitMQ reais.
 - **Riscos que os testes decidiram**: `x-death` em mensagem republicada (T019, trocado por `x-attempt`) e precedência das rotas do Gateway (T038, a ordem de declaração bastou). Se qualquer um falhar, aplicar o fallback do plano e atualizar a documentação no mesmo PR.
 - **Pontos de parada**: depois da Fase 2, de US1 (MVP), de US2 (invariante provada) e de US6 (confiabilidade).
+
+---
+
+## Phase 10: Convergence
+
+- [X] T054 Registrar em WARN (`correlationId`, rota, status; `sub` ausente porque é inválido) o 401 lançado por `CurrentUser.from` quando o `sub` do token é ausente, vazio ou não é UUID: hoje `ProblemDetailHandler.problem()` só registra 403 e 422, então esse 401 sai sem log; cobrir em `CurrentUserTest` ou `SecurityIT` com um token real de `sub` malformado e conferir a linha no log per FR-024 (partial)
+- [X] T055 Rejeitar no `CoreEventsListener` (`longField` + cast `(int)` de `capacity`) um `capacity` fora do intervalo de `int`, tratando-o como falha de consumo (retry e DLQ), em vez de truncar em silêncio e gravar uma capacidade errada; acrescentar o caso a `ConsumerRetryIT` (`payloadsThatBreakTheReplicaRulesGoToTheDlq...`) per FR-016a (partial)
