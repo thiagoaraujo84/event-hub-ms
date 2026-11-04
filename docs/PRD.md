@@ -140,7 +140,7 @@ Respeitar o limite de vagas sob concorrência e permitir lista de espera quando 
 - O total de vagas reservadas e confirmadas nunca ultrapassa a capacidade (ADR-007).
 - Testes concorrentes com carga próxima e muito acima da capacidade não produzem overbooking.
 - Toda reserva pendente tem prazo de expiração `expiresAt = min(agora + REGISTRATION_TTL, limite da atividade)`, em que `REGISTRATION_TTL` é configurável (padrão 15 minutos) e o limite da atividade é `registrationClosesAt` (obrigatório e no máximo igual a `startsAt`, RF03). Se o prazo resultante já tiver passado, a inscrição é rejeitada com 422 (inscrições encerradas). A mesma regra vale para promoção da lista de espera.
-- Sem vaga e com lista de espera habilitada, a inscrição entra em `WAITLISTED`; sem lista de espera, a solicitação é rejeitada com 409. Na S2 a lista de espera ainda não existe: atividade lotada responde 409 mesmo com `waitlistEnabled`, e o estado `WAITLISTED` entra com a S3 (§12.1).
+- Sem vaga e com lista de espera habilitada, a inscrição entra em `WAITLISTED`; sem lista de espera, a solicitação é rejeitada com 409. A lista de espera e o estado `WAITLISTED` entram com a S3 (§12.1); na S2, atividade lotada respondia 409 mesmo com `waitlistEnabled`.
 - Cancelamento, recusa ou expiração libera a vaga e promove o primeiro da fila (FIFO): atividade gratuita → `CONFIRMED`; paga → `PENDING_PAYMENT` com novo prazo e nova solicitação de pagamento.
 - Aumento de capacidade promove da lista de espera, em FIFO, até preencher as vagas novas (ADR-007).
 

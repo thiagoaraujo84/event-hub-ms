@@ -285,6 +285,13 @@ UPDATE activity_capacity
 - Uma `CHECK (reserved >= 0 AND reserved <= capacity)` no banco serve como rede de segurança.
 - **Vagas ocupadas** são as inscrições `PENDING_PAYMENT` e `CONFIRMED`: `reserved` é a soma das duas. `WAITLISTED` não ocupa vaga.
 - **Alteração de capacidade** (vinda de `activity.updated.v1`). O Núcleo edita a capacidade mas não conhece `reserved`; por isso Inscrições é a autoridade. Se a nova capacidade for menor que `reserved`, Inscrições grava `capacity = reserved`, registra WARN e publica `activity.capacity-conflict.v1`; o Núcleo aceita a edição como solicitada. Sem esse tratamento, a `CHECK` faria o consumidor falhar, a mensagem iria para a DLQ e a réplica ficaria divergente. Se a capacidade aumentar, Inscrições promove da lista de espera, em FIFO, até preencher as vagas novas.
+- **Lista de espera: um ponto de serialização por atividade** (S3). O `UPDATE` condicional sozinho não protege a fila: quem entra nela com a atividade lotada não toca nenhuma linha, e um cancelamento concorrente poderia liberar a vaga sem ver a nova inscrição na fila. Por isso toda mudança de fila ou de vagas acontece com a linha de `activity_capacity` bloqueada (`SELECT ... FOR NO KEY UPDATE`) até o commit:
+  - a criação tenta primeiro o `UPDATE` condicional (caminho rápido, inalterado); se não reservou, bloqueia a linha, tenta a reserva de novo e só então entra na fila (ou responde 409 sem lista de espera);
+  - o cancelamento e o consumo de `activity.updated.v1` liberam vaga ou aumentam a capacidade e promovem da fila sob o mesmo bloqueio, na mesma transação.
+  - `FOR NO KEY UPDATE`, e não `FOR UPDATE`, porque o `INSERT` em `registration` toma `KEY SHARE` na linha da atividade (chave estrangeira); `FOR UPDATE` conflitaria com ele e criaria deadlock. A ordem é sempre a mesma: linha da atividade primeiro, depois as linhas de `registration`.
+- **Ordem da fila.** `registration.waitlist_seq`, de uma sequência, atribuída sob o bloqueio quando a inscrição vira `WAITLISTED` e nula em qualquer outro estado (`CHECK`); um índice único parcial `(activity_id, waitlist_seq) WHERE status = 'WAITLISTED'` garante ordem sem empate. A promoção pega os primeiros por `waitlist_seq`.
+- **Capacidade efetiva na liberação.** Liberar uma vaga recalcula `capacity = GREATEST(requested_capacity, reserved - 1)`: depois de uma redução abaixo da ocupação, cancelar primeiro reduz o excesso e só promove se sobrar vaga.
+- **Invariante da fila.** Depois de cada commit, fila não vazia implica `reserved = capacity` (ou atividade já iniciada, quando não há promoção). Não há constraint possível para isso; o teste de concorrência da fila o confere.
 - **Unicidade no banco.** Um índice único parcial `(participant_id, activity_id) WHERE status IN ('WAITLISTED','PENDING_PAYMENT','CONFIRMED')` garante uma inscrição ativa por atividade (RF05); um índice único `(participant_id, idempotency_key)` garante a idempotência do `POST`.
 
 ### Alternativas consideradas
@@ -294,12 +301,13 @@ UPDATE activity_capacity
 
 ### Consequências
 **Positivas:** uma operação atômica simples, fácil de testar sob concorrência.
-**Negativas:** contador precisa permanecer consistente com as inscrições; linha quente por atividade sob alta concorrência.
+**Negativas:** contador precisa permanecer consistente com as inscrições; linha quente por atividade sob alta concorrência, agora também para cancelamentos e para quem entra na fila.
 
 ### Validação
 - Teste com N requisições simultâneas, com N próximo e muito acima da capacidade: `reserved` nunca excede `capacity` e o número de inscrições `PENDING_PAYMENT` mais `CONFIRMED` é igual a `reserved`.
 - Capacidade reduzida abaixo de `reserved`: `capacity` passa a `reserved`, há WARN e `activity.capacity-conflict.v1`. Capacidade aumentada promove a fila (T27).
 - Duas solicitações do mesmo participante para a mesma atividade não criam duas inscrições ativas.
+- Criações e cancelamentos em paralelo, com a fila habilitada: ao fim de cada rodada, `CONFIRMED` não supera a capacidade, `reserved` é o número de `CONFIRMED`, fila não vazia implica `reserved = capacity`, cada vaga liberada promove exatamente uma inscrição em ordem de `waitlist_seq`, e nenhuma tarefa trava (sem deadlock).
 
 ---
 

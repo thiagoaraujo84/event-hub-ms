@@ -43,7 +43,7 @@ O script `scripts/s3-smoke.sh` reaproveita os participantes do `s2-smoke.sh` (ma
 7. P1 repete o cancelamento → 200, sem novo evento. O organizador (token de outro papel) tentando cancelar a inscrição de P2 → 403; outro participante, 404. Sem token → 401.
 8. P4 (na fila) cancela → 200 `CANCELLED`; `reserved` continua 2; nenhuma promoção.
 9. A atividade está lotada de novo (P2 e P3 `CONFIRMED`). P5 se inscreve → 201 `WAITLISTED`. `organizer@` aumenta a capacidade de 2 para 3 → em até 30 s P5 passa a `CONFIRMED`, `reserved = 3` (T27, aumento).
-10. Atividade que já começou: o script cria uma atividade com início em ~15 s e inscrição aberta, inscreve alguém e espera passar do início: o cancelamento recebe 422 `cancellation-closed` (cobertura completa por teste com relógio fixo; aqui só a prova de ponta a ponta).
+10. Atividade que já começou: o script cria uma atividade com início em ~30 s e inscrição aberta, inscreve alguém e espera passar do início: o cancelamento recebe 422 `cancellation-closed` (cobertura completa por teste com relógio fixo; aqui só a prova de ponta a ponta).
 11. Chamar Inscrições direto, sem Gateway, com `X-User-Id` forjado e sem token → 401 (FR-023 da S2).
 
 A concorrência da fila (criações e cancelamentos em paralelo), a idempotência paralela do cancelamento e o invariante "fila não vazia implica sem vaga" são provados pelos testes de integração, com carga que o roteiro manual não reproduz.
@@ -70,5 +70,15 @@ scripts/check-secrets.sh
 Resultado esperado:
 - Passam o T18 (cancelar com fila e promoção FIFO), o T27 (aumento promove; a redução da S2 continua), a concorrência de fila, a idempotência do cancelamento, a segurança do cancelamento (T11, T12), a outbox dos eventos novos (T15, T29) e as validações de contrato (eventos e OpenAPI 0.2.0).
 - `check-secrets.sh` termina com zero ocorrências.
+
+## Resultado da verificação (2026-11-04)
+
+- `docker compose down -v && docker compose up -d --build --wait` do zero: os sete contêineres ficam saudáveis.
+- `flyway_schema_history` de `registrations`: `V1` (`schema`), `V2` (`outbox next attempt`) e `V3` (`waitlist`), todas com `success = t`.
+- `scripts/s2-smoke.sh` (regressão): todas as verificações ok.
+- `scripts/s3-smoke.sh`: 42 verificações, todas ok, inclusive a promoção por cancelamento (eventos de P3 em `debug.registrations-events`: `created` 1, `promoted` 2, `confirmed` 3), o aumento de capacidade promovendo em até 30 s e o 422 `cancellation-closed` de ponta a ponta.
+- `scripts/check-secrets.sh`: 51 commits varridos, nenhuma ocorrência no histórico nem nos logs do Compose.
+- `./mvnw verify` com o Compose derrubado: gateway 12 testes, core 96 e registrations 146, sem falhas.
+- O Docker local (cerca de 3 GB de RAM e 7,2 GB de disco) fez o Keycloak dos testes estourar o tempo de subida em algumas rodadas e chegou a ficar sem disco; liberar o cache de build resolveu o disco. Não é defeito do código, mas é o primeiro suspeito quando um `*IT` falha no `static` do `IntegrationTestBase`.
 
 Referências: [data-model.md](data-model.md), [contracts/README.md](contracts/README.md), [research.md](research.md).
