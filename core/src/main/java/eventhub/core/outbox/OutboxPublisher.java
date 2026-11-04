@@ -24,9 +24,10 @@ import tools.jackson.databind.json.JsonMapper;
 /**
  * Publica a outbox na exchange `core.events` (ADR-006). Um único publicador por serviço; a linha só é marcada
  * com ack do broker e sem return. Uma linha devolvida como não roteável (nenhuma fila ligada à chave) fica
- * pendente, com ERROR, mas não trava as seguintes: é problema de configuração, não do broker. Nack, timeout e
- * exceção continuam interrompendo o lote. ponytail: um ERROR por linha não roteável a cada ciclo até haver fila
- * ligada (backoff por linha se o ruído atrapalhar).
+ * pendente, com ERROR, mas não trava as seguintes: é problema de configuração, não do broker. Ela sai da frente
+ * do lote por `next_attempt_at` (backoff por linha), para que muitas linhas sem fila não escondam as novas. Nack,
+ * timeout e exceção continuam interrompendo o lote. ponytail: backoff fixo, sem crescimento; exponencial se o ruído
+ * de um ERROR por minuto por linha atrapalhar.
  */
 @Component
 public class OutboxPublisher {
@@ -45,15 +46,18 @@ public class OutboxPublisher {
     private final JsonMapper json;
     private final TransactionTemplate tx;
     private final Duration confirmTimeout;
+    private final Duration unroutableBackoff;
 
     @org.springframework.beans.factory.annotation.Autowired
     OutboxPublisher(JdbcClient jdbc, RabbitTemplate rabbit, JsonMapper json, TransactionTemplate tx,
-                    @Value("${eventhub.outbox.confirm-timeout:5s}") Duration confirmTimeout) {
+                    @Value("${eventhub.outbox.confirm-timeout:5s}") Duration confirmTimeout,
+                    @Value("${eventhub.outbox.unroutable-backoff:60s}") Duration unroutableBackoff) {
         this.jdbc = jdbc;
         this.rabbit = rabbit;
         this.json = json;
         this.tx = tx;
         this.confirmTimeout = confirmTimeout;
+        this.unroutableBackoff = unroutableBackoff;
     }
 
     @Scheduled(initialDelayString = "${eventhub.outbox.poll-interval:1s}", fixedDelayString = "${eventhub.outbox.poll-interval:1s}")
@@ -62,7 +66,8 @@ public class OutboxPublisher {
             var rows = jdbc.sql("""
                     SELECT id, message_id, type, aggregate_id, aggregate_version, payload::text AS payload,
                            correlation_id, occurred_at
-                    FROM outbox WHERE published_at IS NULL ORDER BY id LIMIT :limit FOR UPDATE SKIP LOCKED
+                    FROM outbox WHERE published_at IS NULL AND (next_attempt_at IS NULL OR next_attempt_at <= now())
+                    ORDER BY id LIMIT :limit FOR UPDATE SKIP LOCKED
                     """)
                     .param("limit", BATCH)
                     .query((rs, n) -> new Row(rs.getLong("id"), rs.getObject("message_id", UUID.class), rs.getString("type"),
@@ -74,6 +79,11 @@ public class OutboxPublisher {
                 if (result == Result.FAILED) {
                     // nack, timeout ou exceção: as seguintes esperam o próximo ciclo, preservando a ordem
                     break;
+                }
+                if (result == Result.UNROUTABLE) {
+                    // sai da frente do lote até o backoff passar, para não esconder as linhas novas
+                    jdbc.sql("UPDATE outbox SET next_attempt_at = now() + make_interval(secs => :secs) WHERE id = :id")
+                            .param("secs", unroutableBackoff.toSeconds()).param("id", row.id()).update();
                 }
                 if (result == Result.PUBLISHED) {
                     jdbc.sql("UPDATE outbox SET published_at = now() WHERE id = :id").param("id", row.id()).update();

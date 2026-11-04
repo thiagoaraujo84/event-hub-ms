@@ -49,6 +49,12 @@ class OutboxPublisherFailureIT extends IntegrationTestBase {
         return jdbc.sql("SELECT count(*) FROM outbox WHERE published_at IS NULL").query(Long.class).single();
     }
 
+    /** Simula o fim do backoff das linhas devolvidas como não roteáveis. */
+    private void backoffElapsed() {
+        jdbc.sql("UPDATE outbox SET next_attempt_at = now() - interval '1 second' WHERE next_attempt_at IS NOT NULL")
+                .update();
+    }
+
     private void bind(Map<String, Object> args) {
         queue = "it." + UUID.randomUUID();
         var q = new Queue(queue, false, false, false, args);
@@ -79,13 +85,47 @@ class OutboxPublisherFailureIT extends IntegrationTestBase {
                 .isEqualTo("event.published.v1");
         assertThat(rabbit.receive(routable, 5000)).isNotNull();
 
-        // o ciclo seguinte tenta de novo a linha pendente
+        // a linha pendente só é tentada de novo depois do backoff
         publisher.publishPending();
         assertThat(pending()).isEqualTo(1);
+        backoffElapsed();
         var late = bindKey("event.published.v1", Map.of());
         publisher.publishPending();
         assertThat(pending()).isZero();
         assertThat(rabbit.receive(late, 5000)).isNotNull();
+    }
+
+    @Test
+    void unroutableRowsBeyondTheBatchSizeDoNotStarveALaterRoutableRow() {
+        var routable = bindKey("activity.updated.v1", Map.of());
+        insertPendingOutbox(101, "event.published.v1");
+        insertPendingOutbox(1, "activity.updated.v1");
+
+        // a primeira passada só vê as 100 primeiras; com o backoff elas saem da frente na segunda
+        publisher.publishPending();
+        publisher.publishPending();
+
+        assertThat(rabbit.receive(routable, 5000)).isNotNull();
+        assertThat(jdbc.sql("SELECT count(*) FROM outbox WHERE published_at IS NULL AND type = 'activity.updated.v1'")
+                .query(Long.class).single()).isZero();
+        assertThat(pending()).isEqualTo(101);
+    }
+
+    @Test
+    void unroutableRowWaitsForItsBackoffBeforeBeingTriedAgain() {
+        insertPendingOutbox(1, "activity.updated.v1");
+        publisher.publishPending();
+        assertThat(jdbc.sql("SELECT next_attempt_at > now() FROM outbox WHERE type = 'activity.updated.v1'").query(Boolean.class).single()).isTrue();
+
+        // a fila aparece, mas a linha ainda está no backoff
+        bind(Map.of());
+        publisher.publishPending();
+        assertThat(pending()).isEqualTo(1);
+
+        backoffElapsed();
+        publisher.publishPending();
+        assertThat(pending()).isZero();
+        assertThat(rabbit.receive(queue, 5000)).isNotNull();
     }
 
     @Test
@@ -115,6 +155,7 @@ class OutboxPublisherFailureIT extends IntegrationTestBase {
         publisher.publishPending();
         assertThat(pending()).isEqualTo(before);
 
+        backoffElapsed();
         bind(Map.of());
         publisher.publishPending();
         assertThat(pending()).isZero();
@@ -141,7 +182,7 @@ class OutboxPublisherFailureIT extends IntegrationTestBase {
                 // o confirm nunca chega
             }
         };
-        var slow = new OutboxPublisher(jdbc, silent, json, tx, Duration.ofMillis(300));
+        var slow = new OutboxPublisher(jdbc, silent, json, tx, Duration.ofMillis(300), Duration.ofSeconds(60));
         var before = pending();
         slow.publishPending();
         assertThat(pending()).isEqualTo(before);
