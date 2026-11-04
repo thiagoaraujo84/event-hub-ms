@@ -293,7 +293,7 @@ Estados no serviço Pagamentos: `PENDING_CREATION`, `CHARGE_CREATED`, `APPROVED`
 ### 8.5 Cancelamento e promoção
 1. O participante cancela (`POST /api/registrations/{id}/cancel`) até o início da atividade.
 2. Inscrições muda para `CANCELLED`, libera a vaga e grava `registration.cancelled.v1`.
-3. Se havia fila, o primeiro é promovido na mesma transação (§8.1) e `registration.promoted.v1` é publicado.
+3. Se havia fila, o primeiro é promovido na mesma transação (§8.1) e `registration.promoted.v1` é publicado; promovido a `CONFIRMED`, ele é seguido de `registration.confirmed.v1`, com `aggregateVersion` maior (ADR-008).
 4. Pagamentos, ao consumir `registration.cancelled.v1` (ou `registration.expired.v1`), vai a `CANCELLED`: aborta a criação da cobrança ou a remove no Asaas (§8.2).
 
 ### 8.6 Check-in e certificado
@@ -337,8 +337,8 @@ O envelope e as regras de versionamento estão no ADR-008. Todos os eventos incl
 | `organization.member-added.v1`, `organization.member-removed.v1` | Núcleo | Inscrições, Relatórios | `organizationId`, `userId` |
 | `registration.created.v1` | Inscrições | Relatórios, Notificações | `registrationId`, `activityId`, `participantId`, `status` |
 | `registration.confirmed.v1` | Inscrições | Notificações, Relatórios | `registrationId`, `activityId`, `participantId` |
-| `registration.promoted.v1` | Inscrições | Notificações, Relatórios | `registrationId`, `activityId`, `participantId`, `status` |
-| `registration.cancelled.v1` | Inscrições | Pagamentos, Notificações, Relatórios | `registrationId`, `activityId`, `participantId`, `reason` |
+| `registration.promoted.v1` | Inscrições | Notificações, Relatórios | `registrationId`, `activityId`, `participantId`, `status` (`CONFIRMED` ou `PENDING_PAYMENT`; para `CONFIRMED`, seguido de `registration.confirmed.v1`) |
+| `registration.cancelled.v1` | Inscrições | Pagamentos, Notificações, Relatórios | `registrationId`, `activityId`, `participantId`, `reason` (`PARTICIPANT_REQUEST` ou `ACTIVITY_CANCELLED`) |
 | `registration.expired.v1` | Inscrições | Pagamentos, Notificações, Relatórios | `registrationId`, `activityId`, `participantId` |
 | `registration.checked-in.v1` | Inscrições | Certificados, Relatórios | `registrationId`, `activityId`, `participantId`, `checkedInAt` |
 | `payment.requested.v1` | Inscrições | Pagamentos | `registrationId`, `participantId`, `amount`, `expiresAt` |
