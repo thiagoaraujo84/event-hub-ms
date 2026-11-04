@@ -60,9 +60,24 @@ class RoutingIT extends GatewayTestBase {
     }
 
     @Test
+    void theCancelRouteGoesToRegistrationsWithTokenAndCorrelationId() throws Exception {
+        var token = token();
+        var correlation = UUID.randomUUID().toString();
+
+        assertThat(post("/api/registrations/" + ID + "/cancel", token, "", "X-Correlation-Id", correlation).statusCode())
+                .isEqualTo(200);
+
+        assertThat(REGISTRATIONS_PATH.get()).isEqualTo("/api/registrations/" + ID + "/cancel");
+        assertThat(UPSTREAM_PATH.get()).isNull();
+        assertThat(REGISTRATIONS_HEADERS.get().getFirst("Authorization")).isEqualTo("Bearer " + token);
+        assertThat(REGISTRATIONS_HEADERS.get().getFirst("X-Correlation-Id")).isEqualTo(correlation);
+    }
+
+    @Test
     void withoutATokenNeitherUpstreamIsCalled() throws Exception {
         assertThat(get("/api/registrations", null).statusCode()).isEqualTo(401);
         assertThat(post("/api/registrations", null, "{}").statusCode()).isEqualTo(401);
+        assertThat(post("/api/registrations/" + ID + "/cancel", null, "").statusCode()).isEqualTo(401);
         assertThat(get("/api/activities/" + ID + "/availability", null).statusCode()).isEqualTo(401);
         assertThat(REGISTRATIONS_PATH.get()).isNull();
         assertThat(UPSTREAM_PATH.get()).isNull();

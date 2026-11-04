@@ -10,7 +10,6 @@ import org.junit.jupiter.api.Test;
 
 import eventhub.registrations.support.ContractValidators;
 import eventhub.registrations.support.IntegrationTestBase;
-import eventhub.registrations.support.Participants;
 
 class RegistrationCreateIT extends IntegrationTestBase {
 
@@ -26,11 +25,6 @@ class RegistrationCreateIT extends IntegrationTestBase {
         headers[1] = key;
         System.arraycopy(extra, 0, headers, 2, extra.length);
         return call("POST", "/api/registrations", token, "{\"activityId\":\"" + activityId + "\"}", headers);
-    }
-
-    private int reserved(UUID activityId) {
-        return jdbc.sql("SELECT reserved FROM activity_capacity WHERE activity_id = ?").param(activityId)
-                .query(Integer.class).single();
     }
 
     private long count(String sql) {
@@ -135,25 +129,6 @@ class RegistrationCreateIT extends IntegrationTestBase {
         assertThat(res.status()).isEqualTo(404);
         assertThat(problemType(res)).endsWith("/not-found");
         assertThat(count("SELECT count(*) FROM registration")).isZero();
-    }
-
-    @Test
-    void fullActivityIs409EvenWithAWaitlist() {
-        var activity = UUID.randomUUID();
-        var payload = new java.util.LinkedHashMap<>(activityPayload(activity, 1, "0.00", hoursAgo(1), inDays(1)));
-        payload.put("waitlistEnabled", true);
-        publishCoreEvent("activity.published.v1", activity.toString(), 1, payload);
-        awaitReplicaVersion(activity, 1);
-
-        assertThat(register(token("participant"), activity, key()).status()).isEqualTo(201);
-        var res = register(Participants.token(0), activity, key());
-
-        assertThat(res.status()).isEqualTo(409);
-        assertThat(problemType(res)).endsWith("/activity-full");
-        ContractValidators.assertValidResponse("POST", "/api/registrations", 409, "application/problem+json", res.body());
-        assertThat(reserved(activity)).isEqualTo(1);
-        assertThat(count("SELECT count(*) FROM registration")).isEqualTo(1L);
-        assertThat(count("SELECT count(*) FROM outbox")).isEqualTo(2L);
     }
 
     @Test

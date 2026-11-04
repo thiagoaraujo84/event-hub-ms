@@ -14,11 +14,13 @@ import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
 import eventhub.registrations.outbox.OutboxWriter;
+import eventhub.registrations.waitlist.WaitlistPromotion;
 
 /**
  * Réplica local da atividade (ADR-009), alimentada por `activity.published.v1` e `activity.updated.v1`.
  * O upsert é uma instrução só: aplica o evento se a versão for maior, preserva a ocupação e calcula a
- * capacidade efetiva como o maior valor entre a pedida e a ocupação (ADR-007).
+ * capacidade efetiva como o maior valor entre a pedida e a ocupação (ADR-007). Um aumento promove da lista de espera
+ * na mesma transação (S3).
  * ponytail: linha quente por atividade; particionar o contador se a carga pedir.
  */
 @Component
@@ -38,10 +40,12 @@ public class ActivityReplica {
 
     private final JdbcClient jdbc;
     private final OutboxWriter outbox;
+    private final WaitlistPromotion promotion;
 
-    ActivityReplica(JdbcClient jdbc, OutboxWriter outbox) {
+    ActivityReplica(JdbcClient jdbc, OutboxWriter outbox, WaitlistPromotion promotion) {
         this.jdbc = jdbc;
         this.outbox = outbox;
+        this.promotion = promotion;
     }
 
     private static OffsetDateTime utc(Instant instant) {
@@ -92,6 +96,8 @@ public class ActivityReplica {
         }
         var row = applied.get();
         if (row.capacity() == row.requestedCapacity()) {
+            // a capacidade efetiva já foi recalculada: as vagas novas livres vão para a fila, na mesma transação
+            promotion.promote(s.activityId());
             return Outcome.APPLIED;
         }
         log.warn("Conflito de capacidade: activityId={} pedida={} aplicada={} reservadas={}", s.activityId(),

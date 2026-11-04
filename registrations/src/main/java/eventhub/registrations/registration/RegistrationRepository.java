@@ -18,6 +18,14 @@ class RegistrationRepository {
     record ActivityRow(UUID activityId, BigDecimal price, Instant registrationOpensAt, Instant registrationClosesAt) {
     }
 
+    /** O que a decisão precisa da atividade bloqueada. */
+    record LockedActivity(Instant startsAt, boolean waitlistEnabled) {
+    }
+
+    /** A inscrição relida sob bloqueio, com a última `aggregateVersion` emitida. */
+    record LockedRegistration(Registration registration, long version) {
+    }
+
     private static final RowMapper<Registration> MAPPER = (rs, n) -> new Registration(
             rs.getObject("id", UUID.class), rs.getObject("activity_id", UUID.class),
             RegistrationStatus.valueOf(rs.getString("status")),
@@ -73,6 +81,56 @@ class RegistrationRepository {
     boolean reserve(UUID activityId) {
         return jdbc.sql("UPDATE activity_capacity SET reserved = reserved + 1 WHERE activity_id = :id AND reserved < capacity")
                 .param("id", activityId).update() == 1;
+    }
+
+    /**
+     * Bloqueia a linha da atividade: o ponto único de serialização de vagas e fila (research R1). `FOR NO KEY UPDATE`
+     * não conflita com o `KEY SHARE` que o INSERT em registration toma pela chave estrangeira.
+     * ponytail: linha quente por atividade (ADR-007); particionar o contador se a carga pedir.
+     */
+    LockedActivity lockActivity(UUID activityId) {
+        return jdbc.sql("SELECT starts_at, waitlist_enabled FROM activity_capacity WHERE activity_id = :id FOR NO KEY UPDATE")
+                .param("id", activityId)
+                .query((rs, n) -> new LockedActivity(rs.getObject("starts_at", OffsetDateTime.class).toInstant(),
+                        rs.getBoolean("waitlist_enabled")))
+                .single();
+    }
+
+    /** Relê a inscrição com bloqueio; só depois do bloqueio da atividade. */
+    LockedRegistration lockRegistration(UUID id) {
+        return jdbc.sql("SELECT id, activity_id, status, created_at, version FROM registration WHERE id = :id FOR UPDATE")
+                .param("id", id)
+                .query((rs, n) -> new LockedRegistration(MAPPER.mapRow(rs, n), rs.getLong("version")))
+                .single();
+    }
+
+    /** A inscrição recém-inserida vira WAITLISTED (versão 1: só `created`), no fim da fila; sob o bloqueio da atividade. */
+    void markWaitlisted(UUID id) {
+        jdbc.sql("""
+                UPDATE registration SET status = 'WAITLISTED', waitlist_seq = nextval('registration_waitlist_seq'),
+                    version = 1, updated_at = now()
+                WHERE id = :id
+                """)
+                .param("id", id).update();
+    }
+
+    /** Devolve a nova versão. */
+    long markCancelled(UUID id) {
+        return jdbc.sql("""
+                UPDATE registration SET status = 'CANCELLED', waitlist_seq = NULL, version = version + 1, updated_at = now()
+                WHERE id = :id RETURNING version
+                """)
+                .param("id", id).query(Long.class).single();
+    }
+
+    /** Libera a vaga e recalcula a capacidade efetiva a partir da pedida (no SET, `reserved` é o valor antigo). */
+    void releaseSeat(UUID activityId) {
+        jdbc.sql("""
+                UPDATE activity_capacity SET reserved = reserved - 1, capacity = GREATEST(requested_capacity, reserved - 1),
+                    updated_at = now()
+                WHERE activity_id = :id
+                """)
+                .param("id", activityId).update();
     }
 
     Optional<Registration> findOwned(UUID id, UUID participantId) {

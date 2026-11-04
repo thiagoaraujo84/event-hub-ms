@@ -28,11 +28,6 @@ class RegistrationIdempotencyIT extends IntegrationTestBase {
         return jdbc.sql(sql).query(Long.class).single();
     }
 
-    private int reserved(UUID activityId) {
-        return jdbc.sql("SELECT reserved FROM activity_capacity WHERE activity_id = ?").param(activityId)
-                .query(Integer.class).single();
-    }
-
     private List<Response> parallel(int n, java.util.function.IntFunction<Response> request) throws Exception {
         var start = new CountDownLatch(1);
         var pool = Executors.newFixedThreadPool(n);

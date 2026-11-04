@@ -84,6 +84,24 @@ class OutboxEnvelopeContractIT extends IntegrationTestBase {
     }
 
     @Test
+    void theCancellationEventHasTheEnvelopeTheSchemaAndOnlyIdentifiers() {
+        var activity = replicateActivity(10, "0.00");
+        var id = call("POST", "/api/registrations", token("participant"), "{\"activityId\":\"" + activity + "\"}",
+                "Idempotency-Key", "k-contract").json().get("id").asString();
+        call("POST", "/api/registrations/" + id + "/cancel", token("participant"), null);
+
+        publisher.publishPending();
+
+        receiveAndCheck("registration.created.v1");
+        receiveAndCheck("registration.confirmed.v1");
+        var cancelled = receiveAndCheck("registration.cancelled.v1");
+        assertThat(keys(cancelled.get("payload")))
+                .containsExactlyInAnyOrder("registrationId", "activityId", "participantId", "reason");
+        assertThat(cancelled.get("aggregateId").asString()).isEqualTo(id);
+        assertThat(cancelled.get("aggregateVersion").asLong()).isEqualTo(3L);
+    }
+
+    @Test
     void capacityConflictHasTheEnvelopeTheSchemaAndOnlyIdentifiersAndCounts() {
         var activity = replicateActivity(10, "0.00");
         jdbc.sql("UPDATE activity_capacity SET reserved = 4 WHERE activity_id = ?").param(activity).update();

@@ -16,6 +16,7 @@ class SecurityIT extends IntegrationTestBase {
         {"GET", "/api/registrations/" + ID},
         {"GET", "/api/activities/" + ID + "/availability"},
         {"POST", "/api/registrations"},
+        {"POST", "/api/registrations/" + ID + "/cancel"},
     };
 
     private Response callProtected(String[] route, String token) {
@@ -42,12 +43,18 @@ class SecurityIT extends IntegrationTestBase {
 
     @Test
     void expiredTokenIs401() throws Exception {
-        assertThat(callProtected(PROTECTED[0], expiredToken()).status()).isEqualTo(401);
+        var token = expiredToken();
+        for (var route : PROTECTED) {
+            assertThat(callProtected(route, token).status()).as(route[1]).isEqualTo(401);
+        }
     }
 
     @Test
     void tokenFromOtherRealmIs401() throws Exception {
-        assertThat(callProtected(PROTECTED[0], tokenFromOtherRealm()).status()).isEqualTo(401);
+        var token = tokenFromOtherRealm();
+        for (var route : PROTECTED) {
+            assertThat(callProtected(route, token).status()).as(route[1]).isEqualTo(401);
+        }
     }
 
     @Test
