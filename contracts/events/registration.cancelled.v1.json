@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://eventhub.local/contracts/events/registration.cancelled.v1.json",
   "title": "registration.cancelled.v1",
-  "description": "Inscrição cancelada; aggregateId = registrationId. Na S3 o motivo é PARTICIPANT_REQUEST; ACTIVITY_CANCELLED é produzido pela S7 (PRD §8.8). Envelope do ADR-008; consumidores ignoram campos desconhecidos.",
+  "description": "Inscrição cancelada; aggregateId = registrationId. Consumido por Pagamentos para cancelar a cobrança (S4). O motivo é PARTICIPANT_REQUEST; ACTIVITY_CANCELLED é produzido pela S7 (PRD §8.8). Envelope do ADR-008; consumidores ignoram campos desconhecidos.",
   "type": "object",
   "required": [
     "messageId",
