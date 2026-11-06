@@ -114,8 +114,10 @@ registrations/src/main/java/eventhub/registrations/
 ├── messaging/      # ConsumerTopology: exchange payments.events e a ligação nova
 └── resources/db/migration/V4__paid_registration.sql
 gateway/            # application.yml (rota payments), GatewaySecurityConfig (webhook sem JWT), RoutingIT
-docker-compose.yml  # + payments, asaas-stub; gateway com PAYMENTS_URL
-.env.example        # ASAAS_* apontando para o stub; PAYMENTS_PORT; REGISTRATION_TTL
+docker-compose.yml  # + payments, asaas-stub, rabbitmq-init (usuários por serviço, R17); gateway com PAYMENTS_URL
+.env.example        # ASAAS_* apontando para o stub; PAYMENTS_PORT; REGISTRATION_TTL; *_RABBITMQ_PASSWORD por serviço (R17)
+infra/rabbitmq/provision.sh  # usuários, permissões e exchanges; usado pelo rabbitmq-init e pelos ITs (R17)
+core/, registrations/ (messaging) # usuário restrito; retry por exchange própria em vez da padrão; sem declarar exchange alheia (R17)
 scripts/s4-smoke.sh, scripts/check-secrets.sh (nomes novos)
 ```
 
@@ -127,6 +129,7 @@ scripts/s4-smoke.sh, scripts/check-secrets.sh (nomes novos)
 2. **Inscrições, criação paga (US1):** `V4`; testes vermelhos (201 `PENDING_PAYMENT`, `expiresAt` com TTL e com janela curta, eventos, lotada, replay, `already-registered`); depois R2.
 3. **Inscrições, aprovação (US3, lado Inscrições):** testes publicando `payment.approved.v1` na exchange `payments.events` (no prazo, repetida, tardia, de `CANCELLED`, desconhecida); depois R5. Concorrência aprovação × cancelamento.
 4. **Inscrições, cancelar `PENDING_PAYMENT` e promoção paga (US5 lado Inscrições, US6):** testes de cancelamento com fila, promoção paga por cancelamento e por aumento, preço mudado, janela fechada; concorrência de fila com atividade paga; depois R3 e R4.
+4a. **Usuários do broker por serviço (R17, FR-034):** `provision.sh` e os ITs de Núcleo e Inscrições passando a conectar com o usuário restrito (vermelhos onde faltar permissão, e o IT de recusa); depois o retry por exchange própria e o fim da declaração de exchange alheia. Antes de Pagamentos, para que ele já nasça com o usuário restrito.
 5. **Stub e esqueleto de Pagamentos:** `asaas-stub` com o próprio teste de comportamento; módulo `payments` com `V1`, cópias da infraestrutura e os testes de outbox copiados (R1).
 6. **Pagamentos, cobrança (US2):** T03, T26, repetição, criação interrompida, falhas do Keycloak e do provedor; depois R7, R10, R11.
 7. **Pagamentos, cancelamento (US5):** os cinco casos e a corrida com a criação; depois R8.
@@ -145,6 +148,7 @@ Os passos 2 a 4 (Inscrições) e 5 a 8 (Pagamentos) só se encontram nos contrat
   - §12.1 e §15: linha da S4 e coluna "Spec" de RF07 (parte), RF06 (promoção paga), RN02, T03, T04, T05, T26.
 - **ADR**
   - ADR-005: sem mudança de decisão; nota de validação (T03/T04/T05 cobertos na S4).
+  - ADR-003: um usuário do broker por serviço, com privilégio mínimo, e retry sem a exchange padrão (R17).
   - ADR-007: a exceção da FR-013 ao invariante "fila não vazia implica sem vaga livre".
   - ADR-008: regra de versão de `payment.requested.v1` (R13).
   - ADR-012: `spring-boot-starter-oauth2-client`, se aprovado (R10).
@@ -158,6 +162,7 @@ Os passos 2 a 4 (Inscrições) e 5 a 8 (Pagamentos) só se encontram nos contrat
 - **Reserva paga sem expiração até a S5** e **mensagens na DLQ de Pagamentos** (cobrança não criada, ou não removida depois de cancelamento): ERROR no log e reprocessamento manual; a S5 fecha o primeiro caso.
 - **Dependência nova pendente (R10):** sem aprovação, o plano usa o pedido de token à mão; o resto não muda.
 - **Divergência com os comentários `extrair para common/ na S4` (R1):** se a equipe preferir extrair agora, entra uma fase antes do passo 5, com os testes de outbox de Núcleo e Inscrições como rede de segurança.
+- **Usuários do broker por serviço (R17):** muda Núcleo e Inscrições, já entregues, no mesmo PR da S4; os testes deles, rodando com o usuário restrito, são a rede de segurança.
 - **Fila `registrations.core` com dois papéis (R5):** nome impreciso, sem efeito funcional.
 - **Stub ≠ Asaas real:** o Sandbox só é exercitado na demonstração (risco aceito no spec).
 - **Memória do Docker nos testes:** Pagamentos soma mais um contexto Spring com os três contêineres; o aviso do quickstart da S3 (Keycloak estourando o tempo de subida) vale em dobro. Mitigação: os contêineres continuam estáticos e compartilhados por módulo, como hoje.

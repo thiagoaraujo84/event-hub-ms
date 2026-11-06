@@ -10,7 +10,7 @@ docker compose down -v
 docker compose up -d --build --wait
 ```
 
-Resultado esperado: nove contêineres saudáveis (os sete da S3, mais `payments` e `asaas-stub`). Conferir as migrações:
+Resultado esperado: nove contêineres saudáveis (os sete da S3, mais `payments` e `asaas-stub`) e o `rabbitmq-init` concluído com código 0 (usuários do broker por serviço, research R17); em `localhost:15672`, os usuários `core`, `registrations` e `payments`, cada um conectado só pelo próprio serviço. Conferir as migrações:
 
 ```bash
 docker compose exec postgres psql -U registrations -d registrations -c \

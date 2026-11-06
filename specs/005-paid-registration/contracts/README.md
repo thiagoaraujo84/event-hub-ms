@@ -19,8 +19,8 @@ Precedência de `createRegistration` na S4: 404 → 422 (janela) → 409 `alread
 
 | Operação | Rota | Notas |
 |---|---|---|
-| `getRegistrationPayment` | `GET /api/registrations/{registrationId}/payment` | papel `PARTICIPANT`; só o dono; `invoiceUrl` a partir de `CHARGE_CREATED`; desconhecida ou alheia: 404 sem distinguir |
-| `receiveAsaasWebhook` | `POST /api/webhooks/asaas` | sem JWT; cabeçalho `asaas-access-token`; 200 para processado, repetido, ignorado, desconhecido e malformado; 401 só para token ausente ou errado; 5xx em falha interna |
+| `getRegistrationPayment` | `GET /api/registrations/{registrationId}/payment` | papel `PARTICIPANT`; só o dono; `invoiceUrl` só em `CHARGE_CREATED` e `APPROVED`; desconhecida ou alheia: 404 sem distinguir |
+| `receiveAsaasWebhook` | `POST /api/webhooks/asaas` | sem JWT; cabeçalho `asaas-access-token`; aprova só depois de conferir a cobrança no Asaas (estado e valor); 200 para processado, repetido, ignorado, desconhecido e não confirmado no Asaas; 400 para corpo ilegível; 401 para token ausente, vazio ou errado (verificado antes do corpo); 500 em falha interna; 502 se a consulta ao Asaas falhar |
 
 Erros de `getRegistrationPayment`, na ordem:
 

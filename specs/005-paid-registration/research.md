@@ -87,12 +87,14 @@ Fonte externa conferida (Context7, documentação do Asaas, 2026-11-04): o event
 - **Rota:** `POST /api/webhooks/asaas` em Pagamentos, `permitAll` no `SecurityConfig` de Pagamentos e no Gateway (só esse método e caminho); todas as outras rotas continuam exigindo JWT.
 - **Ordem:**
   1. Cabeçalho `asaas-access-token` comparado a `ASAAS_WEBHOOK_TOKEN` com `MessageDigest.isEqual` sobre os bytes UTF-8 (tempo constante). Ausente ou diferente: 401 problem `unauthorized`, WARN sem o valor recebido, nada lido nem gravado.
-  2. Ler o corpo como `JsonNode` (campos desconhecidos ignorados, o contrário da política das rotas públicas). `id` ou `event` ausente, ou JSON inválido: 200, WARN `webhook_malformed` sem o corpo (US4, cenário 6). Responder 4xx a um corpo que nunca vai mudar contaria como falha no Asaas e poderia parar a fila depois de 15.
+  2. Ler o corpo como `JsonNode` (campos desconhecidos ignorados, o contrário da política das rotas públicas). JSON inválido, `id` ou `event` ausente, ou `payment.id` ausente em `PAYMENT_CONFIRMED`/`PAYMENT_RECEIVED`: 400 problem `validation`, WARN `webhook_malformed` sem o corpo, nada gravado (US4, cenário 7; clarificação 2026-11-06). O 400 conta como falha no Asaas e pode pausar a fila depois de 15; é o pretendido: um corpo ilegível indica leitor quebrado ou formato novo, e a fila pausada guarda os eventos por até 14 dias, enquanto um 200 perderia a aprovação.
   3. Transação: `INSERT INTO webhook_event (event_id, event_type) ON CONFLICT DO NOTHING`. Repetido: 200 sem efeito.
   4. Tipo fora de {`PAYMENT_CONFIRMED`, `PAYMENT_RECEIVED`}: grava `result = 'IGNORED'`, 200.
   5. `SELECT ... FROM payment WHERE asaas_payment_id = :p FOR UPDATE`. Desconhecido: `UNKNOWN_CHARGE`, WARN, 200. Fora de `CHARGE_CREATED`: `NO_EFFECT`, 200.
-  6. `CHARGE_CREATED`: `APPROVED`, `version + 1`, `payment.approved.v1` na outbox com o `correlationId` do pagamento posto no MDC antes de gravar (FR-031); `APPROVED`, INFO, 200.
+  5a. `CHARGE_CREATED`: `GET /payments/{asaas_payment_id}` no Asaas (R11), com a linha bloqueada (mesmo teto do R7). 404, `status` fora de {`CONFIRMED`, `RECEIVED`} ou `value` diferente de `amount` (comparação `BigDecimal` com escala 2): `result = 'NOT_CONFIRMED'`, WARN `webhook_not_confirmed`, 200. O 404 fica aqui e não no 502 porque não muda com o reenvio: 15 respostas de erro pausariam a fila e segurariam as aprovações de todos; com a chave da API errada, toda consulta dá 404 e o WARN repetido denuncia. Inacessível, 5xx ou tempo esgotado: exceção, a transação desfaz (inclusive o `webhook_event`) e a resposta é 502 (problem genérico), para o Asaas reenviar (clarificação 2026-11-05, FR-023).
+  6. Confirmado pelo provedor: `APPROVED`, `version + 1`, `payment.approved.v1` na outbox com o `correlationId` do pagamento posto no MDC antes de gravar (FR-031); `APPROVED`, INFO, 200.
   - Falha de banco em qualquer passo: a transação desfaz e a resposta é 500 (problem genérico), para o Asaas reenviar (FR-022).
+- **Por que consultar o provedor:** o token do webhook é o único segredo entre o Asaas e o serviço; com a consulta, um token vazado não confirma inscrição sem pagamento, e o valor aprovado é o que o Asaas registra, não o do corpo. Custo: uma chamada por aprovação, só para pagamento `CHARGE_CREATED` (repetidos, ignorados e desconhecidos não chamam o Asaas).
 - **Aprovações simultâneas** (`PAYMENT_CONFIRMED` e `PAYMENT_RECEIVED` com `id`s diferentes): as duas passam do passo 3; a segunda espera o bloqueio do passo 5 e vê `APPROVED` (FR-024).
 - **Correlação no log do webhook:** o `CorrelationIdFilter` cria um `correlationId` para a requisição; ao achar o pagamento, o serviço troca o MDC pelo `correlationId` dele, então as linhas do processamento trazem o do pedido original (US7, cenário 2).
 
@@ -107,7 +109,7 @@ Fonte externa conferida (Context7, documentação do Asaas, 2026-11-04): o event
 ## R11. Cliente do Asaas
 
 - **`RestClient`** (já no `spring-boot-starter-webmvc`), base `ASAAS_BASE_URL`, cabeçalho `access_token: ${ASAAS_API_KEY}`, `User-Agent` fixo, timeouts de conexão 5 s e leitura 10 s (`JdkClientHttpRequestFactory`). Sem log de corpo.
-- **Operações:** `GET /customers?externalReference=`, `POST /customers` (`name`, `cpfCnpj`, endereço, `externalReference = participantId`, `notificationDisabled = true`, para o Asaas não enviar e-mails: notificação é da S6), `GET /payments?externalReference=`, `POST /payments` (`customer`, `billingType = UNDEFINED`, `value`, `dueDate`, `externalReference = registrationId`, `description` sem dado pessoal), `DELETE /payments/{id}`.
+- **Operações:** `GET /customers?externalReference=`, `POST /customers` (`name`, `cpfCnpj`, endereço, `externalReference = participantId`, `notificationDisabled = true`, para o Asaas não enviar e-mails: notificação é da S6), `GET /payments?externalReference=`, `GET /payments/{id}` (conferência do webhook, R9), `POST /payments` (`customer`, `billingType = UNDEFINED`, `value`, `dueDate`, `externalReference = registrationId`, `description` sem dado pessoal), `DELETE /payments/{id}`.
 - **Cliente único por participante (FR-016):** vínculo em `asaas_customer`; sem vínculo, a consulta por `externalReference`; sem resultado, cria; grava o vínculo. O consumidor único (R6) evita a corrida entre duas cobranças do mesmo participante.
 - **`dueDate`:** `expiresAt.atZone(ZoneId.of("America/Sao_Paulo")).toLocalDate()` (FR-017, PRD §16.2).
 - **Valor:** `BigDecimal` com escala 2, do `amount` textual do evento.
@@ -115,9 +117,9 @@ Fonte externa conferida (Context7, documentação do Asaas, 2026-11-04): o event
 
 ## R12. Stub do Asaas: módulo `asaas-stub/`, usado nos testes e no Compose
 
-- **Decisão:** módulo Maven pequeno, Java puro, com `com.sun.net.httpserver.HttpServer` (JDK) e o Jackson já gerenciado pelo BOM. Guarda em memória clientes e cobranças, implementa as cinco operações do R11 (com filtro por `externalReference`, e cobranças removidas fora das listas), valida o cabeçalho `access_token` e expõe, para os testes e o smoke:
+- **Decisão:** módulo Maven pequeno, Java puro, com `com.sun.net.httpserver.HttpServer` (JDK) e o Jackson já gerenciado pelo BOM. Guarda em memória clientes e cobranças, implementa as seis operações do R11 (com filtro por `externalReference`, e cobranças removidas fora das listas), valida o cabeçalho `access_token` e expõe, para os testes e o smoke:
   - `GET /__stub/state`: contagens e listas (clientes por `externalReference`, cobranças, removidas, pedidos recebidos);
-  - `POST /__stub/payments/{id}/pay`: dispara ao webhook configurado (`STUB_WEBHOOK_URL`, `STUB_WEBHOOK_TOKEN`) o evento `PAYMENT_CONFIRMED` com `id` novo;
+  - `POST /__stub/payments/{id}/pay`: marca a cobrança `CONFIRMED` (o `GET /payments/{id}` passa a refleti-lo) e dispara ao webhook configurado (`STUB_WEBHOOK_URL`, `STUB_WEBHOOK_TOKEN`) o evento `PAYMENT_CONFIRMED` com `id` novo;
   - controles de falha para os testes (próxima chamada responde 500 ou demora além do timeout).
 - **Nos testes de Pagamentos:** dependência de teste; cada IT sobe o stub no mesmo processo, numa porta livre, e confere o estado direto (T26: um cliente por participante; uma cobrança por inscrição). Não é mock: Pagamentos fala HTTP de verdade com ele.
 - **No Compose:** serviço `asaas-stub` (imagem com o mesmo módulo), e o `.env.example` passa a apontar `ASAAS_BASE_URL` para ele, com `ASAAS_API_KEY` e `ASAAS_WEBHOOK_TOKEN` fictícios de desenvolvimento. A demonstração troca as três variáveis pelas do Sandbox (PRD §16.3).
@@ -142,7 +144,7 @@ Fonte externa conferida (Context7, documentação do Asaas, 2026-11-04): o event
 - **Gateway:** rota `payments` (`Path=/api/registrations/*/payment,/api/webhooks/asaas`) declarada **antes** de `registrations`; `GatewaySecurityConfig` com `requestMatchers(POST, "/api/webhooks/asaas").permitAll()` antes de `/api/**`. O Nginx não muda (já manda `/api/` ao Gateway).
 - **Pagamentos:** JWT validado no serviço (cópia do `SecurityConfig`), `GET /api/registrations/*/payment` só `PARTICIPANT`; autorização por `participant_id = sub` (404 para alheio ou desconhecido).
 - **Segredos:** `ASAAS_API_KEY`, `ASAAS_WEBHOOK_TOKEN`, `PAYMENTS_CLIENT_SECRET` só por ambiente; `check-secrets.sh` ganha os nomes novos na busca nos logs.
-- **Logs:** JSON (`logstash`), `service: payments`, `correlationId` e `registrationId` no MDC em todo consumo e no webhook. INFO por criação, aprovação, confirmação e cancelamento; WARN para token inválido, webhook malformado, cobrança desconhecida e `late_payment_ignored`.
+- **Logs:** JSON (`logstash`), `service: payments`, `correlationId` e `registrationId` no MDC em todo consumo e no webhook. INFO por criação, aprovação, confirmação e cancelamento; WARN para token inválido, webhook malformado, cobrança desconhecida e `late_payment_ignored`. Erros do Asaas e do Keycloak: só status HTTP e código de erro do provedor, nunca corpo nem `getMessage()` (podem ecoar CPF, nome ou endereço), nem em log nem em cabeçalho de retry/DLQ; mesmo padrão do `ConsumerRetry` de Inscrições, que registra só a classe da exceção.
 
 ## R15. O que os testes têm de provar
 
@@ -165,7 +167,7 @@ PostgreSQL, RabbitMQ e Keycloak reais em contêiner, tokens reais, stub do Asaas
 | Keycloak e Asaas fora | retry e DLQ, pagamento continua `PENDING_CREATION`, nada pela metade |
 | Cancelamento em Pagamentos | `PENDING_CREATION` (stub sem pedido de criação, nem depois), `CHARGE_CREATED` (removida no stub), desconhecido seguido de `payment.requested` (sem cobrança), `APPROVED` (nada removido), repetido |
 | Cancelamento durante a criação | o stub demora; o cancelamento espera e remove a cobrança recém-criada (FR-026) |
-| T04, T05 (webhook) | aprovação publica `payment.approved`; sem token e token errado 401 sem efeito; repetido, ignorado, desconhecido e malformado 200 sem efeito; dois simultâneos, um evento |
+| T04, T05 (webhook) | aprovação publica `payment.approved` só com a cobrança `CONFIRMED`/`RECEIVED` e valor igual no stub; webhook com token certo e cobrança não paga (ou valor diferente) é 200 sem efeito; stub fora na consulta é 502 sem `webhook_event` gravado, e o reenvio aprova; cobrança 404 no stub é 200 `NOT_CONFIRMED`; sem token e token errado 401 sem efeito; repetido, ignorado e desconhecido 200 sem efeito; malformado (JSON inválido, sem `id`, sem `event`, tipo tratado sem `payment.id`) 400 sem `webhook_event` gravado; token curto ou vazio é 401, nunca 400; dois simultâneos, um evento |
 | Consulta do pagamento | dono 200 (preparação sem link, depois com link), alheio e desconhecido 404, não UUID 400, sem token 401, `ORGANIZER` 403, cabeçalho forjado sem efeito; respostas validadas no OpenAPI |
 | T15, T29 (Pagamentos) | outbox de `payment.approved` sobrevive a reinício e nack (cópia dos testes de Inscrições) |
 | Ponta a ponta (smoke) | `X-Correlation-Id` no pedido aparece em `payment.requested`, nos logs de Pagamentos e do webhook, em `payment.approved` e em `registration.confirmed` |
@@ -181,3 +183,23 @@ PostgreSQL, RabbitMQ e Keycloak reais em contêiner, tokens reais, stub do Asaas
 - **Fila de Inscrições com dois papéis (R5):** nome impreciso, sem efeito funcional.
 - **Stub diferente do Asaas real:** o Sandbox só é exercitado na demonstração (risco aceito no spec).
 - **Dependência pendente (R10)** e **divergência com o comentário do R1:** decisões da equipe antes de `/speckit-tasks`.
+- **Credencial do broker por serviço (R17):** muda o Núcleo e Inscrições, já entregues; a rede de segurança são os testes deles, que passam a rodar com o usuário restrito.
+
+## R17. Usuários do broker por serviço (FR-034, clarificação 2026-11-05)
+
+- **Decisão:** um usuário RabbitMQ por serviço (`core`, `registrations`, `payments`) no vhost `/`, mais o administrador atual (`RABBITMQ_USER`), que fica só para provisionar e para as filas de inspeção. Permissões (regex de recurso do RabbitMQ, `configure` / `write` / `read`):
+
+  | Usuário | configure | write | read |
+  |---|---|---|---|
+  | `core` | `^core\.events$` | `^core\.events$` | nada (`^$`) |
+  | `registrations` | `^registrations\..*` | `^registrations\..*` | `^registrations\..*\|^core\.events$\|^payments\.events$` |
+  | `payments` | `^payments\..*` | `^payments\..*` | `^payments\..*\|^registrations\.events$` |
+
+  Ligar uma fila a uma exchange exige `write` na fila e `read` na exchange, então cada consumidor liga as próprias filas às exchanges alheias sem poder publicar nelas.
+- **Retry deixa de usar a exchange padrão.** Hoje o `ConsumerRetry` publica nas filas de retry e na DLQ pela exchange padrão (`""`). Escrever nela é a permissão `write` em `amq.default`, que deixa entregar em **qualquer** fila pelo nome, inclusive na `registrations.core` (com um `payment.approved.v1` forjado). Por isso cada consumidor ganha uma exchange direta própria, `<fila>.retry` (ex. `registrations.core.retry`), com as filas de retry e a DLQ ligadas por nome; nenhum usuário recebe `amq.default`. O TTL das filas de retry continua devolvendo à fila principal por dead-letter (`deadLetterExchange("")`), que o broker faz sem checar a permissão do usuário.
+- **Exchanges alheias não são mais declaradas pelo consumidor.** Hoje `ConsumerTopology` de Inscrições declara `core.events` para não depender da ordem de subida; com o usuário restrito, isso exige `configure` na exchange alheia. As três exchanges de eventos passam a ser criadas pelo provisionamento (abaixo), antes de qualquer serviço; cada serviço só declara a própria (idempotente) e liga as filas às alheias.
+- **Provisionamento:** serviço de uma execução `rabbitmq-init` no Compose (imagem do próprio RabbitMQ, `rabbitmqadmin` ou `curl` na API de gerenciamento com a credencial de administração), que cria os usuários com as senhas do ambiente, as permissões e as três exchanges; os serviços dependem dele com `service_completed_successfully`. Sem arquivo de definições versionado, para não pôr hash de senha no repositório.
+- **Ambiente:** `CORE_RABBITMQ_PASSWORD`, `REGISTRATIONS_RABBITMQ_PASSWORD`, `PAYMENTS_RABBITMQ_PASSWORD` no `.env.example` (valores de desenvolvimento, como os demais) e no `check-secrets.sh`; cada serviço recebe só a própria em `RABBITMQ_USER`/`RABBITMQ_PASSWORD`.
+- **Testes:** o mesmo script de provisionamento roda no contêiner RabbitMQ do Testcontainers (`execInContainer`), e os ITs de cada serviço conectam com o usuário restrito, para que permissão faltando quebre o teste. Um IT por serviço prova a recusa: publicar na exchange de outro serviço e na exchange padrão fecha o canal com `ACCESS_REFUSED` (SC-009).
+- **Alternativa:** arquivo de definições (`load_definitions`) com usuários e permissões. Rejeitada: exige `password_hash` no repositório. Outra: manter a exchange padrão no retry e confiar só nas regex de exchange. Rejeitada: `amq.default` anula o isolamento.
+

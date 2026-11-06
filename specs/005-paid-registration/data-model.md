@@ -88,7 +88,7 @@ CREATE TABLE asaas_customer (
 CREATE TABLE webhook_event (
     event_id    varchar(200) PRIMARY KEY,
     event_type  varchar(100) NOT NULL,
-    result      varchar(20) NOT NULL CHECK (result IN ('APPROVED', 'IGNORED', 'UNKNOWN_CHARGE', 'NO_EFFECT')),
+    result      varchar(20) NOT NULL CHECK (result IN ('APPROVED', 'IGNORED', 'UNKNOWN_CHARGE', 'NO_EFFECT', 'NOT_CONFIRMED')),
     received_at timestamptz NOT NULL DEFAULT now()
 );
 
@@ -109,12 +109,12 @@ CREATE TABLE processed_events ( ... );
 |---|---|---|---|---|
 | (novo) | `PENDING_CREATION` | `payment.requested.v1` | nenhum ainda | nenhum (1) |
 | `PENDING_CREATION` | `CHARGE_CREATED` | agora < `expires_at`, cliente garantido e cobrança achada ou criada, na mesma transação (research R7) | cria cliente (se preciso) e cobrança | nenhum (2) |
-| `CHARGE_CREATED` | `APPROVED` | webhook `PAYMENT_CONFIRMED` ou `PAYMENT_RECEIVED` autenticado e novo | nenhum | `payment.approved` (3) |
+| `CHARGE_CREATED` | `APPROVED` | webhook `PAYMENT_CONFIRMED` ou `PAYMENT_RECEIVED` autenticado e novo, e a cobrança consultada no provedor está `CONFIRMED`/`RECEIVED` com valor igual a `amount` | nenhum | `payment.approved` (3) |
 | `PENDING_CREATION` | `CANCELLED` | `registration.cancelled.v1` | nenhum, nem depois | nenhum (v+1) |
 | `CHARGE_CREATED` | `CANCELLED` | `registration.cancelled.v1` | `DELETE /payments/{id}` | nenhum (v+1) |
 | (novo) | `CANCELLED` | `registration.cancelled.v1` de inscrição desconhecida | nenhum | nenhum (1) |
 
-Sem efeito: `payment.requested.v1` processado com agora ≥ `expiresAt` (fica `PENDING_CREATION`, WARN `charge_skipped_expired`, sem chamar Keycloak nem provedor); `payment.requested.v1` para pagamento existente (qualquer estado); `registration.cancelled.v1` para `APPROVED` ou `CANCELLED`; webhook de aprovação fora de `CHARGE_CREATED`. `APPROVED` é definitivo. `REJECTED`, `EXPIRED`, `FAILED` e `CANCELLED` → `APPROVED` são da S5.
+Sem efeito: `payment.requested.v1` processado com agora ≥ `expiresAt` (fica `PENDING_CREATION`, WARN `charge_skipped_expired`, sem chamar Keycloak nem provedor); `payment.requested.v1` para pagamento existente (qualquer estado); `registration.cancelled.v1` para `APPROVED` ou `CANCELLED`; webhook de aprovação fora de `CHARGE_CREATED`; webhook de aprovação cuja cobrança, consultada, não está paga, tem outro valor ou não existe no provedor (`webhook_event.result = 'NOT_CONFIRMED'`). `APPROVED` é definitivo. `REJECTED`, `EXPIRED`, `FAILED` e `CANCELLED` → `APPROVED` são da S5.
 
 ### Consultas (JdbcClient)
 
@@ -125,7 +125,7 @@ Sem efeito: `payment.requested.v1` processado com agora ≥ `expiresAt` (fica `P
 | Cancelar | `UPDATE payment SET status = 'CANCELLED', version = version + 1, updated_at = now() WHERE id = :id` |
 | Vínculo do cliente | `SELECT asaas_customer_id FROM asaas_customer WHERE participant_id = :p`; `INSERT ... ON CONFLICT (participant_id) DO NOTHING` |
 | Webhook | `INSERT INTO webhook_event (event_id, event_type, result) ... ON CONFLICT DO NOTHING`; `SELECT ... FROM payment WHERE asaas_payment_id = :p FOR UPDATE`; `UPDATE payment SET status = 'APPROVED', version = version + 1 ...` |
-| Consulta do dono | `SELECT registration_id, status, amount, expires_at, invoice_url FROM payment WHERE registration_id = :r AND participant_id = :sub` |
+| Consulta do dono | `SELECT registration_id, status, amount, expires_at, invoice_url FROM payment WHERE registration_id = :r AND participant_id = :sub`; `invoice_url` só vai na resposta em `CHARGE_CREATED` e `APPROVED` (a coluna fica gravada em `CANCELLED`, como histórico) |
 
 ## Eventos
 

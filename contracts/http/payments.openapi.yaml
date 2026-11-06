@@ -22,8 +22,8 @@ paths:
       operationId: getRegistrationPayment
       summary: Pagamento de uma inscrição própria (papel PARTICIPANT)
       description: |
-        Em PENDING_CREATION o pagamento está em preparação e não há link; a partir de CHARGE_CREATED, `invoiceUrl` é o link
-        da fatura do Asaas. Uma inscrição de que Pagamentos ainda não tem notícia responde 404, como a de outro participante
+        Em PENDING_CREATION o pagamento está em preparação e não há link; em CHARGE_CREATED e APPROVED, `invoiceUrl` é o link
+        da fatura do Asaas (em APPROVED, o comprovante); em CANCELLED não há link (cobrança removida ou nunca criada). Uma inscrição de que Pagamentos ainda não tem notícia responde 404, como a de outro participante
         (a interface trata como "em preparação" e consulta de novo).
         Ordem das decisões: 401, 403 (papel), 400 (identificador não UUID), 404 (desconhecida ou de outro participante).
       security:
@@ -50,17 +50,21 @@ paths:
       description: |
         Autenticado pelo cabeçalho `asaas-access-token`, comparado em tempo constante a `ASAAS_WEBHOOK_TOKEN`, antes de ler o corpo.
         Deduplicado pelo `id` do evento; o resultado é persistido antes da resposta.
-        Tratados na S4: PAYMENT_CONFIRMED e PAYMENT_RECEIVED (CHARGE_CREATED -> APPROVED, publica `payment.approved.v1`).
+        Tratados na S4: PAYMENT_CONFIRMED e PAYMENT_RECEIVED. Para pagamento CHARGE_CREATED, a cobrança é consultada no Asaas;
+        só com status CONFIRMED ou RECEIVED e valor igual ao do pagamento há CHARGE_CREATED -> APPROVED e `payment.approved.v1`.
+        Cobrança não paga, com outro valor ou não encontrada (404): 200 sem efeito. Asaas inacessível na consulta: 502, nada persistido.
         Respondem 200 sem efeito: evento repetido, tipo não tratado (inclusive PAYMENT_OVERDUE, PAYMENT_CREDIT_CARD_CAPTURE_REFUSED
-        e PAYMENT_DELETED até a S5), cobrança desconhecida, pagamento fora de CHARGE_CREATED e corpo malformado (registrado em log,
-        sem o corpo). O Asaas interrompe a fila após 15 falhas consecutivas; por isso só token inválido (401) e falha interna (5xx)
-        não respondem 200.
+        e PAYMENT_DELETED até a S5), cobrança desconhecida e pagamento fora de CHARGE_CREATED.
+        Corpo ilegível (não é JSON, sem `id` ou `event`, ou PAYMENT_CONFIRMED/PAYMENT_RECEIVED sem `payment.id`): 400, nada persistido,
+        log sem o corpo; o Asaas reenvia e, após 15 falhas consecutivas, pausa a fila, que guarda os eventos por até 14 dias.
+        Campos desconhecidos são ignorados. O token é verificado antes do corpo: token ausente, vazio ou errado é sempre 401.
       security: []
       parameters:
         - name: asaas-access-token
           in: header
           required: true
-          schema: { type: string, minLength: 32, maxLength: 255 }
+          description: Sem restrição de tamanho no contrato; qualquer valor diferente de ASAAS_WEBHOOK_TOKEN é 401, nunca 400
+          schema: { type: string }
       requestBody:
         required: true
         content:
@@ -69,8 +73,23 @@ paths:
       responses:
         '200':
           description: Evento aceito (processado, repetido ou ignorado); sem corpo
+        '400':
+          description: Corpo ilegível com token válido (type .../problems/validation); nada é persistido e o Asaas reenvia
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
         '401':
           description: Cabeçalho ausente ou token diferente do configurado; nada é persistido
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+        '500':
+          description: Falha interna (ex. banco indisponível); nada é persistido e o Asaas reenvia
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+        '502':
+          description: Falha ao consultar a cobrança no Asaas (inacessível, 5xx ou tempo esgotado); nada é persistido e o Asaas reenvia
           content:
             application/problem+json:
               schema: { $ref: '#/components/schemas/Problem' }
@@ -120,7 +139,7 @@ components:
         invoiceUrl:
           type: string
           format: uri
-          description: Link da fatura; presente a partir de CHARGE_CREATED (também em APPROVED e CANCELLED, se a cobrança chegou a existir)
+          description: Link da fatura; presente só em CHARGE_CREATED e APPROVED
 
     AsaasWebhookEvent:
       type: object
