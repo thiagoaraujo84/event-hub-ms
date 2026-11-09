@@ -69,7 +69,16 @@ describe("cliente usa só operações do contrato", () => {
         .map((m) => `${m} ${path}`),
     );
     // getActivity existe no contrato para a S13 e para chamada direta à API.
-    expect(declared.filter((d) => !used.has(d))).toEqual(["get /activities/{activityId}"]);
+    // Consulta pública e edição vieram da S1 e ainda não têm tela.
+    expect(declared.filter((d) => !used.has(d)).sort()).toEqual(
+      [
+        "get /activities/{activityId}",
+        "get /events",
+        "get /activities",
+        "put /events/{eventId}",
+        "put /activities/{activityId}",
+      ].sort(),
+    );
   });
 });
 
@@ -189,6 +198,18 @@ describe("dublê do Núcleo x contrato", () => {
     expect(invalid.json.errors.map((e: { field: string }) => e.field).sort()).toEqual([
       "capacity",
       "price",
+    ]);
+    const outside = await call("POST", `/events/${eventId}/activities`, t, organizerToken(), {
+      ...ACTIVITY_INPUT,
+      startsAt: "2026-11-30T09:00:00-03:00",
+      endsAt: "2026-12-04T12:00:00-03:00",
+      registrationClosesAt: "2026-11-30T10:00:00-03:00",
+    });
+    expect(outside.status).toBe(400);
+    expect(outside.json.errors.map((e: { field: string }) => e.field).sort()).toEqual([
+      "endsAt",
+      "registrationClosesAt",
+      "startsAt",
     ]);
     expect(
       (await call("POST", `/events/${eventId}/activities`, t, undefined, ACTIVITY_INPUT)).status,

@@ -33,8 +33,45 @@ export interface paths {
         /** Eventos da organização, em todos os estados (somente membros) */
         get: operations["listOrganizationEvents"];
         put?: never;
-        /** Cria um evento em DRAFT (requer papel ORGANIZER e ser membro) */
+        /**
+         * Cria um evento em DRAFT (requer papel ORGANIZER e ser membro).
+         *     Sem o papel ou sem vínculo com a organização existente → 403; organização inexistente → 404.
+         */
         post: operations["createEvent"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/events": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Eventos PUBLISHED (consulta pública; usuário autenticado com um dos três papéis). Sem paginação no protótipo. */
+        get: operations["listPublishedEvents"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/activities": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Atividades PUBLISHED de eventos PUBLISHED (consulta pública; usuário autenticado com um dos três papéis; RF04). Sem paginação no protótipo. */
+        get: operations["listPublishedActivities"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -52,7 +89,11 @@ export interface paths {
         };
         /** Detalhe do evento. DRAFT só é visível a membros da organização (404 para os demais). */
         get: operations["getEvent"];
-        put?: never;
+        /**
+         * Substitui título, descrição e período (ORGANIZER membro). Não publica evento de domínio.
+         *     O novo período DEVE conter as atividades não canceladas (400, type .../problems/event-period-conflict).
+         */
+        put: operations["updateEvent"];
         post?: never;
         delete?: never;
         options?: never;
@@ -91,7 +132,11 @@ export interface paths {
         /** Atividades do evento. Membros veem todos os estados; demais, só PUBLISHED de evento PUBLISHED. */
         get: operations["listEventActivities"];
         put?: never;
-        /** Cria uma atividade em DRAFT no evento (requer papel ORGANIZER e ser membro) */
+        /**
+         * Cria uma atividade em DRAFT no evento (requer papel ORGANIZER e ser membro).
+         *     O evento pai é o recurso alterado: pai DRAFT ou CANCELLED que o usuário não pode ver → 404, qualquer papel;
+         *     pai PUBLISHED sem o papel ou de organização alheia → 403; pai inexistente → 404.
+         */
         post: operations["createActivity"];
         delete?: never;
         options?: never;
@@ -110,7 +155,13 @@ export interface paths {
         };
         /** Detalhe da atividade (mesma regra de visibilidade de listEventActivities) */
         get: operations["getActivity"];
-        put?: never;
+        /**
+         * Substitui a atividade (ORGANIZER membro), com as mesmas validações da criação.
+         *     PUBLISHED e a partir de registrationOpensAt: só capacity e registrationClosesAt podem mudar;
+         *     outro campo diferente do atual é recusado por inteiro (409, type .../problems/activity-registration-open,
+         *     com errors[] listando os campos travados). Alteração de atividade PUBLISHED publica activity.updated.v1.
+         */
+        put: operations["updateActivity"];
         post?: never;
         delete?: never;
         options?: never;
@@ -179,9 +230,8 @@ export interface components {
             publishedAt: string | null;
         };
         /**
-         * @description endsAt > startsAt; registrationClosesAt > registrationOpensAt; capacity >= 1; price >= 0.
-         *     Regras adicionais (janela x horário, atividade dentro do evento) são decididas pelo Núcleo
-         *     e devolvidas como erro de validação por campo.
+         * @description endsAt > startsAt; registrationOpensAt < registrationClosesAt <= startsAt; capacity >= 1; price >= 0;
+         *     startsAt e endsAt dentro do período do evento. Violações voltam como erro de validação por campo.
          */
         ActivityInput: {
             title: string;
@@ -233,19 +283,31 @@ export interface components {
              * @example https://eventhub.local/problems/event-not-published
              * @example https://eventhub.local/problems/event-cancelled
              * @example https://eventhub.local/problems/activity-cancelled
+             * @example https://eventhub.local/problems/activity-registration-open
+             * @example https://eventhub.local/problems/event-period-conflict
+             * @example https://eventhub.local/problems/idempotency-key-reuse
              */
             type: string;
             title: string;
             status: number;
             detail?: string;
             instance?: string;
-            /** @description Presente apenas em erros de validação (400) */
+            /** @description Presente em erros de validação (400) e em activity-registration-open (409) */
             errors?: components["schemas"]["FieldError"][];
         };
     };
     responses: {
         /** @description Dados inválidos (type .../problems/validation), com erros por campo */
         ValidationError: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/problem+json": components["schemas"]["Problem"];
+            };
+        };
+        /** @description Content-Type diferente de application/json (FR-031) */
+        UnsupportedMediaType: {
             headers: {
                 [name: string]: unknown;
             };
@@ -262,7 +324,12 @@ export interface components {
                 "application/problem+json": components["schemas"]["Problem"];
             };
         };
-        /** @description Sem o papel ORGANIZER ou não é membro da organização */
+        /**
+         * @description createEvent sem o papel ORGANIZER ou sem vínculo com a organização; ou escrita (inclusive createActivity)
+         *     sobre recurso publicado sem o papel ORGANIZER ou de organização da qual não é membro.
+         *     Escrita sobre rascunho que o usuário não pode ver (o próprio recurso ou o evento pai de createActivity)
+         *     responde 404, antes de checar o papel (FR-015).
+         */
         Forbidden: {
             headers: {
                 [name: string]: unknown;
@@ -271,7 +338,10 @@ export interface components {
                 "application/problem+json": components["schemas"]["Problem"];
             };
         };
-        /** @description Recurso inexistente ou não visível ao usuário */
+        /**
+         * @description Recurso inexistente ou não visível ao usuário: inclui rascunho que o usuário não é membro para ver,
+         *     em leitura e em escrita, qualquer que seja o papel (PARTICIPANT, ADMIN ou ORGANIZER de outra organização)
+         */
         NotFound: {
             headers: {
                 [name: string]: unknown;
@@ -285,6 +355,12 @@ export interface components {
         OrganizationId: string;
         EventId: string;
         ActivityId: string;
+        /**
+         * @description Opcional. Mesma chave do mesmo usuário e mesmo pedido repete a resposta 201 original, sem criar outro recurso.
+         *     Mesma chave com pedido diferente (rota, evento pai ou corpo) responde 422 (type .../problems/idempotency-key-reuse).
+         *     Entre 1 e 100 caracteres ASCII imprimíveis.
+         */
+        IdempotencyKey: string;
     };
     requestBodies: never;
     headers: never;
@@ -341,7 +417,14 @@ export interface operations {
     createEvent: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /**
+                 * @description Opcional. Mesma chave do mesmo usuário e mesmo pedido repete a resposta 201 original, sem criar outro recurso.
+                 *     Mesma chave com pedido diferente (rota, evento pai ou corpo) responde 422 (type .../problems/idempotency-key-reuse).
+                 *     Entre 1 e 100 caracteres ASCII imprimíveis.
+                 */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
             path: {
                 organizationId: components["parameters"]["OrganizationId"];
             };
@@ -367,6 +450,60 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+            415: components["responses"]["UnsupportedMediaType"];
+            /** @description Idempotency-Key já usada com outro pedido (type .../problems/idempotency-key-reuse) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listPublishedEvents: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Lista ordenada por startsAt */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Event"][];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+        };
+    };
+    listPublishedActivities: {
+        parameters: {
+            query?: {
+                eventId?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Lista ordenada por startsAt */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Activity"][];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
         };
     };
     getEvent: {
@@ -391,6 +528,46 @@ export interface operations {
             };
             401: components["responses"]["Unauthorized"];
             404: components["responses"]["NotFound"];
+        };
+    };
+    updateEvent: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                eventId: components["parameters"]["EventId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EventInput"];
+            };
+        };
+        responses: {
+            /** @description Evento atualizado */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Event"];
+                };
+            };
+            400: components["responses"]["ValidationError"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            /** @description Evento CANCELLED (type .../problems/event-cancelled) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            415: components["responses"]["UnsupportedMediaType"];
         };
     };
     publishEvent: {
@@ -454,7 +631,14 @@ export interface operations {
     createActivity: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /**
+                 * @description Opcional. Mesma chave do mesmo usuário e mesmo pedido repete a resposta 201 original, sem criar outro recurso.
+                 *     Mesma chave com pedido diferente (rota, evento pai ou corpo) responde 422 (type .../problems/idempotency-key-reuse).
+                 *     Entre 1 e 100 caracteres ASCII imprimíveis.
+                 */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
             path: {
                 eventId: components["parameters"]["EventId"];
             };
@@ -489,6 +673,16 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
+            415: components["responses"]["UnsupportedMediaType"];
+            /** @description Idempotency-Key já usada com outro pedido (type .../problems/idempotency-key-reuse) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
         };
     };
     getActivity: {
@@ -513,6 +707,49 @@ export interface operations {
             };
             401: components["responses"]["Unauthorized"];
             404: components["responses"]["NotFound"];
+        };
+    };
+    updateActivity: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                activityId: components["parameters"]["ActivityId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ActivityInput"];
+            };
+        };
+        responses: {
+            /** @description Atividade atualizada */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Activity"];
+                };
+            };
+            400: components["responses"]["ValidationError"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            /**
+             * @description Inscrições já abertas e campo travado alterado (type .../problems/activity-registration-open)
+             *     ou atividade CANCELLED (type .../problems/activity-cancelled)
+             */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            415: components["responses"]["UnsupportedMediaType"];
         };
     };
     publishActivity: {

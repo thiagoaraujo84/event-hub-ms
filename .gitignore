@@ -1,2 +1,7 @@
 .env
 .DS_Store
+.vscode/
+
+# Java
+target/
+*.class

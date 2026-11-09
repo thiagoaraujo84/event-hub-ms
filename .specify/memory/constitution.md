@@ -67,6 +67,16 @@ estruturados (JSON) e propagar `correlationId` e `registrationId` de ponta a pon
   implementada.
 - **Simplicidade:** não adicionar funcionalidade, abstração ou padrão não exigido por um requisito
   ou ADR (YAGNI). Novas dependências DEVEM ser justificadas.
+- **Migrações de banco:** todo schema DEVE ser criado e alterado só por migração versionada
+  (Flyway nos serviços Java, Alembic nos Python, ADR-012), executada na subida do serviço com o
+  usuário do próprio serviço (Princípio II).
+  - Migração já aplicada é imutável: NÃO DEVE ser editada nem renomeada. A correção é uma nova
+    migração (roll-forward); não há rollback automático nem script de undo.
+  - Cada migração DEVE ser atômica. Mudança destrutiva (DROP, troca de tipo incompatível) em
+    tabela com dados DEVE ser feita em duas etapas: expandir, e só depois contrair.
+  - O estado aplicado DEVE ser verificável (`flyway_schema_history`, `alembic_version`), e o
+    `quickstart.md` de cada spec com migração DEVE trazer o comando de conferência.
+  - Seed por migração SÓ pode conter dados fictícios de desenvolvimento.
 - **Reprodutibilidade:** o ambiente DEVE subir do zero seguindo o README, com `.env.example` sem
   segredos reais e dados de seed fictícios.
 - Cada serviço DEVE expor API documentada em OpenAPI e verificação de saúde.
@@ -110,4 +120,4 @@ princípio ou seção, ou ampliação material; PATCH para esclarecimentos e cor
 **Conformidade:** todo PR e revisão DEVE verificar aderência aos Princípios I–VI. Desvios DEVEM
 ser justificados no PR e, se permanentes, formalizados por emenda ou ADR.
 
-**Version**: 1.2.1 | **Ratified**: 2026-10-26 | **Last Amended**: 2026-10-26
+**Version**: 1.3.0 | **Ratified**: 2026-10-26 | **Last Amended**: 2026-11-02

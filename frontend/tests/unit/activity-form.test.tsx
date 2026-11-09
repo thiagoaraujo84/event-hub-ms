@@ -75,6 +75,11 @@ describe("ActivityForm", () => {
       { registrationClosesAt: "2026-10-01T09:00:00-03:00" },
       "O encerramento das inscrições deve ser posterior à abertura.",
     ],
+    [
+      "inscrições encerram depois do início",
+      { registrationClosesAt: "2026-12-01T10:00:00-03:00" },
+      "As inscrições devem encerrar até o início da atividade.",
+    ],
   ])("%s: erro no campo e nada enviado", async (_, override, message) => {
     const bodies = capturePost();
     draft({ ...VALID, ...override });

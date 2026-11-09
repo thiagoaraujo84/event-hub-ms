@@ -4,11 +4,13 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Estado do repositório
 
-Implementação por specs em andamento. Existe só o Frontend Web (`frontend/`, spec S12) e o contrato HTTP do Núcleo (`contracts/http/core.openapi.yaml`); os serviços de backend ainda não. O resto é `docs/` (em português), `specs/`, `.specify/` (Spec Kit), `.claude/skills/speckit-*` e a infraestrutura local em `docker-compose.yml` + `infra/`. Não presuma comandos de build ou teste dos serviços de backend.
+A S1, a S2 e a S3 estão implementadas: `gateway/` (Spring Cloud Gateway WebMVC), `core/` (Núcleo) e `registrations/` (Inscrições, com cancelamento e lista de espera), Maven multimódulo na raiz (`pom.xml`, `./mvnw`, JDK 25 via SDKMAN: `.sdkmanrc`). A S12 também: Frontend Web em `frontend/` (área do organizador). Os demais serviços ainda são só especificação (`docs/`, `.specify/`, `.claude/skills/speckit-*`).
+
+Comandos: `./mvnw verify` (testes de integração com Testcontainers: PostgreSQL, RabbitMQ e Keycloak reais; os `*IT` rodam junto com os `*Test`), `scripts/s1-smoke.sh`, `scripts/s2-smoke.sh` e `scripts/s3-smoke.sh` (roteiros dos quickstarts contra o Compose no ar) e `scripts/check-secrets.sh` (gitleaks + logs). O `./mvnw verify` sobe PostgreSQL, RabbitMQ e Keycloak em contêiner: derrube o Compose antes (`docker compose down`), senão a memória do Docker pode não bastar. Filas de inspeção da outbox: `specs/003-free-registration-atomic/quickstart.md`, passo 2 (só servem para ler as mensagens).
 
 Frontend (em `frontend/`, Node 24): `npm test` (Vitest: unitários, componentes e contrato), `npm run lint`, `npm run check:types` (tipos gerados = contrato; regenere com `npm run gen:types`), `npm run build && npm run check:no-mock`, `npm run test:e2e:mocked` e `npm run test:e2e:integrated` (Playwright; o integrado é o aceite e precisa do stack real). O dublê MSW do Núcleo só roda em `next dev`; nunca vale como aceite.
 
-Infraestrutura local: `cp .env.example .env && docker compose up -d --wait`; `docker compose down -v` apaga os dados. O Compose tem PostgreSQL, RabbitMQ, Keycloak, Frontend (Nginx servindo a exportação estática) e Nginx de entrada. O realm do Keycloak (`infra/keycloak/eventhub-realm.json`) é importado só na criação do banco; para reimportar após editar, use `down -v`. Os placeholders `${...}` do realm vêm do ambiente do contêiner do Keycloak. Bancos: `infra/postgres/init/01-databases.sh` roda apenas com o volume vazio.
+Infraestrutura local: `cp .env.example .env && docker compose up -d --build --wait`; `docker compose down -v` apaga os dados. O Compose tem PostgreSQL, RabbitMQ, Keycloak, Núcleo, Inscrições, Gateway, Frontend (Nginx servindo a exportação estática) e Nginx de entrada. O realm do Keycloak (`infra/keycloak/eventhub-realm.json`) é importado só na criação do banco; para reimportar após editar, use `down -v`. Os placeholders `${...}` do realm vêm do ambiente do contêiner do Keycloak. Bancos: `infra/postgres/init/01-databases.sh` roda apenas com o volume vazio.
 
 ## Fonte de verdade
 
@@ -33,8 +35,10 @@ Frontend: componentes com HeroUI v3 (React, sobre Tailwind CSS v4 e React Aria).
 
 Pontos que só aparecem lendo vários documentos:
 
+- **Migrações são roll-forward** (constituição, Restrições Técnicas): migração aplicada é imutável e a correção é uma nova migração, sem undo. Para ver o que foi aplicado: `flyway_schema_history` (Java) ou `alembic_version` (Python); comando no `quickstart.md`, passo 1.
 - **Serviços não se chamam por HTTP.** HTTP é só cliente → Nginx → Gateway → serviço. Toda integração entre serviços é por eventos RabbitMQ (envelope versionado, ADR-008). Por isso não há Circuit Breaker.
 - **Saga orquestrada por Inscrições** (ADR-005): `payment.requested` → Pagamentos → `payment.approved/rejected` → Inscrições. Inscrições é dona do estado final; Pagamentos é dono da cobrança e do vínculo com o Asaas. Outbox em Núcleo, Inscrições e Pagamentos, com publisher confirms (ADR-006).
+- **Fila e vagas se decidem com a linha da atividade bloqueada** (ADR-007, S3): toda mudança de fila ou de vagas bloqueia `activity_capacity` com `FOR NO KEY UPDATE` (nunca `FOR UPDATE`: o `INSERT` em `registration` toma `KEY SHARE` pela chave estrangeira), sempre antes das linhas de `registration`. Liberar vaga e promover o primeiro da fila (`WaitlistPromotion`) acontecem na mesma transação do cancelamento ou do consumo de `activity.updated.v1`; fila não vazia nunca coexiste com vaga livre.
 - **Check-in pertence a Inscrições** (ADR-009), não ao Núcleo.
 - **Réplicas locais por evento**: Inscrições replica `activity_capacity` e `organization_member`; Certificados replica presenças e horários. Ninguém lê banco alheio. A ordem de consumo não é garantida (o retry por filas TTL reordena), então réplicas e projeções aplicam um evento só se `aggregateVersion` for maior que o local; o identificador da mensagem no envelope é `messageId` (`eventId` nos payloads `event.*` é o evento acadêmico).
 - **Reserva de vaga** é um `UPDATE` condicional em contador (ADR-007); `expiresAt = min(agora + TTL, limite da atividade)` e o `dueDate` da cobrança Asaas é a data de `expiresAt` (RN08). O `dueDate` do Asaas só tem precisão de dia, então Pagamentos vai a `CANCELLED` ao receber `registration.expired/cancelled` (aborta a criação da cobrança ou a remove no Asaas).

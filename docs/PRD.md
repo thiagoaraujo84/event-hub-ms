@@ -50,6 +50,7 @@ O trabalho acadêmico tem também um objetivo arquitetural: projetar e implement
 - Bancos de tecnologias diferentes por serviço.
 - Implementação de todos os padrões arquiteturais estudados.
 - Canal real de entrega de notificações (ver RF08).
+- **Gestão de organizações e vínculos:** não há operação para criar organizações nem vincular ou desvincular organizadores. Organizações e vínculos vêm dos dados de seed do Núcleo, que publicam `organization.member-added.v1` pela outbox (spec S1); `organization.member-removed.v1` permanece no catálogo e é tratado pelos consumidores (T28 o injeta), mas não tem produtor no protótipo.
 
 ## 5. Personas, papéis e autorização
 
@@ -61,7 +62,7 @@ Os papéis são realm roles do Keycloak (ADR-004).
 |---|---|
 | `PARTICIPANT` | Consulta eventos publicados e atividades; solicita, consulta e cancela as **próprias** inscrições; acompanha o pagamento; consulta os **próprios** certificados. |
 | `ORGANIZER` | Cria, edita, publica e cancela eventos e atividades **das organizações a que pertence**; registra check-in nos eventos dessas organizações; consulta indicadores desses eventos. |
-| `ADMIN` | Gerencia organizações e vínculos organizador↔organização; consulta dados. **NÃO DEVE** editar eventos de outras organizações nem agir como participante em nome de terceiros. |
+| `ADMIN` | Papel reservado à gestão de organizações e vínculos organizador↔organização; no protótipo essa gestão não tem operação, e organizações e vínculos vêm dos dados de seed do Núcleo (§4). **NÃO DEVE** editar eventos de outras organizações nem agir como participante em nome de terceiros. |
 
 ### 5.2 Autenticação e autorização
 
@@ -69,7 +70,7 @@ Os papéis são realm roles do Keycloak (ADR-004).
 - O Gateway valida o JWT; cada serviço DEVE validá-lo novamente e aplicar a autorização de negócio. Cabeçalhos de identidade enviados pelo cliente NÃO DEVEM ser confiados.
 - O identificador do usuário é o claim `sub`. Papéis gerais vêm do token; o vínculo organizador↔organização é dado do **Núcleo** (`organization_member`) e é replicado por evento para os serviços que precisam autorizar organizadores (Inscrições e Relatórios; §9).
 - A rota do webhook do Asaas é a única rota pública que **não** exige JWT; ela é autenticada pelo token de webhook (§16).
-- O realm do Keycloak é versionado como JSON, com usuários de seed para cada papel, sem credenciais reais, e configurado para usar o **e-mail como login** (username). Os usuários de seed têm `id` (o `sub`) fixo, para que o seed do Núcleo vincule o organizador a uma organização: `participant@eventhub.local` = `00000000-0000-4000-8000-000000000001`, `organizer@eventhub.local` = `00000000-0000-4000-8000-000000000002`, `admin@eventhub.local` = `00000000-0000-4000-8000-000000000003`. O seed do Núcleo cria a organização "Organização Demo" (`10000000-0000-4000-8000-000000000001`) com o organizador de seed como membro.
+- O realm do Keycloak é versionado como JSON, com usuários de seed para cada papel, sem credenciais reais, e configurado para usar o **e-mail como login** (username). Os usuários de seed têm `id` (o `sub`) fixo, para que o seed do Núcleo vincule o organizador a uma organização: `participant@eventhub.local` = `00000000-0000-4000-8000-000000000001`, `organizer@eventhub.local` = `00000000-0000-4000-8000-000000000002`, `admin@eventhub.local` = `00000000-0000-4000-8000-000000000003`. Um segundo organizador, `organizer2@eventhub.local` = `00000000-0000-4000-8000-000000000004`, é membro da organização "Outra Organização" (`10000000-0000-4000-8000-000000000002`), para provar o isolamento entre organizações (T12). O seed do Núcleo cria a organização "Organização Demo" (`10000000-0000-4000-8000-000000000001`) com o organizador de seed como membro.
 - Notificações usa um cliente confidencial com service account (client credentials) e a role `view-users`, para resolver o e-mail por `sub`. O segredo vem de variável de ambiente.
 - O perfil do usuário no Keycloak (User Profile) tem como atributos obrigatórios no cadastro: nome, CPF/CNPJ e endereço. Pagamentos usa um cliente confidencial próprio, também com service account e role `view-users`, para ler esses dados por `sub` no momento de criar a cobrança. O segredo vem de variável de ambiente. Cada serviço usa credenciais distintas, e a role NÃO DEVE conceder escrita.
 - Pagamentos NÃO DEVE persistir nome, CPF/CNPJ nem endereço: guarda somente o vínculo `participantId` → identificador do cliente no Asaas.
@@ -107,7 +108,8 @@ Permitir cadastrar atividades vinculadas a eventos, com horários, responsáveis
 **Critérios de aceite**
 - Uma atividade pertence a um evento.
 - Cada atividade tem horário, preço (zero = gratuita), capacidade, janela de inscrição e indicador `waitlistEnabled` próprios.
-- Dados inválidos ou incompatíveis com as regras de domínio são rejeitados (por exemplo, término antes do início, capacidade menor que 1, preço negativo).
+- Dados inválidos ou incompatíveis com as regras de domínio são rejeitados (por exemplo, término antes do início, capacidade menor que 1, preço negativo). A janela de inscrição é obrigatória, com `registrationOpensAt` < `registrationClosesAt` ≤ `startsAt`.
+- Uma atividade publicada é editável livremente até `registrationOpensAt`; a partir daí, só `capacity` e `registrationClosesAt` podem mudar, e alterar os demais campos é recusado como conflito de estado (409).
 - Publicar, alterar ou cancelar uma atividade publica `activity.*` (§9). Reduzir a capacidade abaixo das vagas já ocupadas é aceito pelo Núcleo (que não conhece as reservas), mas Inscrições mantém `capacity` igual às vagas ocupadas, registra WARN e publica `activity.capacity-conflict.v1` (ADR-007); a interface do organizador exibe o conflito.
 - A atividade nasce `DRAFT` e só pode ser publicada se o evento estiver `PUBLISHED` (§8.9).
 
@@ -137,8 +139,8 @@ Respeitar o limite de vagas sob concorrência e permitir lista de espera quando 
 **Critérios de aceite**
 - O total de vagas reservadas e confirmadas nunca ultrapassa a capacidade (ADR-007).
 - Testes concorrentes com carga próxima e muito acima da capacidade não produzem overbooking.
-- Toda reserva pendente tem prazo de expiração `expiresAt = min(agora + REGISTRATION_TTL, limite da atividade)`, em que `REGISTRATION_TTL` é configurável (padrão 15 minutos) e o limite da atividade é `registrationClosesAt` (ou `startsAt`, se ausente). Se o prazo resultante já tiver passado, a inscrição é rejeitada com 422 (inscrições encerradas). A mesma regra vale para promoção da lista de espera.
-- Sem vaga e com lista de espera habilitada, a inscrição entra em `WAITLISTED`; sem lista de espera, a solicitação é rejeitada com 409.
+- Toda reserva pendente tem prazo de expiração `expiresAt = min(agora + REGISTRATION_TTL, limite da atividade)`, em que `REGISTRATION_TTL` é configurável (padrão 15 minutos) e o limite da atividade é `registrationClosesAt` (obrigatório e no máximo igual a `startsAt`, RF03). Se o prazo resultante já tiver passado, a inscrição é rejeitada com 422 (inscrições encerradas). A mesma regra vale para promoção da lista de espera.
+- Sem vaga e com lista de espera habilitada, a inscrição entra em `WAITLISTED`; sem lista de espera, a solicitação é rejeitada com 409. A lista de espera e o estado `WAITLISTED` entram com a S3 (§12.1); na S2, atividade lotada respondia 409 mesmo com `waitlistEnabled`.
 - Cancelamento, recusa ou expiração libera a vaga e promove o primeiro da fila (FIFO): atividade gratuita → `CONFIRMED`; paga → `PENDING_PAYMENT` com novo prazo e nova solicitação de pagamento.
 - Aumento de capacidade promove da lista de espera, em FIFO, até preencher as vagas novas (ADR-007).
 
@@ -227,7 +229,7 @@ Prover uma interface web (Next.js, ADR-010) para os fluxos principais.
 - **RN05 — Notificações desacopladas:** falhas de notificação não desfazem inscrição confirmada.
 - **RN06 — Certificados:** emitidos apenas após o término da atividade e para participantes com check-in.
 - **RN07 — Segurança:** participantes acessam os próprios dados; organizadores administram apenas eventos de suas organizações.
-- **RN08 — Prazo da cobrança:** o vencimento da cobrança coincide com o prazo de expiração da reserva (`expiresAt`), e esse prazo NÃO DEVE ultrapassar o limite definido pela atividade (`registrationClosesAt`, ou `startsAt` se ausente). Nenhuma cobrança permanece pagável além do prazo em que a vaga é mantida.
+- **RN08 — Prazo da cobrança:** o vencimento da cobrança coincide com o prazo de expiração da reserva (`expiresAt`), e esse prazo NÃO DEVE ultrapassar o limite definido pela atividade (`registrationClosesAt`). Nenhuma cobrança permanece pagável além do prazo em que a vaga é mantida.
 
 ## 8. Fluxos e máquinas de estado
 
@@ -291,7 +293,7 @@ Estados no serviço Pagamentos: `PENDING_CREATION`, `CHARGE_CREATED`, `APPROVED`
 ### 8.5 Cancelamento e promoção
 1. O participante cancela (`POST /api/registrations/{id}/cancel`) até o início da atividade.
 2. Inscrições muda para `CANCELLED`, libera a vaga e grava `registration.cancelled.v1`.
-3. Se havia fila, o primeiro é promovido na mesma transação (§8.1) e `registration.promoted.v1` é publicado.
+3. Se havia fila, o primeiro é promovido na mesma transação (§8.1) e `registration.promoted.v1` é publicado; promovido a `CONFIRMED`, ele é seguido de `registration.confirmed.v1`, com `aggregateVersion` maior (ADR-008).
 4. Pagamentos, ao consumir `registration.cancelled.v1` (ou `registration.expired.v1`), vai a `CANCELLED`: aborta a criação da cobrança ou a remove no Asaas (§8.2).
 
 ### 8.6 Check-in e certificado
@@ -335,8 +337,8 @@ O envelope e as regras de versionamento estão no ADR-008. Todos os eventos incl
 | `organization.member-added.v1`, `organization.member-removed.v1` | Núcleo | Inscrições, Relatórios | `organizationId`, `userId` |
 | `registration.created.v1` | Inscrições | Relatórios, Notificações | `registrationId`, `activityId`, `participantId`, `status` |
 | `registration.confirmed.v1` | Inscrições | Notificações, Relatórios | `registrationId`, `activityId`, `participantId` |
-| `registration.promoted.v1` | Inscrições | Notificações, Relatórios | `registrationId`, `activityId`, `participantId`, `status` |
-| `registration.cancelled.v1` | Inscrições | Pagamentos, Notificações, Relatórios | `registrationId`, `activityId`, `participantId`, `reason` |
+| `registration.promoted.v1` | Inscrições | Notificações, Relatórios | `registrationId`, `activityId`, `participantId`, `status` (`CONFIRMED` ou `PENDING_PAYMENT`; para `CONFIRMED`, seguido de `registration.confirmed.v1`) |
+| `registration.cancelled.v1` | Inscrições | Pagamentos, Notificações, Relatórios | `registrationId`, `activityId`, `participantId`, `reason` (`PARTICIPANT_REQUEST` ou `ACTIVITY_CANCELLED`) |
 | `registration.expired.v1` | Inscrições | Pagamentos, Notificações, Relatórios | `registrationId`, `activityId`, `participantId` |
 | `registration.checked-in.v1` | Inscrições | Certificados, Relatórios | `registrationId`, `activityId`, `participantId`, `checkedInAt` |
 | `payment.requested.v1` | Inscrições | Pagamentos | `registrationId`, `participantId`, `amount`, `expiresAt` |
@@ -422,13 +424,13 @@ A implementação é organizada por **spec**, isto é, por fatia vertical que en
 
 | Spec | Entrega | RF / RN | Testes | Prioridade | Depende de |
 |---|---|---|---|---|---|
-| **S1** | Núcleo: eventos e atividades publicáveis (inclui Gateway, JWT, outbox e as convenções de logs e contratos) | RF02, RF03, RF01 (papéis), RN07 | T01, T11, T12, T14, T15, T21, T29 | P1 | — |
-| **S2** | Inscrição gratuita com reserva atômica | RF04, RF05, RF06 (capacidade), RN01 | T02, T08, T16, T28 | P1 | S1 |
-| **S3** | Cancelamento e lista de espera | RF05 (cancelar), RF06 (fila), RN04 | T18, T27 | P1 (cancelamento) / P2 (fila) | S2 |
+| **S1** | Núcleo: eventos e atividades publicáveis (inclui Gateway, JWT, outbox e as convenções de logs e contratos) | RF02 (criar, editar, publicar), RF03 (criar, editar, publicar), RF01 (papéis), RN07 | T01, T11, T12, T14, T15, T21, T29 | P1 | — |
+| **S2** | Inscrição gratuita com reserva atômica | RF03 (redução de capacidade abaixo das vagas ocupadas), RF04, RF05, RF06 (capacidade), RN01 | T02, T08, T16, T28, T27 (só a redução) | P1 | S1 |
+| **S3** | Cancelamento e lista de espera | RF05 (cancelar), RF06 (fila), RN04 | T18, T27 (só o aumento e a promoção da fila) | P1 (cancelamento) / P2 (fila) | S2 |
 | **S4** | Inscrição paga: cobrança e confirmação | RF07, RN02 | T03, T04, T05, T26 | P1 | S2 |
 | **S5** | Recusa, expiração, provedor fora e pagamento tardio | RF07, RN02, RN03, RN08 | T06, T07, T17, T22, T23, T31, T32 | P1 | S4 |
 | **S6** | Notificações (primeiro serviço Python) | RF08, RN05 | T09, T10, T13, T24 | P2 (a demonstração do RQ03 é P1) | S2 |
-| **S7** | Cancelamento de atividade | RF03 (cancelar), §8.8 | T30 | P2 | S3, S5 |
+| **S7** | Cancelamento de evento e de atividade | RF02 (cancelar), RF03 (cancelar), §8.8 | T30 | P2 | S3, S5 |
 | **S8** | Check-in | RF09 | T19 | P2 | S2 |
 | **S9** | Certificados | RF10, RN06 | T20 | P2 | S8 |
 | **S10** | Relatórios | RF11 | (T09, isolamento) | P2 | S2 |
@@ -476,7 +478,7 @@ Os testes automatizados de pagamento usam um **stub do Asaas** que dispara o web
 | T24 | Falha na resolução do e-mail (Keycloak indisponível) | Entrega repetida e enviada à DLQ se esgotar; inscrição inalterada | Teste e log |
 | T25 | Participante com dados de cadastro incompletos ou CPF/CNPJ inválido | Cadastro recusado; se o dado faltar na cobrança, `payment.rejected` com `PROFILE_INCOMPLETE` e vaga liberada | Teste com stub |
 | T26 | Cliente Asaas e dados pessoais | Cliente criado uma vez por participante e reutilizado; nenhum nome, CPF/CNPJ, endereço ou e-mail em eventos, logs ou banco de Pagamentos | Teste e busca automatizada |
-| T27 | Capacidade alterada | Reduzir abaixo de `reserved`: `capacity` passa a `reserved`, com WARN e `activity.capacity-conflict.v1`; aumentar promove a fila em FIFO | Teste e log |
+| T27 | Capacidade alterada | Reduzir abaixo de `reserved` (S2): a capacidade efetiva passa a `reserved`, a pedida continua guardada, com WARN e `activity.capacity-conflict.v1`; aumentar promove a fila em FIFO (S3) | Teste e log |
 | T28 | Eventos fora de ordem nas réplicas | `member-removed` antes de `member-added`, e `activity.updated` antigo reprocessado depois de um novo: estado final correto | Teste com mensagens reordenadas |
 | T29 | Outbox sem confirmação do broker | Nack ou mensagem não roteável mantém a linha pendente; só é marcada publicada após o confirm | Teste e log |
 | T30 | Cancelamento de atividade | Inscrições ativas viram `CANCELLED` (`ACTIVITY_CANCELLED`), cobranças removidas, fila sem promoção | Teste |
@@ -514,8 +516,8 @@ Os testes automatizados de pagamento usam um **stub do Asaas** que dispara o web
 | Requisito | Serviço(s) | ADR | Testes | Spec |
 |---|---|---|---|---|
 | RF01 | Keycloak, Gateway, todos | 004 | T11, T12, T25 | S1, S11 |
-| RF02 | Núcleo | 001, 004, 008 | T12, T33 | S1, S12 |
-| RF03 | Núcleo, Inscrições (capacidade) | 001, 007, 008, 009 | T01, T27, T30, T33 | S1, S7, S12 |
+| RF02 | Núcleo | 001, 004, 008 | T12, T33 | S1, S7, S12 |
+| RF03 | Núcleo, Inscrições (capacidade) | 001, 007, 008, 009 | T01, T27, T30, T33 | S1, S2, S7, S12 |
 | RF04 | Núcleo, Inscrições (disponibilidade) | 001, 009 | T01 | S1, S2 |
 | RF05 | Inscrições | 005, 007 | T02, T16 | S2, S3 |
 | RF06 | Inscrições | 007, 009 | T08, T18, T27 | S2, S3 |

@@ -116,7 +116,7 @@ Consultas e comandos interativos precisam de resposta imediata. Notificações, 
 - **RabbitMQ (Publish/Subscribe)** para toda comunicação entre serviços: eventos de domínio e o par comando/resultado da Saga de pagamento (`payment.requested.v1`, `payment.approved.v1`, `payment.rejected.v1`). `payment.requested.v1` é um **comando** (endereçado só a Pagamentos), publicado na exchange do produtor (`registrations.events`) para manter uma topologia por produtor; apenas a fila de Pagamentos tem binding para ele.
 - Exchange do tipo **topic** por domínio (`core.events`, `registrations.events`, `payments.events`); cada consumidor tem fila própria e durável (`<serviço>.<domínio>`).
 - Consumidores DEVEM ser idempotentes (deduplicação por `messageId`, ADR-008).
-- **Retry com backoff e DLQ por consumidor.** O RabbitMQ não tem backoff nativo, então a topologia usa filas de retry com TTL e dead-letter exchange. Ao falhar, o consumidor republica a mensagem em `<fila>.retry.<n>` (TTL de 5 s, 30 s e 2 min, configuráveis) e confirma a original; cada fila de retry devolve a mensagem à fila principal por dead-letter quando o TTL expira. A tentativa é contada pelo cabeçalho `x-death`; esgotadas as três, a mensagem é publicada em `<fila>.dlq`, onde fica retida para análise e reprocessamento manual. Os consumidores declaram essa topologia ao subir, e Java (Spring AMQP) e Python (`aio-pika`) DEVEM implementar a mesma.
+- **Retry com backoff e DLQ por consumidor.** O RabbitMQ não tem backoff nativo, então a topologia usa filas de retry com TTL e dead-letter exchange. Ao falhar, o consumidor republica a mensagem em `<fila>.retry.<n>` (TTL de 5 s, 30 s e 2 min, configuráveis) e confirma a original; cada fila de retry devolve a mensagem à fila principal por dead-letter quando o TTL expira. A tentativa é contada por um cabeçalho próprio, `x-attempt`, que o consumidor incrementa ao republicar (o RabbitMQ não preserva o `x-death` numa mensagem republicada pelo cliente: na S2 o contador ficou preso na segunda tentativa); esgotadas as três, a mensagem é publicada em `<fila>.dlq`, onde fica retida para análise e reprocessamento manual. Os consumidores declaram essa topologia ao subir, inclusive a exchange que consomem (com os mesmos argumentos do produtor: topic, durável, sem auto-delete), porque não podem depender da ordem de subida dos serviços. Em Inscrições: `registrations.core`, `registrations.core.retry.1` a `.3` e `registrations.core.dlq`. Java (Spring AMQP) e Python (`aio-pika`) DEVEM implementar a mesma.
 - A ordem de **consumo** NÃO é garantida: retry, reentrega e DLQ a reordenam. Por isso os eventos que alimentam réplicas e projeções carregam `aggregateId` e `aggregateVersion` (ADR-008).
 - Circuit Breaker NÃO é adotado: não há chamada HTTP síncrona entre serviços no caminho crítico. A chamada de Pagamentos ao Asaas usa timeout e retry limitado, descritos no PRD §16.
 
@@ -156,12 +156,12 @@ Usar **Keycloak** com OpenID Connect e tokens JWT.
 - **Keycloak atrás do Nginx.** `KC_HTTP_RELATIVE_PATH=/auth` (o caminho `/auth` não é o padrão do Keycloak atual), `KC_HOSTNAME` com a URL pública completa (`http://localhost:<porta>/auth`), `KC_HOSTNAME_BACKCHANNEL_DYNAMIC=true` e `KC_PROXY_HEADERS=xforwarded`. Assim o `iss` dos tokens sempre usa a URL pública, e as chamadas internas (JWKS, Admin API) usam `keycloak:8080`.
 - **Roteamento por caminho no Gateway.** `GET /api/registrations/{id}/payment` é roteado para **Pagamentos**, em rota declarada antes de `/api/registrations/**` (Inscrições); Pagamentos autoriza pelo `participantId` recebido em `payment.requested.v1`. `GET /api/activities/{id}/availability` é de Inscrições; as demais rotas de atividades são do Núcleo. O frontend compõe as respostas, sem HTTP entre serviços.
 - Fluxo do Frontend: **Authorization Code com PKCE**. O realm é versionado como JSON exportado, com usuários de seed (sem credenciais reais).
-- Papéis (realm roles): `PARTICIPANT`, `ORGANIZER`, `ADMIN`. `ADMIN` gerencia organizações e consulta dados, sem poder editar eventos de outras organizações.
+- Papéis (realm roles): `PARTICIPANT`, `ORGANIZER`, `ADMIN`. `ADMIN` é reservado à gestão de organizações, que no protótipo não tem operação (organizações e vínculos vêm do seed do Núcleo, PRD §4); não pode editar eventos de outras organizações.
 - O e-mail do usuário é o login no Keycloak. Notificações resolve o destinatário pelo `sub` (identificador do usuário) via Admin REST API, com um cliente confidencial de service account e a role `view-users`; os eventos não carregam e-mail (ADR-008).
 - Nome, CPF/CNPJ e endereço do usuário são atributos obrigatórios do perfil no Keycloak. Pagamentos os lê por `sub` com uma service account própria (role `view-users`) para criar o cliente no Asaas e NÃO os persiste. Cada serviço usa credenciais distintas e somente leitura.
 - O CPF/CNPJ é validado, **incluindo os dígitos verificadores**, por uma **SPI de validador do User Profile** do Keycloak, em módulo Maven próprio (`keycloak-spi/`) copiado para `/opt/keycloak/providers/` da imagem. O atributo `cpfCnpj` do realm passa a usar esse validador em vez de apenas o padrão de formato. A SPI DEVE ser compilada para a versão de Java do contêiner do Keycloak (a verificar na implementação) e é entregue em spec própria; até lá o realm valida só o formato.
 - O vínculo organizador↔organização NÃO fica no Keycloak: reside no Núcleo (`organization_member`), chaveado pelo `sub` do JWT. O Núcleo é a fonte de verdade da propriedade de eventos.
-- **Realm de desenvolvimento.** Os usuários de seed têm `id` fixo (PRD §5.2), para que o seed do Núcleo vincule o organizador a uma organização. O cliente `eventhub-web` aceita também `http://localhost:3000/*` como redirect e `http://localhost:3000` como web origin, **somente para desenvolvimento** com `next dev` fora do Compose; o realm é local e não há realm de produção.
+- **Realm de desenvolvimento.** Os usuários de seed têm `id` fixo (PRD §5.2), para que o seed do Núcleo vincule o organizador a uma organização. `organizer2@eventhub.local` (`…0004`) é o organizador da "Outra Organização" nos testes de acesso entre organizações. O cliente `eventhub-web` aceita também `http://localhost:3000/*` como redirect e `http://localhost:3000` como web origin, **somente para desenvolvimento** com `next dev` fora do Compose; o realm é local e não há realm de produção.
 
 ### Alternativas consideradas
 1. Autenticação em cada serviço.
@@ -239,7 +239,7 @@ Gravar o estado de negócio e publicar a mensagem em operações separadas pode 
 Implementar **Transactional Outbox** em **Núcleo, Inscrições e Pagamentos**:
 - A mudança de estado e a linha de `outbox` são gravadas na mesma transação local. A linha tem `message_id`, `aggregate_id`, `aggregate_version`, `type`, `payload`, `correlation_id`, `created_at` e `published_at`.
 - **Implementação própria, sem biblioteca.** Um publicador `@Scheduled` lê lotes da tabela `outbox` com `SELECT ... FOR UPDATE SKIP LOCKED`, publica no RabbitMQ e marca as linhas como publicadas na transação do lote. Intervalo e tamanho do lote são configuráveis. A entrega é **pelo menos uma vez** (uma falha entre a publicação e o commit republica o lote); os consumidores deduplicam (ADR-008).
-- A ordem de publicação segue a ordem de gravação por agregado enquanto houver **um único publicador por serviço**, que é o caso do protótipo. Com várias réplicas, particionar por agregado seria necessário e fica como evolução.
+- A ordem de publicação segue a ordem de gravação por agregado enquanto houver **um único publicador por serviço**, que é o caso do protótipo. Com várias réplicas, particionar por agregado seria necessário e fica como evolução. Uma linha devolvida como não roteável (nenhuma fila ligada à chave) fica pendente, com ERROR, mas **não trava as seguintes**: é problema de configuração, e travar o lote impediria que eventos com consumidor chegassem (por exemplo, `activity.published.v1` atrás de um `event.published.v1` sem fila). A linha ganha `next_attempt_at` (agora mais o backoff, 60 s por padrão, `eventhub.outbox.unroutable-backoff`) e só volta ao lote depois dele; sem isso, 100 linhas sem fila ocupariam todo lote e esconderiam as novas. Nack, timeout e exceção continuam interrompendo o lote, preservando a ordem.
 
 - **Garantia de entrega ao broker.** O publicador DEVE usar *publisher confirms*, mensagens persistentes (`delivery_mode=2`), exchanges e filas duráveis, e `mandatory=true`. Uma linha só é marcada como publicada **depois do confirm** do broker. Nack, timeout ou mensagem não roteável (devolvida pelo broker) mantêm a linha pendente e geram log de nível ERROR.
 
@@ -285,6 +285,13 @@ UPDATE activity_capacity
 - Uma `CHECK (reserved >= 0 AND reserved <= capacity)` no banco serve como rede de segurança.
 - **Vagas ocupadas** são as inscrições `PENDING_PAYMENT` e `CONFIRMED`: `reserved` é a soma das duas. `WAITLISTED` não ocupa vaga.
 - **Alteração de capacidade** (vinda de `activity.updated.v1`). O Núcleo edita a capacidade mas não conhece `reserved`; por isso Inscrições é a autoridade. Se a nova capacidade for menor que `reserved`, Inscrições grava `capacity = reserved`, registra WARN e publica `activity.capacity-conflict.v1`; o Núcleo aceita a edição como solicitada. Sem esse tratamento, a `CHECK` faria o consumidor falhar, a mensagem iria para a DLQ e a réplica ficaria divergente. Se a capacidade aumentar, Inscrições promove da lista de espera, em FIFO, até preencher as vagas novas.
+- **Lista de espera: um ponto de serialização por atividade** (S3). O `UPDATE` condicional sozinho não protege a fila: quem entra nela com a atividade lotada não toca nenhuma linha, e um cancelamento concorrente poderia liberar a vaga sem ver a nova inscrição na fila. Por isso toda mudança de fila ou de vagas acontece com a linha de `activity_capacity` bloqueada (`SELECT ... FOR NO KEY UPDATE`) até o commit:
+  - a criação tenta primeiro o `UPDATE` condicional (caminho rápido, inalterado); se não reservou, bloqueia a linha, tenta a reserva de novo e só então entra na fila (ou responde 409 sem lista de espera);
+  - o cancelamento e o consumo de `activity.updated.v1` liberam vaga ou aumentam a capacidade e promovem da fila sob o mesmo bloqueio, na mesma transação.
+  - `FOR NO KEY UPDATE`, e não `FOR UPDATE`, porque o `INSERT` em `registration` toma `KEY SHARE` na linha da atividade (chave estrangeira); `FOR UPDATE` conflitaria com ele e criaria deadlock. A ordem é sempre a mesma: linha da atividade primeiro, depois as linhas de `registration`.
+- **Ordem da fila.** `registration.waitlist_seq`, de uma sequência, atribuída sob o bloqueio quando a inscrição vira `WAITLISTED` e nula em qualquer outro estado (`CHECK`); um índice único parcial `(activity_id, waitlist_seq) WHERE status = 'WAITLISTED'` garante ordem sem empate. A promoção pega os primeiros por `waitlist_seq`.
+- **Capacidade efetiva na liberação.** Liberar uma vaga recalcula `capacity = GREATEST(requested_capacity, reserved - 1)`: depois de uma redução abaixo da ocupação, cancelar primeiro reduz o excesso e só promove se sobrar vaga.
+- **Invariante da fila.** Depois de cada commit, fila não vazia implica `reserved = capacity` (ou atividade já iniciada, quando não há promoção). Não há constraint possível para isso; o teste de concorrência da fila o confere.
 - **Unicidade no banco.** Um índice único parcial `(participant_id, activity_id) WHERE status IN ('WAITLISTED','PENDING_PAYMENT','CONFIRMED')` garante uma inscrição ativa por atividade (RF05); um índice único `(participant_id, idempotency_key)` garante a idempotência do `POST`.
 
 ### Alternativas consideradas
@@ -294,12 +301,13 @@ UPDATE activity_capacity
 
 ### Consequências
 **Positivas:** uma operação atômica simples, fácil de testar sob concorrência.
-**Negativas:** contador precisa permanecer consistente com as inscrições; linha quente por atividade sob alta concorrência.
+**Negativas:** contador precisa permanecer consistente com as inscrições; linha quente por atividade sob alta concorrência, agora também para cancelamentos e para quem entra na fila.
 
 ### Validação
 - Teste com N requisições simultâneas, com N próximo e muito acima da capacidade: `reserved` nunca excede `capacity` e o número de inscrições `PENDING_PAYMENT` mais `CONFIRMED` é igual a `reserved`.
 - Capacidade reduzida abaixo de `reserved`: `capacity` passa a `reserved`, há WARN e `activity.capacity-conflict.v1`. Capacidade aumentada promove a fila (T27).
 - Duas solicitações do mesmo participante para a mesma atividade não criam duas inscrições ativas.
+- Criações e cancelamentos em paralelo, com a fila habilitada: ao fim de cada rodada, `CONFIRMED` não supera a capacidade, `reserved` é o número de `CONFIRMED`, fila não vazia implica `reserved = capacity`, cada vaga liberada promove exatamente uma inscrição em ordem de `waitlist_seq`, e nenhuma tarefa trava (sem deadlock).
 
 ---
 
@@ -371,8 +379,8 @@ O check-in exige saber se o participante tem inscrição `CONFIRMED`. Inscriçõ
 
 ### Decisão
 1. **Check-in pertence a Inscrições.** A presença é um atributo da inscrição confirmada (`checkedInAt`), sem novo estado. O check-in é idempotente e publica `registration.checked-in.v1` para Certificados e Relatórios.
-2. **Réplica local.** O Núcleo publica `activity.published.v1`, `activity.updated.v1` e `activity.cancelled.v1`, com o estado completo da atividade. Inscrições mantém `activity_capacity` (capacidade, preço, janela de inscrição, `version`) a partir deles e NÃO consulta o Núcleo por HTTP ao inscrever. Capacidade alterada segue o ADR-007.
-3. **Vínculo de organização.** O Núcleo publica `organization.member-added.v1` e `organization.member-removed.v1`. Inscrições (para autorizar o check-in) e Relatórios (para filtrar indicadores) mantêm réplica de `organization_member`; nenhum dos dois consulta o Núcleo por HTTP.
+2. **Réplica local.** O Núcleo publica `activity.published.v1`, `activity.updated.v1` e `activity.cancelled.v1`, com o estado completo da atividade. Inscrições mantém `activity_capacity` com o estado completo do evento (capacidade pedida, capacidade efetiva, preço, janela de inscrição, horários, organização e `version`) mais a ocupação, que é do serviço, a partir deles e NÃO consulta o Núcleo por HTTP ao inscrever. Capacidade alterada segue o ADR-007.
+3. **Vínculo de organização.** O Núcleo publica `organization.member-added.v1` e `organization.member-removed.v1` (no protótipo, só o primeiro, a partir do seed, PRD §4; os consumidores tratam os dois, e o T28 injeta o segundo). Inscrições (para autorizar o check-in) e Relatórios (para filtrar indicadores) mantêm réplica de `organization_member`; nenhum dos dois consulta o Núcleo por HTTP.
 4. **Aplicação nas réplicas.** Todas as réplicas e projeções seguem a regra de versão do ADR-008 (aplicar só se `aggregateVersion` for maior; manter tombstones).
 5. **Cancelamento de atividade.** Ao consumir `activity.cancelled.v1`, Inscrições fecha a atividade para novas inscrições e muda todas as inscrições `WAITLISTED`, `PENDING_PAYMENT` e `CONFIRMED` dela para `CANCELLED` (motivo `ACTIVITY_CANCELLED`), publicando um `registration.cancelled.v1` por inscrição; Pagamentos remove as cobranças pendentes e Notificações avisa os participantes. Não há promoção da fila. **Não há reembolso** (PRD §4): inscrições pagas e confirmadas são canceladas sem devolução automática do valor.
 6. **Certificados** mantém réplica de presenças (de `checked-in`) e de horários de término (de `activity.*`). Elegível = check-in válido na atividade e atividade já encerrada; unicidade por `(participantId, activityId)`. Não há evento de término de atividade, então um **job agendado** (intervalo configurável) avalia as atividades com `endsAt` já vencido e emite os certificados de forma idempotente.
@@ -484,7 +492,7 @@ A primeira spec exige fixar linguagens, versões e bibliotecas para que os servi
 | Gateway | Spring Cloud Gateway Server WebMVC (`spring-cloud-starter-gateway-server-webmvc`) |
 | Build | Maven com Maven Wrapper; POM pai único com os BOMs do Spring Boot e do Spring Cloud |
 | Acesso a dados | Spring `JdbcClient` com SQL explícito |
-| Migrações | Flyway, SQL puro |
+| Migrações | Flyway, SQL puro, roll-forward (sem undo) |
 | RabbitMQ | Spring AMQP |
 | Testes | JUnit 5 e Testcontainers (PostgreSQL e RabbitMQ) |
 
@@ -501,6 +509,8 @@ A primeira spec exige fixar linguagens, versões e bibliotecas para que os servi
 
 **Frontend:** Next.js 16.x (ADR-010) com exportação estática; Node.js 24 LTS no build (`node:24-alpine`) e npm com lockfile; HeroUI v3 sobre Tailwind CSS v4; `oidc-client-ts` + `react-oidc-context` (PKCE); testes com Vitest, Testing Library, MSW e Playwright (spec S12).
 
+**Bibliotecas de teste do Núcleo e do Gateway (S1, aprovadas):** `testcontainers-keycloak` 4.4.0 (Keycloak real nos testes de integração), `com.networknt:json-schema-validator` 2.0.1 (payloads de eventos contra `contracts/events/`; a 3.x usa Jackson 3 e conflita com o validador de OpenAPI), `swagger-request-validator-core` 3.0.0 (respostas HTTP contra `contracts/http/`, publicado hoje como `openapi-request-validator-core`) e o contêiner `zricethezav/gitleaks` em `scripts/check-secrets.sh`. Spring Boot 4.1.2 com Spring Cloud 2025.1.4 (a linha Spring Cloud ainda é construída sobre o Boot 4.0; o Gateway WebMVC foi verificado com os testes da S1).
+
 Bibliotecas já decididas em outros ADRs: `spring-security-oauth2-resource-server` e PyJWT (ADR-004), logging nativo do Spring Boot e `structlog` (ADR-011), JSON Schema em `contracts/events/` (ADR-008).
 
 ### Alternativas consideradas
@@ -511,6 +521,8 @@ Bibliotecas já decididas em outros ADRs: `spring-security-oauth2-resource-serve
 5. FastStream em Python: oferece validação Pydantic e AsyncAPI, mas a opção de retry foi removida na versão 0.6.0 (a documentação a chama de erro de design), o backoff precisaria ser escrito à mão do mesmo jeito, e a biblioteca é 0.x com quebra de API entre versões.
 6. `psycopg` 3 com migrações SQL puras em Python: consistente com `JdbcClient` e Flyway, mas exige um executor de migrações e mais mapeamento manual.
 7. Python 3.14: mais recente, porém sem verificação de wheels estáveis para as dependências escolhidas.
+8. Liquibase nos serviços Java, para ter rollback: em SQL puro o rollback de cada changeset é escrito à mão (só alguns tipos de change têm rollback automático), e exigiria reescrever `V1` e `V2`. O `DATABASECHANGELOG` não traz nada que o `flyway_schema_history` já não registre.
+9. Flyway com scripts de undo escritos à mão: dá rollback, mas nada verifica nem registra que o undo rodou. Descartado em favor de roll-forward (a constituição proíbe editar migração aplicada; correção é nova migração).
 
 ### Consequências
 **Positivas:** SQL explícito nos dois lados, o que combina com ADR-006 e ADR-007; um único modelo de programação (servlet com virtual threads) nos quatro módulos Java; poucas bibliotecas "mágicas" a defender.

@@ -2,7 +2,7 @@
 
 EventHub — plataforma de gerenciamento de eventos acadêmicos e profissionais, baseada em microsserviços. Projeto da disciplina Arquitetura de Software (Trabalho 2, Wave 4).
 
-**Status:** implementação por specs (PRD §12.1). O Frontend Web (spec S12: login, logout e área do organizador) já existe em `frontend/`; os serviços de backend ainda não. A infraestrutura local (PostgreSQL, RabbitMQ, Keycloak, Nginx e o Frontend) sobe com Docker Compose.
+**Status:** a S1 (Núcleo: eventos e atividades publicáveis, e Gateway), a S2 (Inscrições: inscrição gratuita com reserva atômica), a S3 (cancelamento e lista de espera) e a S12 (Frontend Web: login, logout e área do organizador) estão implementadas; os demais serviços ainda estão em especificação. Os documentos abaixo são a especificação normativa do sistema.
 
 ## Documentação
 
@@ -30,10 +30,18 @@ Infraestrutura local: Nginx, Spring Cloud Gateway, Keycloak, RabbitMQ e PostgreS
 Requisito: Docker com Compose. Cerca de 4 GB livres no disco virtual do Docker.
 
 ```sh
-cp .env.example .env          # ajuste se necessário; o .env não é versionado
-docker compose up -d --wait --build   # sobe PostgreSQL, RabbitMQ, Keycloak, Frontend e Nginx
-docker compose down -v        # derruba e apaga os dados locais
+cp .env.example .env                           # ajuste se necessário; o .env não é versionado
+docker compose up -d --build --wait            # PostgreSQL, RabbitMQ, Keycloak, Núcleo, Inscrições, Gateway, Frontend e Nginx
+scripts/s1-smoke.sh                            # roteiro do quickstart da S1 (precisa de curl e jq)
+scripts/s2-smoke.sh                            # roteiro do quickstart da S2
+./mvnw verify                                  # testes (Testcontainers: PostgreSQL, RabbitMQ, Keycloak); JDK 25
+scripts/check-secrets.sh                       # gitleaks no histórico e busca de segredos nos logs
+docker compose down -v                         # derruba e apaga os dados locais
 ```
+
+O JDK 25 pode ser instalado com o SDKMAN: `sdk env install` (lê `.sdkmanrc`). O `./mvnw` baixa o Maven sozinho.
+
+Mensagem sem fila ligada (por exemplo `event.published.v1`, sem consumidor até as próximas specs) fica pendente na outbox e registra ERROR, sem travar as seguintes. Para ler os eventos, crie as filas de inspeção descritas em [specs/003-free-registration-atomic/quickstart.md](specs/003-free-registration-atomic/quickstart.md), passo 2; o fluxo não depende delas.
 
 | O quê | Onde |
 |---|---|
@@ -42,11 +50,9 @@ docker compose down -v        # derruba e apaga os dados locais
 | RabbitMQ (gerenciamento) | http://localhost:15672 |
 | PostgreSQL | `localhost:5432`; um banco e um usuário por serviço |
 
-Usuários de seed do realm, todos com a senha `SEED_USER_PASSWORD` do `.env`: `participant@eventhub.local`, `organizer@eventhub.local` e `admin@eventhub.local`. O administrador do Keycloak (realm `master`) usa `KEYCLOAK_ADMIN_USER` e `KEYCLOAK_ADMIN_PASSWORD`.
+Usuários de seed do realm, todos com a senha `SEED_USER_PASSWORD` do `.env`: `participant@eventhub.local`, `organizer@eventhub.local`, `organizer2@eventhub.local` (outra organização) e `admin@eventhub.local`. O administrador do Keycloak (realm `master`) usa `KEYCLOAK_ADMIN_USER` e `KEYCLOAK_ADMIN_PASSWORD`.
 
 O realm do Keycloak é importado só na criação do banco. Depois de mudar `infra/keycloak/eventhub-realm.json` (por exemplo, ao atualizar a branch), recrie com `docker compose down -v`.
-
-Enquanto o Gateway não existir no Compose (spec S1), `/api/` responde 502 no Nginx; `/` e `/auth/` funcionam.
 
 ### Frontend Web (`frontend/`)
 
@@ -64,4 +70,4 @@ npm run test:e2e:mocked        # E2E contra next dev + dublê (evidência de des
 npm run test:e2e:integrated    # E2E (T33) contra http://localhost:8080, stack real, sem dublê
 ```
 
-Os testes de ponta a ponta usam os usuários de seed e leem `SEED_USER_PASSWORD` do ambiente ou do `.env` da raiz. O aceite do T33 é o projeto `integrated`; ele depende do Gateway e do Núcleo (spec S1). Roteiros completos em `specs/001-organizer-web-ui/quickstart.md`.
+Os testes de ponta a ponta usam os usuários de seed e leem `SEED_USER_PASSWORD` do ambiente ou do `.env` da raiz. O aceite do T33 é o projeto `integrated`; ele usa o Gateway e o Núcleo do Compose. Roteiros completos em `specs/001-organizer-web-ui/quickstart.md`.

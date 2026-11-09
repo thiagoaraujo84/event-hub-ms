@@ -1,0 +1,271 @@
+openapi: 3.1.0
+info:
+  title: EventHub Inscrições — inscrição gratuita, cancelamento e lista de espera
+  version: 0.2.0
+  description: |
+    Contrato HTTP de Inscrições (S2 e S3): solicitar, consultar e cancelar inscrição em atividade gratuita, entrar na lista de espera e consultar a disponibilidade.
+    Todas as rotas passam por Nginx -> Gateway (`/api/`) e exigem JWT do Keycloak (ADR-004).
+    Inscrições valida o token de novo e nunca confia em cabeçalhos de identidade; o participante é o `sub` do token.
+    A disponibilidade vem da réplica local da atividade e pode atrasar em relação ao Núcleo logo após uma alteração, no máximo 30 segundos em operação normal (RF04).
+    Erros seguem o RFC 9457 (application/problem+json).
+    Inscrição paga é da S4.
+servers:
+  - url: /api
+security:
+  - bearerAuth: []
+
+paths:
+  /registrations:
+    post:
+      operationId: createRegistration
+      summary: |
+        Solicita inscrição em uma atividade gratuita (papel PARTICIPANT).
+        A inscrição nasce CONFIRMED e ocupa uma vaga, de forma atômica. Sem vaga e com lista de espera habilitada
+        na atividade, nasce WAITLISTED (não ocupa vaga) e entra no fim da fila (FIFO).
+      description: |
+        Ordem das decisões para um pedido novo e bem formado:
+        atividade desconhecida (404), atividade paga (422), inscrições fora da janela (422),
+        inscrição ativa já existente do participante, inclusive WAITLISTED (409), e sem vaga: entra na lista se a atividade
+        tem lista de espera, senão 409.
+        Repetir o pedido já atendido (mesma chave e mesma atividade) devolve 201 com a mesma inscrição (mesmo identificador e mesma atividade, com o estado atual), antes de qualquer outra checagem.
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/RegistrationRequest' }
+      responses:
+        '201':
+          description: Inscrição criada (CONFIRMED ou WAITLISTED), ou a mesma inscrição em repetição do pedido, no estado atual
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Registration' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409':
+          description: |
+            Sem vaga e sem lista de espera (type .../problems/activity-full) ou participante já tem inscrição ativa na atividade
+            (type .../problems/already-registered)
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+        '415': { $ref: '#/components/responses/UnsupportedMediaType' }
+        '422':
+          description: |
+            Atividade paga (type .../problems/paid-activity-not-supported),
+            inscrições ainda não abertas (type .../problems/registration-not-open),
+            inscrições encerradas (type .../problems/registration-closed)
+            ou Idempotency-Key já usada com outra atividade (type .../problems/idempotency-key-reuse)
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+    get:
+      operationId: listMyRegistrations
+      summary: Inscrições do usuário autenticado, da mais recente para a mais antiga (sem paginação)
+      responses:
+        '200':
+          description: Lista (vazia se o usuário não tem inscrições)
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/Registration' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /registrations/{registrationId}:
+    parameters:
+      - $ref: '#/components/parameters/RegistrationId'
+    get:
+      operationId: getRegistration
+      summary: Consulta uma inscrição própria
+      responses:
+        '200':
+          description: A inscrição
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Registration' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /registrations/{registrationId}/cancel:
+    parameters:
+      - $ref: '#/components/parameters/RegistrationId'
+    post:
+      operationId: cancelRegistration
+      summary: Cancela uma inscrição própria (papel PARTICIPANT), sem corpo
+      description: |
+        Permitido até o início da atividade (`startsAt`, pelo relógio do servidor, em UTC, sem tolerância).
+        CONFIRMED -> CANCELLED libera a vaga e promove, na mesma transação, o primeiro da lista de espera, se houver.
+        WAITLISTED -> CANCELLED só sai da fila. Não gera estorno.
+        Ordem das decisões: 401, 403 (papel), 400 (identificador não UUID), 404 (inexistente ou de outro usuário),
+        200 se já CANCELLED (repetição, sem efeito), 422 `cancellation-closed` se a atividade já começou.
+      responses:
+        '200':
+          description: A inscrição, em CANCELLED (também na repetição do cancelamento)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Registration' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422':
+          description: A atividade já começou (type .../problems/cancellation-closed)
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+
+  /activities/{activityId}/availability:
+    parameters:
+      - $ref: '#/components/parameters/ActivityId'
+    get:
+      operationId: getActivityAvailability
+      summary: Capacidade, ocupação e janela de inscrição de uma atividade
+      responses:
+        '200':
+          description: Disponibilidade, sem dados de participantes
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Availability' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+
+  parameters:
+    RegistrationId:
+      name: registrationId
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    ActivityId:
+      name: activityId
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      description: |
+        Obrigatória. Mesma chave do mesmo participante e mesma atividade repete a inscrição original, sem criar outra.
+        Mesma chave com atividade diferente responde 422 (type .../problems/idempotency-key-reuse).
+        Ausente ou malformada responde 400. Entre 1 e 100 caracteres ASCII imprimíveis.
+      schema: { type: string, minLength: 1, maxLength: 100, pattern: '^[\x21-\x7E]+$' }
+
+  responses:
+    ValidationError:
+      description: |
+        Dados inválidos (type .../problems/validation), com erros por campo:
+        Idempotency-Key ausente ou malformada, JSON malformado, campo desconhecido, activityId ausente ou não UUID,
+        identificador de rota que não é UUID
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    UnsupportedMediaType:
+      description: Content-Type diferente de application/json (type .../problems/unsupported-media-type)
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    Unauthorized:
+      description: Sem token, ou token inválido, expirado, de outro realm ou com `sub` que não é UUID
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    Forbidden:
+      description: |
+        Sem nenhum dos papéis PARTICIPANT, ORGANIZER ou ADMIN, ou, em createRegistration e cancelRegistration, sem o papel PARTICIPANT
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    NotFound:
+      description: |
+        Atividade desconhecida (inexistente, não publicada ou ainda não replicada) em createRegistration e
+        getActivityAvailability; inscrição inexistente ou de outro usuário (qualquer papel) em getRegistration e cancelRegistration
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+
+  schemas:
+    RegistrationRequest:
+      type: object
+      additionalProperties: false
+      required: [activityId]
+      properties:
+        activityId: { type: string, format: uuid }
+
+    Registration:
+      type: object
+      required: [id, activityId, status, createdAt]
+      properties:
+        id: { type: string, format: uuid }
+        activityId: { type: string, format: uuid }
+        status:
+          type: string
+          description: Estados do PRD §8.1. A S3 produz CONFIRMED, WAITLISTED e CANCELLED.
+          enum: [WAITLISTED, PENDING_PAYMENT, CONFIRMED, PAYMENT_REJECTED, EXPIRED, CANCELLED]
+        createdAt: { type: string, format: date-time }
+
+    Availability:
+      type: object
+      required: [activityId, capacity, reserved, registrationOpensAt, registrationClosesAt]
+      properties:
+        activityId: { type: string, format: uuid }
+        capacity:
+          type: integer
+          minimum: 1
+          description: Capacidade efetiva, o maior valor entre a pedida pelo organizador e as vagas ocupadas
+        reserved:
+          type: integer
+          minimum: 0
+          description: Vagas ocupadas (PENDING_PAYMENT + CONFIRMED); WAITLISTED não ocupa vaga
+        registrationOpensAt: { type: string, format: date-time }
+        registrationClosesAt: { type: string, format: date-time }
+
+    Problem:
+      type: object
+      description: RFC 9457 Problem Details
+      required: [type, title, status]
+      properties:
+        type:
+          type: string
+          format: uri-reference
+          examples:
+            - https://eventhub.local/problems/validation
+            - https://eventhub.local/problems/not-found
+            - https://eventhub.local/problems/forbidden
+            - https://eventhub.local/problems/unsupported-media-type
+            - https://eventhub.local/problems/idempotency-key-reuse
+            - https://eventhub.local/problems/activity-full
+            - https://eventhub.local/problems/already-registered
+            - https://eventhub.local/problems/paid-activity-not-supported
+            - https://eventhub.local/problems/registration-not-open
+            - https://eventhub.local/problems/registration-closed
+        title: { type: string }
+        status: { type: integer }
+        detail: { type: string }
+        instance: { type: string }
+        errors:
+          type: array
+          description: Presente em erros de validação (400)
+          items: { $ref: '#/components/schemas/FieldError' }
+
+    FieldError:
+      type: object
+      required: [field, message]
+      properties:
+        field: { type: string }
+        message: { type: string }

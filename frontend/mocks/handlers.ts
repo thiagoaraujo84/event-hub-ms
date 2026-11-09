@@ -80,10 +80,17 @@ function validateEvent(body: Record<string, unknown>): FieldError[] {
   return errors;
 }
 
-function validateActivity(body: Record<string, unknown>): FieldError[] {
+// Mesmas regras de domínio do Núcleo (S1, ActivityValidator): atividade dentro do período
+// do evento e inscrições encerrando até o início da atividade.
+function validateActivity(body: Record<string, unknown>, event: Event): FieldError[] {
   const errors: FieldError[] = [];
   text(errors, body, "title", 200);
   period(errors, body, "startsAt", "endsAt", "O término deve ser posterior ao início.");
+  const at = (f: string) => (isInstant(body[f]) ? Date.parse(body[f] as string) : NaN);
+  if (at("startsAt") < Date.parse(event.startsAt))
+    errors.push({ field: "startsAt", message: "Não pode ser anterior ao início do evento." });
+  if (at("endsAt") > at("startsAt") && at("endsAt") > Date.parse(event.endsAt))
+    errors.push({ field: "endsAt", message: "Não pode ser posterior ao término do evento." });
   if (typeof body.price !== "string" || !/^\d{1,7}\.\d{2}$/.test(body.price))
     errors.push({ field: "price", message: "Informe um preço maior ou igual a zero." });
   if (!Number.isInteger(body.capacity) || (body.capacity as number) < 1)
@@ -95,6 +102,14 @@ function validateActivity(body: Record<string, unknown>): FieldError[] {
     "registrationClosesAt",
     "O encerramento das inscrições deve ser posterior à abertura.",
   );
+  if (
+    at("registrationClosesAt") > at("registrationOpensAt") &&
+    at("registrationClosesAt") > at("startsAt")
+  )
+    errors.push({
+      field: "registrationClosesAt",
+      message: "As inscrições devem encerrar até o início da atividade.",
+    });
   if (typeof body.waitlistEnabled !== "boolean")
     errors.push({ field: "waitlistEnabled", message: "Valor inválido." });
   return errors;
@@ -220,7 +235,7 @@ export const handlers = [
         "Não é possível criar atividades em um evento cancelado.",
       );
     const body = await readBody(request);
-    const errors = validateActivity(body);
+    const errors = validateActivity(body, event);
     if (errors.length) return problem(400, "validation", "Dados inválidos", undefined, errors);
     const input = body as unknown as ActivityInput;
     const activity: Activity = {

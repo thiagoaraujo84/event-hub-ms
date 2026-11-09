@@ -138,10 +138,15 @@ export function ActivityForm({
         label="Encerramento das inscrições"
         value={values.registrationClosesAt}
         onChange={set("registrationClosesAt")}
-        validate={after(
-          values.registrationOpensAt,
-          "O encerramento das inscrições deve ser posterior à abertura.",
-        )}
+        validate={(v) =>
+          after(
+            values.registrationOpensAt,
+            "O encerramento das inscrições deve ser posterior à abertura.",
+          )(v) ??
+          (values.startsAt && Date.parse(v) > Date.parse(values.startsAt)
+            ? "As inscrições devem encerrar até o início da atividade."
+            : null)
+        }
       />
       <div data-field="waitlistEnabled">
         <Switch isSelected={values.waitlistEnabled} onChange={set("waitlistEnabled")}>
