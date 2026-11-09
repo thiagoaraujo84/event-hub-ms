@@ -28,7 +28,13 @@ export async function login(page: Page, username: string) {
   await expect(page.getByRole("button", { name: "Sair" })).toBeVisible();
 }
 
+/**
+ * Sai e espera a volta do Keycloak. "Entrar" aparece antes do redirect terminar (a sessão local
+ * é apagada primeiro); navegar nesse intervalo aborta o redirect (net::ERR_ABORTED).
+ */
 export async function logout(page: Page) {
+  const returned = page.waitForEvent("load");
   await page.getByRole("button", { name: "Sair" }).click();
+  await returned;
   await expect(page.getByRole("button", { name: "Entrar" })).toBeVisible();
 }

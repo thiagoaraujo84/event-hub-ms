@@ -44,7 +44,9 @@ test("credenciais inválidas mantêm a pessoa no Keycloak", async ({ page }) => 
   await expect(page.locator("#input-error, .kc-feedback-text, [id*=error]").first()).toBeVisible();
 });
 
-test("renovação: token expirado é renovado sem pedir login (cenário 1.5)", async ({ page }) => {
+test("renovação: token expirado é renovado sem pedir login (cenário 1.5)", async ({
+  page,
+}, testInfo) => {
   await page.clock.install();
   await page.goto("/organizer");
   const firstRequest = page.waitForRequest(
@@ -56,11 +58,28 @@ test("renovação: token expirado é renovado sem pedir login (cenário 1.5)", a
 
   // Além do exp do access token (5 min no Keycloak por padrão).
   await page.clock.fastForward("06:00");
+  if (testInfo.project.name === "integrated") {
+    // O Núcleo confere o exp pelo relógio do servidor, que o page.clock não adianta:
+    // o token antigo recebe o 401 que o Núcleo daria depois de expirar de verdade.
+    await page.route("**/api/**", (route) =>
+      route.request().headers()["authorization"] === before
+        ? route.fulfill({
+            status: 401,
+            contentType: "application/problem+json",
+            body: JSON.stringify({ type: "about:blank", title: "Unauthorized", status: 401 }),
+          })
+        : route.fallback(),
+    );
+  }
   const [after] = await Promise.all([
-    page.waitForRequest((r) => r.url().includes("/api/") && !!r.headers()["authorization"]),
+    page.waitForRequest((r) => {
+      const authorization = r.headers()["authorization"];
+      return r.url().includes("/api/") && !!authorization && authorization !== before;
+    }),
     page.reload(),
   ]);
   expect(after.headers()["authorization"]).not.toBe(before);
+  expect((await after.response())?.status()).toBe(200);
   await expect(page).not.toHaveURL(/\/auth\/realms\/eventhub\/protocol\/openid-connect\/auth/);
   await expect(page.getByRole("button", { name: "Sair" })).toBeVisible();
 });
