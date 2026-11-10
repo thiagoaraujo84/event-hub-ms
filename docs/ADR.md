@@ -418,6 +418,8 @@ Implementar o **Frontend Web com Next.js (React)**, servido pelo Nginx em `/`.
 - Autenticação por **Authorization Code com PKCE** contra o Keycloak, como cliente público (ADR-004). O frontend NÃO DEVE conter segredos, chaves do Asaas nem credenciais.
 - O aplicativo roda **somente no cliente**: os tokens ficam no navegador, e o Next.js serve apenas o shell da aplicação. NÃO DEVE haver NextAuth, BFF nem Route Handlers que guardem segredo, pois isso tornaria o cliente confidencial e invalidaria a decisão do ADR-004.
 - A interface exibe o estado da inscrição obtido por consulta à API, pois o resultado do pagamento é assíncrono (ADR-005). Não presume confirmação.
+- **Exportação estática** (`output: 'export'`): o build gera só HTML, CSS e JS, servidos por um Nginx no contêiner `frontend`. Sem servidor Node em produção, NextAuth, BFF e Route Handlers ficam impossíveis por construção. Identificadores vão na query string (`/organizer/event?id=…`).
+- **Dublê do Núcleo só em desenvolvimento.** A UI pode rodar com um dublê MSW que segue `contracts/http/core.openapi.yaml`, ligado apenas em `next dev` (`NEXT_PUBLIC_API_MOCKING=enabled`). No build, o módulo do dublê é trocado por um stub e `npm run check:no-mock` falha se o MSW aparecer no bundle. Testes contra o dublê são evidência de desenvolvimento; o aceite (T33–T35) roda contra o stack real.
 - O escopo funcional da UI é definido no PRD (requisitos de interface). A UI NÃO DEVE ser pré-requisito para validar os fluxos de negócio: todo fluxo DEVE ser exercitável diretamente pela API. A UI é entregue em fatias, junto com o backend de cada fluxo (specs S12 a S14, PRD §12.1), e não no fim do projeto.
 
 ### Alternativas consideradas
@@ -505,7 +507,7 @@ A primeira spec exige fixar linguagens, versões e bibliotecas para que os servi
 | RabbitMQ | `aio-pika`, com loop de consumo, ack/nack, retry e DLQ escritos pelo projeto |
 | Testes | pytest e Testcontainers |
 
-**Frontend:** Next.js 16.x (ADR-010). A versão do Node é fixada na spec do frontend.
+**Frontend:** Next.js 16.x (ADR-010) com exportação estática; Node.js 24 LTS no build (`node:24-alpine`) e npm com lockfile; HeroUI v3 sobre Tailwind CSS v4; `oidc-client-ts` + `react-oidc-context` (PKCE); testes com Vitest, Testing Library, MSW e Playwright (spec S12).
 
 **Bibliotecas de teste do Núcleo e do Gateway (S1, aprovadas):** `testcontainers-keycloak` 4.4.0 (Keycloak real nos testes de integração), `com.networknt:json-schema-validator` 2.0.1 (payloads de eventos contra `contracts/events/`; a 3.x usa Jackson 3 e conflita com o validador de OpenAPI), `swagger-request-validator-core` 3.0.0 (respostas HTTP contra `contracts/http/`, publicado hoje como `openapi-request-validator-core`) e o contêiner `zricethezav/gitleaks` em `scripts/check-secrets.sh`. Spring Boot 4.1.2 com Spring Cloud 2025.1.4 (a linha Spring Cloud ainda é construída sobre o Boot 4.0; o Gateway WebMVC foi verificado com os testes da S1).
 

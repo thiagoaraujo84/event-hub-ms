@@ -217,7 +217,7 @@ Prover uma interface web (Next.js, ADR-010) para os fluxos principais.
 - Participante: listar eventos e atividades, inscrever-se, ver o estado e o pagamento da inscrição, cancelar.
 - Organizador: criar e publicar evento e atividade, registrar check-in, ver indicadores.
 - A UI exibe `PENDING_PAYMENT` enquanto o pagamento não for confirmado e atualiza o estado por consulta.
-- Todo fluxo da UI DEVE ser exercitável diretamente pela API.
+- Todo fluxo da UI DEVE ser exercitável diretamente pela API. As operações do Núcleo usadas pela UI estão no contrato HTTP `contracts/http/core.openapi.yaml` (§9.1).
 - **Prioridade:** a jornada principal (login, criação e publicação de evento e atividade, consulta, inscrição, estado, pagamento e cancelamento) é P1 e é entregue em fatias, junto com o backend de cada fluxo (S12 a S14, §12.1). As telas de check-in e de indicadores acompanham as specs S8 e S10 e a prioridade de RF09 e RF11 (P2).
 
 ## 7. Regras de negócio críticas
@@ -526,7 +526,7 @@ Os testes automatizados de pagamento usam um **stub do Asaas** que dispara o web
 | RF09 | Inscrições | 009 | T19 | S8 |
 | RF10 | Certificados | 009 | T20 | S9 |
 | RF11 | Relatórios | 003, 008 | T09 (isolamento), T13 | S10 |
-| RI01 | Frontend | 010 | T33, T34, T35 (e os fluxos via API, T13) | S12, S13, S14 |
+| RI01 | Frontend | 004, 008, 010 | T33, T34, T35 (e os fluxos via API, T13) | S12, S13, S14 |
 | RN01 | Inscrições | 007 | T08 | S2 |
 | RN02, RN03 | Inscrições, Pagamentos | 005 | T04, T06, T07 | S4, S5 |
 | RN04 | Inscrições | 007, 009 | T18 | S3 |

@@ -4,11 +4,13 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Estado do repositório
 
-A S1, a S2 e a S3 estão implementadas: `gateway/` (Spring Cloud Gateway WebMVC), `core/` (Núcleo) e `registrations/` (Inscrições, com cancelamento e lista de espera), Maven multimódulo na raiz (`pom.xml`, `./mvnw`, JDK 25 via SDKMAN: `.sdkmanrc`). Os demais serviços ainda são só especificação (`docs/`, `.specify/`, `.claude/skills/speckit-*`).
+A S1, a S2 e a S3 estão implementadas: `gateway/` (Spring Cloud Gateway WebMVC), `core/` (Núcleo) e `registrations/` (Inscrições, com cancelamento e lista de espera), Maven multimódulo na raiz (`pom.xml`, `./mvnw`, JDK 25 via SDKMAN: `.sdkmanrc`). A S12 também: Frontend Web em `frontend/` (área do organizador). Os demais serviços ainda são só especificação (`docs/`, `.specify/`, `.claude/skills/speckit-*`).
 
 Comandos: `./mvnw verify` (testes de integração com Testcontainers: PostgreSQL, RabbitMQ e Keycloak reais; os `*IT` rodam junto com os `*Test`), `scripts/s1-smoke.sh`, `scripts/s2-smoke.sh` e `scripts/s3-smoke.sh` (roteiros dos quickstarts contra o Compose no ar) e `scripts/check-secrets.sh` (gitleaks + logs). O `./mvnw verify` sobe PostgreSQL, RabbitMQ e Keycloak em contêiner: derrube o Compose antes (`docker compose down`), senão a memória do Docker pode não bastar. Filas de inspeção da outbox: `specs/003-free-registration-atomic/quickstart.md`, passo 2 (só servem para ler as mensagens).
 
-Infraestrutura local: `cp .env.example .env && docker compose up -d --build --wait`; `docker compose down -v` apaga os dados. O Compose tem PostgreSQL, RabbitMQ, Keycloak, Núcleo, Inscrições, Gateway e Nginx. O realm do Keycloak (`infra/keycloak/eventhub-realm.json`) é importado só na criação do banco; para reimportar após editar, use `down -v`. Os placeholders `${...}` do realm vêm do ambiente do contêiner do Keycloak. Bancos: `infra/postgres/init/01-databases.sh` roda apenas com o volume vazio.
+Frontend (em `frontend/`, Node 24): `npm test` (Vitest: unitários, componentes e contrato), `npm run lint`, `npm run check:types` (tipos gerados = contrato; regenere com `npm run gen:types`), `npm run build && npm run check:no-mock`, `npm run test:e2e:mocked` e `npm run test:e2e:integrated` (Playwright; o integrado é o aceite e precisa do stack real). O dublê MSW do Núcleo só roda em `next dev`; nunca vale como aceite.
+
+Infraestrutura local: `cp .env.example .env && docker compose up -d --build --wait`; `docker compose down -v` apaga os dados. O Compose tem PostgreSQL, RabbitMQ, Keycloak, Núcleo, Inscrições, Gateway, Frontend (Nginx servindo a exportação estática) e Nginx de entrada. O realm do Keycloak (`infra/keycloak/eventhub-realm.json`) é importado só na criação do banco; para reimportar após editar, use `down -v`. Os placeholders `${...}` do realm vêm do ambiente do contêiner do Keycloak. Bancos: `infra/postgres/init/01-databases.sh` roda apenas com o volume vazio.
 
 ## Fonte de verdade
 
