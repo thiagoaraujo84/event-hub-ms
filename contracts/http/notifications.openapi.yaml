@@ -1,0 +1,50 @@
+openapi: 3.1.0
+info:
+  title: EventHub Notificações — saúde interna
+  version: 0.1.0
+  description: |
+    Contrato planejado da primeira entrega da S6. Ainda não implementado.
+    O serviço consome registration.confirmed.v1 pelo RabbitMQ e registra entrega simulada.
+    Esta superfície HTTP é interna; não há rota pública de envio ou consulta de notificações.
+servers:
+  - url: http://notifications:8080
+security: []
+paths:
+  /health:
+    get:
+      operationId: getNotificationsHealth
+      summary: Verifica banco, migrações e conexão do consumidor
+      description: |
+        A saúde não depende da disponibilidade momentânea do Keycloak.
+        Não devolve nomes de dependências, dados pessoais ou credenciais.
+      responses:
+        '200':
+          description: Banco acessível, migrações aplicadas e consumidor conectado com topologia declarada.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Healthy'
+        '503':
+          description: Serviço ainda não está pronto para consumir.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Unhealthy'
+components:
+  schemas:
+    Healthy:
+      type: object
+      additionalProperties: false
+      required: [status]
+      properties:
+        status:
+          type: string
+          const: UP
+    Unhealthy:
+      type: object
+      additionalProperties: false
+      required: [status]
+      properties:
+        status:
+          type: string
+          const: DOWN

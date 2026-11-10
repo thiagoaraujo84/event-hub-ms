@@ -14,6 +14,15 @@ Infraestrutura local: `cp .env.example .env && docker compose up -d --build --wa
 
 ## Fonte de verdade
 
+S6 parcial em desenvolvimento: `notifications/` (Python 3.13, FastAPI, aio-pika,
+SQLAlchemy/Alembic). Consome apenas `registration.confirmed.v1`, registra entrega simulada,
+tentativas e deduplicação no banco próprio; `/health` é interno. Comandos em `notifications/`:
+`uv sync --frozen`, `uv run --frozen pytest`, `uv run --frozen ruff check .`,
+`uv run --frozen pytest --integration` (Docker obrigatório). Smoke Java–Python e recuperação
+T09/T10/T24 executados; consulte `specs/006-registration-notifications/quickstart.md` para
+evidências e limites da primeira entrega. Não declarar RF08 completo. Aceite de recuperação na raiz:
+`uv run --project notifications --frozen python scripts/s6-recovery-check.py`.
+
 Leia nesta ordem antes de qualquer mudança:
 
 1. `.specify/memory/constitution.md` — regras permanentes (propriedade de dados, idempotência, invariantes de consistência, test-first, Gitflow). Prevalece sobre as demais práticas.

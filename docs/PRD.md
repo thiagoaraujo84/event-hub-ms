@@ -165,6 +165,15 @@ Para atividades pagas, iniciar uma cobrança pelo serviço Pagamentos, integrado
 ### RF08 — Notificações · P2 · Planejado
 Comunicar inscrição, confirmação, cancelamento, pagamento e alterações relevantes.
 
+**Incremento S6 em desenvolvimento (2026-11-10):** a fatia
+`specs/006-registration-notifications/` implementa o registro simulado de confirmação a partir
+de `registration.confirmed.v1`, incluindo a confirmação após promoção gratuita. Não assina
+`created` ou `promoted` para gerar outro aviso de confirmação. Os demais avisos do catálogo
+permanecem pendentes de detalhamento/implementação; RF08 não está integralmente entregue.
+Os testes com PostgreSQL, RabbitMQ e Keycloak reais, o smoke com produtor Java e os cenários
+de indisponibilidade, duplicata e recuperação de DLQ foram executados nesta fatia. A lista
+de casos adicionais pendentes está em `specs/006-registration-notifications/tasks.md`.
+
 **Critérios de aceite**
 - Eventos de negócio relevantes (§9) geram solicitações de notificação.
 - Indisponibilidade de Notificações não impede confirmar uma inscrição válida (RN05).
@@ -522,7 +531,7 @@ Os testes automatizados de pagamento usam um **stub do Asaas** que dispara o web
 | RF05 | Inscrições | 005, 007 | T02, T16 | S2, S3 |
 | RF06 | Inscrições | 007, 009 | T08, T18, T27 | S2, S3 |
 | RF07 | Inscrições, Pagamentos, Keycloak | 004, 005, 006 | T03–T07, T15, T17, T22, T23, T25, T26, T31 | S4, S5 |
-| RF08 | Notificações, Keycloak | 003, 004, 008 | T09, T10, T24 | S6 |
+| RF08 | Notificações, Keycloak | 003, 004, 008 | T09, T10, T24 | S6 (parcial: spec 006; demais avisos pendentes) |
 | RF09 | Inscrições | 009 | T19 | S8 |
 | RF10 | Certificados | 009 | T20 | S9 |
 | RF11 | Relatórios | 003, 008 | T09 (isolamento), T13 | S10 |

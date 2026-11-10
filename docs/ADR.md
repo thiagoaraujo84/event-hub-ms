@@ -507,6 +507,19 @@ A primeira spec exige fixar linguagens, versões e bibliotecas para que os servi
 | RabbitMQ | `aio-pika`, com loop de consumo, ack/nack, retry e DLQ escritos pelo projeto |
 | Testes | pytest e Testcontainers |
 
+**S6, primeiro incremento (2026-11-10):** o consumidor de confirmação usa HTTP assíncrono
+com `httpx`, driver `psycopg[binary]` 3 e SQLAlchemy assíncrono, servidor Uvicorn, e uv.lock
+para versões exatas. Em desenvolvimento, `jsonschema[format]` valida o schema compartilhado,
+PyYAML lê OpenAPI e Ruff verifica/formata Python. O extra `testcontainers[rabbitmq]` instala
+pika somente para inicializar os testes; produção continua usando aio-pika.
+A saúde interna fica em `/health`, sem rota no Gateway. O canal simulado é o registro
+transacional em `notification_delivery`, com `processed_events` e tentativas; não persiste
+e-mail. Só `registration.confirmed.v1` é consumido nesta fatia. Retry e DLQ seguem ADR-003,
+com ACK da original após confirmação da republicação e sem promessa de transação distribuída.
+O histórico de tentativas é persistido antes da leitura do perfil; quedas podem deixar
+tentativas STARTED. O smoke Java–Python e a recuperação T09/T10/T24 deste incremento foram
+executados com serviços reais. Casos adicionais e demais avisos estão registrados na spec.
+
 **Frontend:** Next.js 16.x (ADR-010) com exportação estática; Node.js 24 LTS no build (`node:24-alpine`) e npm com lockfile; HeroUI v3 sobre Tailwind CSS v4; `oidc-client-ts` + `react-oidc-context` (PKCE); testes com Vitest, Testing Library, MSW e Playwright (spec S12).
 
 **Bibliotecas de teste do Núcleo e do Gateway (S1, aprovadas):** `testcontainers-keycloak` 4.4.0 (Keycloak real nos testes de integração), `com.networknt:json-schema-validator` 2.0.1 (payloads de eventos contra `contracts/events/`; a 3.x usa Jackson 3 e conflita com o validador de OpenAPI), `swagger-request-validator-core` 3.0.0 (respostas HTTP contra `contracts/http/`, publicado hoje como `openapi-request-validator-core`) e o contêiner `zricethezav/gitleaks` em `scripts/check-secrets.sh`. Spring Boot 4.1.2 com Spring Cloud 2025.1.4 (a linha Spring Cloud ainda é construída sobre o Boot 4.0; o Gateway WebMVC foi verificado com os testes da S1).
