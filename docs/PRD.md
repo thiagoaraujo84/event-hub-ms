@@ -183,6 +183,15 @@ de casos adicionais pendentes está em `specs/006-registration-notifications/tas
 - O e-mail do destinatário é o **login** do usuário no Keycloak. Notificações resolve o destinatário pelo `participantId` (igual ao `sub` do JWT) consultando a Admin REST API do Keycloak (`GET /admin/realms/{realm}/users/{id}`), com uma service account própria de acesso somente leitura (role `view-users`). Os eventos NÃO carregam o e-mail.
 - Falha nessa consulta é tratada como falha de entrega (retry e DLQ) e NÃO afeta a inscrição.
 
+**Segundo incremento S6 (2026-11-12, spec 007):** `registration.created.v1` gera
+aviso somente em `WAITLISTED`. Criações `CONFIRMED` e `PENDING_PAYMENT` são
+reconhecidas sem entrega. `registration.cancelled.v1` gera aviso ao participante
+para os dois motivos do contrato. A confirmação continua em `confirmed`, inclusive
+após promoção gratuita. Os avisos registram acontecimentos independentes por
+`messageId`, com seus instantes e versões, e podem chegar fora de ordem. Não há
+supressão de aviso histórico por estado posterior. Pagamentos, expiração e avisos
+gerais continuam pendentes. Evidências em `specs/007-waitlist-cancellation-notifications/`.
+
 **Canal de entrega:** o canal real é fora de escopo; o serviço DEVE registrar a entrega (canal simulado), mantendo estado e tentativas persistidos.
 
 **Limitação:** os eventos trazem apenas identificadores e Notificações não replica atividades, então a mensagem não cita o nome da atividade (ADR-009).
@@ -531,7 +540,7 @@ Os testes automatizados de pagamento usam um **stub do Asaas** que dispara o web
 | RF05 | Inscrições | 005, 007 | T02, T16 | S2, S3 |
 | RF06 | Inscrições | 007, 009 | T08, T18, T27 | S2, S3 |
 | RF07 | Inscrições, Pagamentos, Keycloak | 004, 005, 006 | T03–T07, T15, T17, T22, T23, T25, T26, T31 | S4, S5 |
-| RF08 | Notificações, Keycloak | 003, 004, 008 | T09, T10, T24 | S6 (parcial: spec 006; demais avisos pendentes) |
+| RF08 | Notificações, Keycloak | 003, 004, 008 | T09, T10, T24 | S6 (parcial: specs 006 e 007; pagamentos e demais avisos pendentes) |
 | RF09 | Inscrições | 009 | T19 | S8 |
 | RF10 | Certificados | 009 | T20 | S9 |
 | RF11 | Relatórios | 003, 008 | T09 (isolamento), T13 | S10 |

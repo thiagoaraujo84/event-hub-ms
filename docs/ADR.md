@@ -520,6 +520,16 @@ O histórico de tentativas é persistido antes da leitura do perfil; quedas pode
 tentativas STARTED. O smoke Java–Python e a recuperação T09/T10/T24 deste incremento foram
 executados com serviços reais. Casos adicionais e demais avisos estão registrados na spec.
 
+**S6, segundo incremento (2026-11-12, spec 007):** a mesma fila recebe bindings
+exatos de `registration.created.v1` e `registration.cancelled.v1`. O consumidor
+valida payloads por tipo, reconhece created CONFIRMED/PENDING_PAYMENT sem efeito
+e entrega created WAITLISTED e cancelled. O registro simulado é distinguido por
+`event_type`, com deduplicação por mensagem. Avisos representam acontecimentos,
+não uma projeção do estado atual, e são processados mesmo fora de ordem. A versão
+e o instante original são preservados. A tabela existente comporta esses avisos
+sem migração. Cancelamento por ACTIVITY_CANCELLED é aceito conforme contrato,
+com demonstração do produtor correspondente dependente da S7.
+
 **Frontend:** Next.js 16.x (ADR-010) com exportação estática; Node.js 24 LTS no build (`node:24-alpine`) e npm com lockfile; HeroUI v3 sobre Tailwind CSS v4; `oidc-client-ts` + `react-oidc-context` (PKCE); testes com Vitest, Testing Library, MSW e Playwright (spec S12).
 
 **Bibliotecas de teste do Núcleo e do Gateway (S1, aprovadas):** `testcontainers-keycloak` 4.4.0 (Keycloak real nos testes de integração), `com.networknt:json-schema-validator` 2.0.1 (payloads de eventos contra `contracts/events/`; a 3.x usa Jackson 3 e conflita com o validador de OpenAPI), `swagger-request-validator-core` 3.0.0 (respostas HTTP contra `contracts/http/`, publicado hoje como `openapi-request-validator-core`) e o contêiner `zricethezav/gitleaks` em `scripts/check-secrets.sh`. Spring Boot 4.1.2 com Spring Cloud 2025.1.4 (a linha Spring Cloud ainda é construída sobre o Boot 4.0; o Gateway WebMVC foi verificado com os testes da S1).

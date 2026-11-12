@@ -2,7 +2,7 @@ from datetime import datetime
 from typing import Annotated, Literal
 from uuid import UUID
 
-from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, StrictInt, field_validator
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, StrictInt, TypeAdapter, field_validator
 
 
 class Payload(BaseModel):
@@ -12,10 +12,9 @@ class Payload(BaseModel):
     participantId: UUID
 
 
-class Confirmation(BaseModel):
+class RegistrationEvent(BaseModel):
     model_config = ConfigDict(extra="ignore")
     messageId: UUID
-    type: Literal["registration.confirmed.v1"]
     occurredAt: AwareDatetime
     correlationId: UUID
     aggregateId: UUID
@@ -28,3 +27,28 @@ class Confirmation(BaseModel):
         if not isinstance(value, (str, datetime)):
             raise ValueError("occurredAt must be an RFC3339 timestamp")
         return value
+
+
+class Confirmation(RegistrationEvent):
+    type: Literal["registration.confirmed.v1"]
+
+
+class CreatedPayload(Payload):
+    status: Literal["WAITLISTED", "PENDING_PAYMENT", "CONFIRMED"]
+
+
+class Created(RegistrationEvent):
+    type: Literal["registration.created.v1"]
+    payload: CreatedPayload
+
+
+class CancelledPayload(Payload):
+    reason: Literal["PARTICIPANT_REQUEST", "ACTIVITY_CANCELLED"]
+
+
+class Cancelled(RegistrationEvent):
+    type: Literal["registration.cancelled.v1"]
+    payload: CancelledPayload
+
+
+registration_event = TypeAdapter(Annotated[Confirmation | Created | Cancelled, Field(discriminator="type")])

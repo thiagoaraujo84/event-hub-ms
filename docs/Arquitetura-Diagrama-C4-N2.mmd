@@ -11,7 +11,7 @@ flowchart TB
         core["Núcleo<br>Java / Spring Boot<br>Eventos, atividades, organizações<br>e vínculo organizador↔organização<br>(Outbox)"]
         registrations["Inscrições<br>Java / Spring Boot<br>Vagas, reservas, estados, lista de espera,<br>check-in e Saga de pagamento<br>(Outbox)"]
         payments["Pagamentos<br>Java / Spring Boot<br>Tentativas e integração Asaas<br>(Outbox)"]
-        notifications["Notificações<br>Python / FastAPI<br>S6 inicial: confirmação simulada<br>Saúde interna /health"]
+        notifications["Notificações<br>Python / FastAPI<br>S6 parcial: confirmação, espera e cancelamento<br>Canal simulado; saúde interna /health"]
         certificates["Certificados<br>Python / FastAPI<br>Elegibilidade e emissão"]
         reports["Relatórios<br>Python / FastAPI<br>Indicadores e projeções"]
   end
@@ -44,7 +44,7 @@ flowchart TB
     rabbit -- "payment.requested / registration.cancelled / registration.expired" --> payments
     notifications -- "Admin API: e-mail (login) por userId (service account)" --> keycloak
     payments -- "Admin API: nome, CPF/CNPJ e endereço por userId (service account)" --> keycloak
-    rabbit -- "S6 inicial: registration.confirmed.v1; demais avisos do catálogo pendentes" --> notifications
+    rabbit -- "S6 parcial: registration.confirmed/created(WAITLISTED)/cancelled.v1" --> notifications
     rabbit -- "activity.* / registration.checked-in" --> certificates
     rabbit -- "event.* / activity.* / organization.member-* / registration.* / payment.*" --> reports
     rabbit -- "activity.capacity-conflict" --> reports

@@ -6,12 +6,13 @@ from pydantic import ValidationError
 
 from .keycloak import ResolutionError
 from .logging_config import context, log
-from .schemas import Confirmation
+from .schemas import Created, registration_event
 
 EXCHANGE = "registrations.events"
 QUEUE = "notifications.registrations"
 DLQ = QUEUE + ".dlq"
 ROUTING_KEY = "registration.confirmed.v1"
+ROUTING_KEYS = (ROUTING_KEY, "registration.created.v1", "registration.cancelled.v1")
 
 
 def next_destination(attempt):
@@ -23,7 +24,8 @@ def next_destination(attempt):
 async def declare_topology(channel, delays):
     exchange = await channel.declare_exchange(EXCHANGE, aio_pika.ExchangeType.TOPIC, durable=True)
     queue = await channel.declare_queue(QUEUE, durable=True)
-    await queue.bind(exchange, ROUTING_KEY)
+    for routing_key in ROUTING_KEYS:
+        await queue.bind(exchange, routing_key)
     for index, delay in enumerate(delays, 1):
         await channel.declare_queue(
             f"{QUEUE}.retry.{index}",
@@ -49,14 +51,14 @@ class Consumer:
             try:
                 retry_index = message.headers.get("x-attempt", 0)
                 destination = next_destination(retry_index)
-                event = Confirmation.model_validate_json(message.body)
+                event = registration_event.validate_json(message.body)
                 if (
                     event.aggregateId != event.payload.registrationId
                     or str(event.messageId) != message.message_id
                 ):
                     raise ValueError("INVALID_MESSAGE_ID")
                 # TTL queues return via the default exchange: routing key becomes the main queue name.
-                if message.routing_key not in (ROUTING_KEY, QUEUE):
+                if message.routing_key not in (event.type, QUEUE):
                     raise ValueError("UNSUPPORTED_ROUTING_KEY")
             except (ValidationError, ValueError, TypeError):
                 log.warning("Mensagem inválida encaminhada à DLQ")
@@ -71,6 +73,10 @@ class Consumer:
                     "type": event.type,
                 }
             )
+            if isinstance(event, Created) and event.payload.status != "WAITLISTED":
+                log.info("Criação reconhecida sem aviso para este estado")
+                await message.ack()
+                return
             try:
                 await self.service.process(event, retry_index)
             except ResolutionError:
