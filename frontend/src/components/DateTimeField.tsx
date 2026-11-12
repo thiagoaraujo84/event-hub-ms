@@ -1,7 +1,8 @@
 "use client";
 
-import { DateField, FieldError, Label } from "@heroui/react";
+import { DateField, Label } from "@heroui/react";
 import type { ZonedDateTime } from "@internationalized/date";
+import { FieldMessage } from "./fields";
 import { fromRfc3339, placeholderNow, toRfc3339 } from "@/lib/datetime";
 
 /**
@@ -38,7 +39,7 @@ export function DateTimeField({
         <DateField.Group fullWidth>
           <DateField.Input>{(segment) => <DateField.Segment segment={segment} />}</DateField.Input>
         </DateField.Group>
-        <FieldError />
+        <FieldMessage />
       </DateField>
     </div>
   );
