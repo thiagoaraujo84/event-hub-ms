@@ -1,0 +1,59 @@
+name: Notifications CI
+
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/notifications-ci.yml'
+      - 'notifications/**'
+      - 'contracts/**'
+      - 'scripts/s6-contract-check.py'
+  push:
+    branches: [develop, main]
+    paths:
+      - '.github/workflows/notifications-ci.yml'
+      - 'notifications/**'
+      - 'contracts/**'
+      - 'scripts/s6-contract-check.py'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: notifications-ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  python:
+    name: Python tests and style
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: notifications
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+
+      - name: Install uv and Python
+        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        with:
+          version: '0.13.6'
+          python-version: '3.13'
+          enable-cache: false
+
+      - name: Install locked dependencies
+        run: uv sync --locked
+
+      - name: Check Python style
+        run: uv run --frozen ruff check . ../scripts/s6-contract-check.py
+
+      - name: Check Python formatting
+        run: uv run --frozen ruff format --check . ../scripts/s6-contract-check.py
+
+      - name: Verify Docker is available
+        run: docker info > /dev/null
+
+      - name: Run tests with real dependencies
+        run: uv run --frozen pytest --integration -q --tb=short
