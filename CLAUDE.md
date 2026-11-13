@@ -14,8 +14,16 @@ Infraestrutura local: `cp .env.example .env && docker compose up -d --build --wa
 
 ## Fonte de verdade
 
-S6 parcial em desenvolvimento: `notifications/` (Python 3.13, FastAPI, aio-pika,
-SQLAlchemy/Alembic). Consome apenas `registration.confirmed.v1`, registra entrega simulada,
+Segundo incremento S6 em `feature/007-waitlist-cancellation-notifications`, sobre
+o código do PR #27. Consome também `registration.created.v1` (aviso somente em
+WAITLISTED) e `registration.cancelled.v1`. Criações nos demais estados válidos
+recebem ACK sem entrega. Avisos históricos são independentes por messageId,
+inclusive fora de ordem. Spec e evidências em `specs/007-waitlist-cancellation-notifications/`.
+Aceite Java–Python dos três avisos: `python scripts/s6-contract-check.py --notices`
+no ambiente Python de notifications, com stack Compose atualizada.
+
+Primeira entrega da S6 (spec 006): `notifications/` (Python 3.13, FastAPI, aio-pika,
+SQLAlchemy/Alembic). Seu escopo inicial consumia apenas `registration.confirmed.v1`, com entrega simulada,
 tentativas e deduplicação no banco próprio; `/health` é interno. Comandos em `notifications/`:
 `uv sync --frozen`, `uv run --frozen pytest`, `uv run --frozen ruff check .`,
 `uv run --frozen pytest --integration` (Docker obrigatório). Smoke Java–Python e recuperação

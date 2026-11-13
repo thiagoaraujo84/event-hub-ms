@@ -4,6 +4,7 @@ Uses an exclusive, temporary inspection queue; never changes user queues or bind
 Requires the local stack and the notifications development dependencies.
 """
 
+import argparse
 import asyncio
 import json
 import os
@@ -17,7 +18,7 @@ from jsonschema import Draft202012Validator, FormatChecker
 ROOT = Path(__file__).resolve().parents[1]
 
 
-async def main():
+async def main(notices=False):
     env = os.environ.copy()
     for line in (ROOT / ".env").read_text(encoding="utf-8-sig").splitlines():
         if line and not line.startswith("#") and "=" in line:
@@ -26,13 +27,22 @@ async def main():
     connection = await aio_pika.connect(
         host="127.0.0.1", port=5672, login=env["RABBITMQ_USER"], password=env["RABBITMQ_PASSWORD"], timeout=5
     )
-    schema = json.loads((ROOT / "contracts/events/registration.confirmed.v1.json").read_text())
-    validator = Draft202012Validator(schema, format_checker=FormatChecker())
+    event_types = ["registration.confirmed.v1"]
+    if notices:
+        event_types += ["registration.created.v1", "registration.cancelled.v1"]
+    validators = {
+        event_type: Draft202012Validator(
+            json.loads((ROOT / f"contracts/events/{event_type}.json").read_text()),
+            format_checker=FormatChecker(),
+        )
+        for event_type in event_types
+    }
     async with connection:
         channel = await connection.channel()
         exchange = await channel.get_exchange("registrations.events")
         queue = await channel.declare_queue(exclusive=True, auto_delete=True)
-        await queue.bind(exchange, "registration.confirmed.v1")
+        for event_type in event_types:
+            await queue.bind(exchange, event_type)
         command = [
             "docker",
             "compose",
@@ -48,7 +58,7 @@ async def main():
             "python",
             "-m",
             "eventhub_notifications.smoke",
-            "--promotion",
+            "--notices" if notices else "--promotion",
         ]
         result = await asyncio.to_thread(
             subprocess.run, command, cwd=ROOT, env=env, capture_output=True, text=True, timeout=90
@@ -58,7 +68,8 @@ async def main():
         registration_id = re.search(r"registrationId=([0-9a-f-]{36})", result.stdout).group(1)
         found = False
         count = 0
-        for _ in range(10):
+        observed = set()
+        for _ in range(30):
             message = await queue.get(fail=False, timeout=5)
             if message is None:
                 if found:
@@ -66,7 +77,8 @@ async def main():
                 await asyncio.sleep(0.2)
                 continue
             event = json.loads(message.body)
-            validator.validate(event)
+            validators[event["type"]].validate(event)
+            observed.add(event["type"])
             assert str(event["messageId"]) == message.message_id
             assert not {"email", "cpfCnpj", "address", "firstName", "lastName"}.intersection(event["payload"])
             count += 1
@@ -74,6 +86,7 @@ async def main():
                 found = True
             await message.ack()
         assert found, "actual promoted registration confirmation must validate against the JSON Schema"
+        assert observed == set(event_types)
         print(
             f"OK: {count} mensagens Java validadas no schema; promoção com entrega única; "
             f"registrationId={registration_id}"
@@ -81,9 +94,12 @@ async def main():
 
 
 if __name__ == "__main__":
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--notices", action="store_true")
+    args = parser.parse_args()
     factory = asyncio.SelectorEventLoop if os.name == "nt" else asyncio.new_event_loop
     try:
-        asyncio.run(main(), loop_factory=factory)
+        asyncio.run(main(args.notices), loop_factory=factory)
     except Exception:
         print("FALHA: contrato real ou promoção não validado; conteúdo sensível omitido")
         raise SystemExit(1) from None

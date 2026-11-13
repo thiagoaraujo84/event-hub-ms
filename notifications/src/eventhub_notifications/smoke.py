@@ -19,7 +19,49 @@ from .db import make_engine
 from .models import attempt, delivery, processed
 
 
-async def run(*, create_only=False, promotion=False):
+async def wait_for_notice(settings, registration_id, event_type, correlation_id=None):
+    from uuid import UUID
+
+    engine = make_engine(settings)
+    try:
+        for _ in range(30):
+            async with engine.connect() as conn:
+                rows = (
+                    (
+                        await conn.execute(
+                            sa.select(delivery).where(
+                                delivery.c.registration_id == UUID(registration_id),
+                                delivery.c.event_type == event_type,
+                            )
+                        )
+                    )
+                    .mappings()
+                    .all()
+                )
+                if rows and rows[0]["state"] == "DELIVERED":
+                    assert len(rows) == 1
+                    row = rows[0]
+                    if correlation_id is not None:
+                        assert str(row["correlation_id"]) == correlation_id
+                    assert await conn.scalar(
+                        sa.select(processed.c.message_id).where(processed.c.message_id == row["message_id"])
+                    )
+                    assert (
+                        await conn.scalar(
+                            sa.select(sa.func.count())
+                            .select_from(attempt)
+                            .where(attempt.c.message_id == row["message_id"], attempt.c.result == "SUCCEEDED")
+                        )
+                        == 1
+                    )
+                    return
+            await asyncio.sleep(1)
+        raise AssertionError("notification delivery timeout")
+    finally:
+        await engine.dispose()
+
+
+async def run(*, create_only=False, promotion=False, notices=False):
     settings = Settings.from_env()
     kc = settings.keycloak_base_url
     realm = settings.keycloak_realm
@@ -115,6 +157,7 @@ async def run(*, create_only=False, promotion=False):
             {"Idempotency-Key": "s6-" + str(uuid4()), "X-Correlation-Id": correlation_id},
         )
         assert registration["status"] == "CONFIRMED"
+        original_registration_id = registration["id"]
         if promotion:
             # Create only fictional test data; do not change roles/credentials of existing seed users.
             seed = await http.get(
@@ -156,6 +199,9 @@ async def run(*, create_only=False, promotion=False):
                 {"Idempotency-Key": "s6-" + str(uuid4())},
             )
             assert waiting["status"] == "WAITLISTED"
+            if notices:
+                await wait_for_notice(settings, waiting["id"], "registration.created.v1")
+                await wait_for_notice(settings, original_registration_id, "registration.confirmed.v1")
             # Cancelling the first fictional registration produces promoted + confirmed for the waiting one.
             correlation_id = str(uuid4())
             cancelled = await post(
@@ -168,6 +214,10 @@ async def run(*, create_only=False, promotion=False):
             response.raise_for_status()
             registration = response.json()
             assert registration["status"] == "CONFIRMED"
+            if notices:
+                await wait_for_notice(
+                    settings, original_registration_id, "registration.cancelled.v1", correlation_id
+                )
         if create_only:
             print(
                 json.dumps(
@@ -189,6 +239,7 @@ async def run(*, create_only=False, promotion=False):
                         await conn.execute(
                             sa.select(delivery.c.message_id, delivery.c.correlation_id).where(
                                 delivery.c.registration_id == UUID(registration["id"]),
+                                delivery.c.event_type == "registration.confirmed.v1",
                                 delivery.c.state == "DELIVERED",
                             )
                         )
@@ -202,7 +253,10 @@ async def run(*, create_only=False, promotion=False):
                             await conn.scalar(
                                 sa.select(sa.func.count())
                                 .select_from(delivery)
-                                .where(delivery.c.registration_id == UUID(registration["id"]))
+                                .where(
+                                    delivery.c.registration_id == UUID(registration["id"]),
+                                    delivery.c.event_type == "registration.confirmed.v1",
+                                )
                             )
                             == 1
                         )
@@ -221,6 +275,18 @@ async def run(*, create_only=False, promotion=False):
                             f"registrationId={registration['id']} "
                             f"correlationId={correlation_id}"
                         )
+                        if notices:
+                            types = set(
+                                (
+                                    await conn.execute(
+                                        sa.select(delivery.c.event_type).where(
+                                            delivery.c.registration_id == UUID(registration["id"])
+                                        )
+                                    )
+                                ).scalars()
+                            )
+                            assert types == {"registration.created.v1", "registration.confirmed.v1"}
+                            print("OK: espera, cancelamento e confirmação após promoção persistidos")
                         break
                 await asyncio.sleep(1)
             else:
@@ -233,9 +299,12 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Smoke integrado da confirmação de inscrição")
     parser.add_argument("--create-only", action="store_true", help="Cria inscrição sem esperar o aviso")
     parser.add_argument("--promotion", action="store_true", help="Confirma após promoção da lista de espera")
+    parser.add_argument("--notices", action="store_true", help="Valida avisos de espera e cancelamento")
     args = parser.parse_args()
     try:
-        asyncio.run(run(create_only=args.create_only, promotion=args.promotion))
+        asyncio.run(
+            run(create_only=args.create_only, promotion=args.promotion or args.notices, notices=args.notices)
+        )
     except Exception:
         # Never render HTTP requests, responses, tokens or connection credentials.
         print("FALHA: smoke S6; consulte os estados e logs sanitizados do serviço")

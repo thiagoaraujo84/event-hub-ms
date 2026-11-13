@@ -17,6 +17,14 @@ Em caso de divergência entre documentos, o PRD define *o quê* o sistema faz e 
 
 ## Serviços
 
+**Segundo incremento da S6 em desenvolvimento:** na branch
+`feature/007-waitlist-cancellation-notifications`, os avisos simulados abrangem
+também entrada na lista de espera (`created` com `WAITLISTED`) e cancelamento.
+Escopo, política de ordenação e validação em
+[specs/007-waitlist-cancellation-notifications/spec.md](specs/007-waitlist-cancellation-notifications/spec.md).
+Aceite integrado dos novos avisos na raiz:
+`uv run --project notifications --frozen python scripts/s6-contract-check.py --notices`.
+
 **S6 parcial:** `notifications/` contém a primeira entrega Python, limitada a
 `registration.confirmed.v1`, com canal simulado. O fluxo Java–Python, recuperação, duplicatas
 e retry/DLQ foram verificados com serviços reais. Não representa conclusão integral de RF08. Plano e evidências:
