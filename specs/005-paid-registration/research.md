@@ -1,15 +1,14 @@
 # Research: Inscrição paga: cobrança e confirmação (S4)
 
-A stack, a Saga e os mecanismos estão fixados nos ADR-003, 005, 006, 007, 008 e 012, e a S2 e a S3 os implementaram em `registrations/`. Esta pesquisa decide o que esses documentos deixam em aberto para a S4. Não há `NEEDS CLARIFICATION` restante. Há **uma dependência nova a aprovar** (R10) e **uma decisão de organização de código que contraria um comentário do código** (R1); as duas estão marcadas.
+A stack, a Saga e os mecanismos estão fixados nos ADR-003, 005, 006, 007, 008 e 012, e a S2 e a S3 os implementaram em `registrations/`. Esta pesquisa decide o que esses documentos deixam em aberto para a S4. Não há `NEEDS CLARIFICATION` restante. As duas decisões que dependiam da equipe foram tomadas em 2026-11-11: a dependência nova `spring-boot-starter-oauth2-client` foi aprovada (R10) e a infraestrutura comum é extraída para `common/` na S4 (R1).
 
 Fonte externa conferida (Context7, documentação do Asaas, 2026-11-04): o evento de webhook traz `id` (identificador do evento, para deduplicação), `event` e `payment` (com `id`, `externalReference`, `invoiceUrl`); o token vem no cabeçalho `asaas-access-token`; `GET /v3/customers` e `GET /v3/payments` filtram por `externalReference` e respondem `{ data: [...] }`; `POST /v3/payments` devolve `id` e `invoiceUrl`; a chave de API vai no cabeçalho `access_token`.
 
-## R1. Código de infraestrutura de Pagamentos: terceira cópia agora, extração em `chore/` depois
+## R1. Código de infraestrutura de Pagamentos: extração para `common/` na S4 (decisão da equipe, 2026-11-11)
 
 - **Situação:** `OutboxWriter`, `OutboxPublisher`, `RabbitConfig`, `SecurityConfig` e `CurrentUser` de Inscrições têm o comentário `ponytail: cópia do Núcleo; extrair para um módulo common/ quando Pagamentos (S4) precisar do mesmo código`. A S4 é esse momento.
-- **Decisão:** Pagamentos recebe **cópias** dessas classes (e de `ConsumerRetry`, `ConsumerTopology`, `ProcessedEvents`, `CorrelationIdFilter`, `ProblemDetailHandler`, `ProblemException`), com o mesmo comportamento e os mesmos testes. A extração para `common/` vira uma branch `chore/` própria, logo depois do merge da S4, e os comentários passam a apontar para ela.
-- **Por quê:** a constituição separa `feature/*` (comportamento) de `chore/*` (manutenção sem mudança de comportamento). Extrair agora mexe em Núcleo e Inscrições e nos testes deles no mesmo PR que cria um serviço e a Saga, e uma regressão na outbox ficaria misturada com o fluxo pago. Com três cópias reais, a extração também fica mais fácil de desenhar (as diferenças entre os três são o nome da exchange e as regras de autorização).
-- **Alternativa:** extrair já na S4 (é o que os comentários dizem). Rejeitada pelo motivo acima. **Isto contraria uma decisão registrada no código; se a equipe preferir extrair dentro da S4, o plano muda só na Fundação (uma fase a mais, antes de Pagamentos).**
+- **Decisão:** extrair para o módulo Maven `common/`, dentro da S4 e antes de Pagamentos: `OutboxWriter`, `OutboxPublisher` (exchange por propriedade), `CorrelationIdFilter`, `ProblemException`, `ProblemDetailHandler`, a parte JWT do `SecurityConfig` (`JwtSecurity`), `ConsumerRetry`, `ConsumerTopology` e `ProcessedEvents` (fila e ligações por propriedade). Ficam por serviço: `RabbitConfig` (um bean), `CurrentUser` (formatos diferentes) e as regras de autorização. Rede de segurança: a lista de testes verdes de Núcleo e Inscrições antes e depois da extração; commits `refactor:` separados. Os comentários `ponytail: cópia do Núcleo...` saem. Emenda ao ADR-012.
+- **Alternativa rejeitada pela equipe em 2026-11-11 (era a recomendação original):** Pagamentos receberia cópias e a extração iria para uma branch `chore/` depois do merge. Motivo da recomendação: a constituição separa `feature/*` (comportamento) de `chore/*` (manutenção sem mudança de comportamento). Extrair agora mexe em Núcleo e Inscrições e nos testes deles no mesmo PR que cria um serviço e a Saga, e uma regressão na outbox ficaria misturada com o fluxo pago. Com três cópias reais, a extração também fica mais fácil de desenhar (as diferenças entre os três são o nome da exchange e as regras de autorização).
 
 ## R2. Criar inscrição paga em `RegistrationService.create`
 
@@ -42,7 +41,7 @@ Fonte externa conferida (Context7, documentação do Asaas, 2026-11-04): o event
 
 ## R5. Inscrições consome `payment.approved.v1` pela fila que já existe
 
-- **Decisão:** a fila `registrations.core` ganha uma ligação a mais, com a exchange `payments.events` e a chave `payment.approved.v1`. Inscrições declara `payments.events` (topic, durável), como já declara `core.events`, para não depender da ordem de subida. `CoreEventsListener.handle` ganha o caso `payment.approved.v1`, que delega a uma classe nova `PaymentResults` no pacote `registration`. Deduplicação por `messageId`, transação, MDC de `correlationId`, retry e DLQ são os da S2, sem código novo.
+- **Decisão:** a fila `registrations.core` ganha uma ligação a mais, com a exchange `payments.events` e a chave `payment.approved.v1`. A exchange `payments.events` é criada pelo provisionamento do broker (R17); Inscrições só liga a fila a ela, sem declará-la. `CoreEventsListener.handle` ganha o caso `payment.approved.v1`, que delega a uma classe nova `PaymentResults` no pacote `registration`. Deduplicação por `messageId`, transação, MDC de `correlationId`, retry e DLQ são os da S2, sem código novo.
 - **Por quê:** uma segunda fila exigiria generalizar `ConsumerRetry` e `ConsumerTopology`, hoje presos a uma fila só (constantes `QUEUE`, `DLQ`, `retryQueue`), para ganhar só isolamento entre fontes. O nome `registrations.core` fica impreciso; o comentário da topologia passa a dizer que é a fila de entrada de Inscrições. Renomear a fila é mudança de topologia em ambiente com dados; fica para a extração do R1, se valer.
 - **`PaymentResults.approve(registrationId, paymentId)`** (FR-006 a FR-008):
   1. `SELECT ... FROM registration WHERE id = :id FOR UPDATE`. Ausente: exceção, que leva ao retry e à DLQ (FR-007: não acontece em operação normal).
@@ -54,7 +53,7 @@ Fonte externa conferida (Context7, documentação do Asaas, 2026-11-04): o event
 ## R6. Topologia de Pagamentos
 
 - Exchange própria `payments.events` (topic, durável) para a outbox de Pagamentos.
-- Fila `payments.registrations`, ligada a `registrations.events` com `payment.requested.v1` e `registration.cancelled.v1`; filas de retry com TTL (`5s,30s,2m`, configurável) e DLQ `payments.registrations.dlq`, como em Inscrições. Pagamentos declara `registrations.events`.
+- Fila `payments.registrations`, ligada a `registrations.events` com `payment.requested.v1` e `registration.cancelled.v1`; filas de retry com TTL (`5s,30s,2m`, configurável) e DLQ `payments.registrations.dlq`, como em Inscrições. Pagamentos só liga a fila a `registrations.events`, criada pelo provisionamento (R17), sem declará-la.
 - **Um consumidor** (`concurrentConsumers = 1`, o padrão do Spring AMQP). Mantém serial a criação de clientes do mesmo participante (R7). `ponytail:` no listener, com o teto e a saída (bloqueio consultivo por participante se a concorrência subir).
 - Ordem de chegada entre `payment.requested.v1` e `registration.cancelled.v1` da mesma inscrição não é garantida (o retry reordena); por isso o cancelamento de inscrição desconhecida deixa um `CANCELLED` (R8).
 
@@ -98,9 +97,9 @@ Fonte externa conferida (Context7, documentação do Asaas, 2026-11-04): o event
 - **Aprovações simultâneas** (`PAYMENT_CONFIRMED` e `PAYMENT_RECEIVED` com `id`s diferentes): as duas passam do passo 3; a segunda espera o bloqueio do passo 5 e vê `APPROVED` (FR-024).
 - **Correlação no log do webhook:** o `CorrelationIdFilter` cria um `correlationId` para a requisição; ao achar o pagamento, o serviço troca o MDC pelo `correlationId` dele, então as linhas do processamento trazem o do pedido original (US7, cenário 2).
 
-## R10. Leitura do cadastro no Keycloak — **dependência a aprovar**
+## R10. Leitura do cadastro no Keycloak — dependência aprovada em 2026-11-11
 
-- **Decisão recomendada:** `spring-boot-starter-oauth2-client` (versão do BOM do Spring Boot 4.1, sem versão no POM) para obter e renovar o token de client credentials do cliente `payments-service`, ligado ao `RestClient` pelo `OAuth2ClientHttpRequestInterceptor` do Spring Security. A leitura é `GET {KEYCLOAK_URL}/admin/realms/eventhub/users/{participantId}`; o código lê `firstName`, `lastName` e os atributos `cpfCnpj`, `postalCode`, `address`, `addressNumber`, `province`, e monta o pedido de cliente ao Asaas em memória.
+- **Decisão (aprovada em 2026-11-11):** `spring-boot-starter-oauth2-client` (versão do BOM do Spring Boot 4.1, sem versão no POM) para obter e renovar o token de client credentials do cliente `payments-service`, ligado ao `RestClient` pelo `OAuth2ClientHttpRequestInterceptor` do Spring Security. A leitura é `GET {KEYCLOAK_URL}/admin/realms/eventhub/users/{participantId}`; o código lê `firstName`, `lastName` e os atributos `cpfCnpj`, `postalCode`, `address`, `addressNumber`, `province`, e monta o pedido de cliente ao Asaas em memória.
 - **Por quê:** é o mesmo ecossistema já usado (Spring Security), cuida de cache e expiração do token e evita escrever o fluxo OAuth à mão. Exige emendar o ADR-012 (biblioteca nova) e aprovação prévia (regra do projeto: perguntar antes de instalar).
 - **Alternativas:** (a) pedir o token à mão a cada criação de cobrança, com `RestClient` (sem dependência nova; um pedido de token a mais por cobrança, aceitável no protótipo, `ponytail:` com o teto); é a saída se a dependência não for aprovada. (b) `keycloak-admin-client` (acopla a versão do cliente à do servidor 26.5 e traz RESTEasy; pesado para um `GET`).
 - **Privacidade (FR-015):** o perfil vive só no escopo do método; nenhum `toString` do registro com os dados (record com `toString` sobrescrito), nenhum log do corpo, nenhuma coluna. A service account já tem só `view-users` (realm versionado).
@@ -182,7 +181,6 @@ PostgreSQL, RabbitMQ e Keycloak reais em contêiner, tokens reais, stub do Asaas
 - **Mensagem na DLQ de Pagamentos:** cobrança nunca criada (inscrição presa em `PENDING_PAYMENT` até a S5) ou cobrança não removida depois de um cancelamento que esgotou as tentativas (cobrança pagável órfã, que vai cair no `late_payment_ignored`). ERROR no log; reprocessamento manual da DLQ. A S5 fecha o primeiro caso com `FAILED`.
 - **Fila de Inscrições com dois papéis (R5):** nome impreciso, sem efeito funcional.
 - **Stub diferente do Asaas real:** o Sandbox só é exercitado na demonstração (risco aceito no spec).
-- **Dependência pendente (R10)** e **divergência com o comentário do R1:** decisões da equipe antes de `/speckit-tasks`.
 - **Credencial do broker por serviço (R17):** muda o Núcleo e Inscrições, já entregues; a rede de segurança são os testes deles, que passam a rodar com o usuário restrito.
 
 ## R17. Usuários do broker por serviço (FR-034, clarificação 2026-11-05)
@@ -203,3 +201,15 @@ PostgreSQL, RabbitMQ e Keycloak reais em contêiner, tokens reais, stub do Asaas
 - **Testes:** o mesmo script de provisionamento roda no contêiner RabbitMQ do Testcontainers (`execInContainer`), e os ITs de cada serviço conectam com o usuário restrito, para que permissão faltando quebre o teste. Um IT por serviço prova a recusa: publicar na exchange de outro serviço e na exchange padrão fecha o canal com `ACCESS_REFUSED` (SC-009).
 - **Alternativa:** arquivo de definições (`load_definitions`) com usuários e permissões. Rejeitada: exige `password_hash` no repositório. Outra: manter a exchange padrão no retry e confiar só nas regex de exchange. Rejeitada: `amq.default` anula o isolamento.
 
+## R18. Modelo de ameaças do fluxo pago
+
+| Ameaça | Controle | Requisito ou risco |
+|---|---|---|
+| Webhook forjado aprova pagamento | token em tempo constante; aprovação só depois de consultar a cobrança no provedor | FR-021, FR-023 |
+| Token do webhook vazado | a consulta ao provedor impede aprovar sem pagamento; o efeito máximo são consultas e linhas de `webhook_event` | FR-023; Edge Case "Token do webhook vazado" |
+| Força bruta do token | token de pelo menos 32 caracteres; WARN por tentativa | FR-032; risco aceito (sem limite de taxa) |
+| `payment.approved.v1` forjado no broker | usuário por serviço, sem `amq.default`; só Pagamentos publica em `payments.events` | FR-034; risco aceito (vazamento da credencial de Pagamentos ou de administração) |
+| Enumeração de pagamentos alheios | 404 sem distinguir alheio de desconhecido; recusas na ordem 401, 403, 400, 404 | FR-020 |
+| Dados pessoais vazando | só nome, CPF/CNPJ e endereço, e só ao Asaas; nada em banco, logs, eventos, retry ou DLQ | FR-015, FR-031, SC-005 |
+| Cobrança pagável órfã | bloqueio da linha (R7) e remoção ao consumir o cancelamento | FR-026, SC-006; risco aceito (remoção esgotada na DLQ) |
+| Chamada à produção do provedor | Pagamentos não sobe com o host de produção | FR-032 |

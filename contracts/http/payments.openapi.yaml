@@ -37,6 +37,11 @@ paths:
         '400': { $ref: '#/components/responses/ValidationError' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
+        '500':
+          description: Falha interna (problema genérico, sem detalhe de infraestrutura)
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
         '404':
           description: Inscrição desconhecida de Pagamentos ou de outro participante, sem distinguir (type .../problems/not-found)
           content:
@@ -57,6 +62,7 @@ paths:
         e PAYMENT_DELETED até a S5), cobrança desconhecida e pagamento fora de CHARGE_CREATED.
         Corpo ilegível (não é JSON, sem `id` ou `event`, ou PAYMENT_CONFIRMED/PAYMENT_RECEIVED sem `payment.id`): 400, nada persistido,
         log sem o corpo; o Asaas reenvia e, após 15 falhas consecutivas, pausa a fila, que guarda os eventos por até 14 dias.
+        O corpo é lido como JSON seja qual for o Content-Type; `id` com mais de 200 caracteres ou `event` com mais de 100 também é 400.
         Campos desconhecidos são ignorados. O token é verificado antes do corpo: token ausente, vazio ou errado é sempre 401.
       security: []
       parameters:
@@ -146,8 +152,8 @@ components:
       description: Subconjunto lido do evento do Asaas; os demais campos são ignorados (o Asaas acrescenta campos sem aviso).
       required: [id, event]
       properties:
-        id: { type: string, minLength: 1, description: Identificador do evento, usado na deduplicação }
-        event: { type: string, examples: [PAYMENT_CONFIRMED, PAYMENT_RECEIVED] }
+        id: { type: string, minLength: 1, maxLength: 200, description: Identificador do evento, usado na deduplicação }
+        event: { type: string, maxLength: 100, examples: [PAYMENT_CONFIRMED, PAYMENT_RECEIVED] }
         payment:
           type: object
           required: [id]
