@@ -68,7 +68,7 @@ uv run --frozen pytest --integration        # exige Docker; dependências reais 
 A automação [Notifications CI](.github/workflows/notifications-ci.yml) executa Ruff,
 verificação de formatação e a suíte Python com PostgreSQL, RabbitMQ e Keycloak de
 teste em um runner Ubuntu 24.04 do GitHub. Roda em PRs com alterações no serviço,
-nos contratos, no roteiro de contratos ou no próprio workflow, e após pushes
+nos contratos, no roteiro de contratos, no provisionamento do RabbitMQ ou no próprio workflow, e após pushes
 relevantes em `develop` e `main`. Usa Python 3.13, uv 0.13.6 e o lockfile do serviço.
 Cada execução tem limite de 15 minutos, e uma atualização do mesmo PR cancela a
 execução anterior. As credenciais fictícias são criadas pelos testes. O resultado

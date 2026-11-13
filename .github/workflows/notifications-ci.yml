@@ -7,6 +7,7 @@ on:
       - 'notifications/**'
       - 'contracts/**'
       - 'scripts/s6-contract-check.py'
+      - 'infra/rabbitmq/provision.sh'
   push:
     branches: [develop, main]
     paths:
@@ -14,6 +15,7 @@ on:
       - 'notifications/**'
       - 'contracts/**'
       - 'scripts/s6-contract-check.py'
+      - 'infra/rabbitmq/provision.sh'
 
 permissions:
   contents: read
