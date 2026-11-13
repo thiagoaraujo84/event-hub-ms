@@ -26,10 +26,14 @@ class RegistrationRepository {
     record LockedRegistration(Registration registration, long version) {
     }
 
-    private static final RowMapper<Registration> MAPPER = (rs, n) -> new Registration(
-            rs.getObject("id", UUID.class), rs.getObject("activity_id", UUID.class),
-            RegistrationStatus.valueOf(rs.getString("status")),
-            rs.getObject("created_at", OffsetDateTime.class).toInstant());
+    /** O prazo fica gravado depois de PENDING_PAYMENT (histórico), mas só é mostrado nele. */
+    private static final RowMapper<Registration> MAPPER = (rs, n) -> {
+        var status = RegistrationStatus.valueOf(rs.getString("status"));
+        var expiresAt = rs.getObject("expires_at", OffsetDateTime.class);
+        return new Registration(rs.getObject("id", UUID.class), rs.getObject("activity_id", UUID.class), status,
+                rs.getObject("created_at", OffsetDateTime.class).toInstant(),
+                status == RegistrationStatus.PENDING_PAYMENT && expiresAt != null ? expiresAt.toInstant() : null);
+    };
 
     private final JdbcClient jdbc;
 
@@ -51,7 +55,7 @@ class RegistrationRepository {
 
     Optional<Registration> findByKey(UUID participantId, String idempotencyKey) {
         return jdbc.sql("""
-                SELECT id, activity_id, status, created_at FROM registration
+                SELECT id, activity_id, status, created_at, expires_at FROM registration
                 WHERE participant_id = :participant AND idempotency_key = :key
                 """)
                 .param("participant", participantId).param("key", idempotencyKey)
@@ -98,7 +102,7 @@ class RegistrationRepository {
 
     /** Relê a inscrição com bloqueio; só depois do bloqueio da atividade. */
     LockedRegistration lockRegistration(UUID id) {
-        return jdbc.sql("SELECT id, activity_id, status, created_at, version FROM registration WHERE id = :id FOR UPDATE")
+        return jdbc.sql("SELECT id, activity_id, status, created_at, expires_at, version FROM registration WHERE id = :id FOR UPDATE")
                 .param("id", id)
                 .query((rs, n) -> new LockedRegistration(MAPPER.mapRow(rs, n), rs.getLong("version")))
                 .single();
@@ -112,6 +116,18 @@ class RegistrationRepository {
                 WHERE id = :id
                 """)
                 .param("id", id).update();
+    }
+
+    /**
+     * A inscrição recém-inserida vira PENDING_PAYMENT (versão 1: só `created`), com o prazo da reserva paga; a vaga já
+     * foi reservada na mesma transação (FR-002).
+     */
+    void markPendingPayment(UUID id, Instant expiresAt) {
+        jdbc.sql("""
+                UPDATE registration SET status = 'PENDING_PAYMENT', expires_at = :e, version = 1, updated_at = now()
+                WHERE id = :id
+                """)
+                .param("e", java.sql.Timestamp.from(expiresAt)).param("id", id).update();
     }
 
     /** Devolve a nova versão. */
@@ -134,12 +150,12 @@ class RegistrationRepository {
     }
 
     Optional<Registration> findOwned(UUID id, UUID participantId) {
-        return jdbc.sql("SELECT id, activity_id, status, created_at FROM registration WHERE id = :id AND participant_id = :participant")
+        return jdbc.sql("SELECT id, activity_id, status, created_at, expires_at FROM registration WHERE id = :id AND participant_id = :participant")
                 .param("id", id).param("participant", participantId).query(MAPPER).optional();
     }
 
     List<Registration> listByParticipant(UUID participantId) {
-        return jdbc.sql("SELECT id, activity_id, status, created_at FROM registration WHERE participant_id = :participant ORDER BY created_at DESC")
+        return jdbc.sql("SELECT id, activity_id, status, created_at, expires_at FROM registration WHERE participant_id = :participant ORDER BY created_at DESC")
                 .param("participant", participantId).query(MAPPER).list();
     }
 }

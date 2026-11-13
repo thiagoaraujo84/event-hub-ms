@@ -14,8 +14,10 @@ echo "== gitleaks (histórico completo) =="
 docker run --rm -v "$PWD:/repo" zricethezav/gitleaks:latest git /repo --config /repo/.gitleaks.toml --redact --no-banner || fail=1
 
 echo "== logs do Compose =="
-logs="$(docker compose logs --no-color core gateway registrations 2>/dev/null || true)"
-patterns=("@eventhub.local" "52998224725" "11144477735" "39053344705" "12345678909")
+logs="$(docker compose logs --no-color core gateway registrations payments asaas-stub rabbitmq-init 2>/dev/null || true)"
+# CPFs e endereço dos usuários de seed e do smoke; segredos do .env (inclui ASAAS_*, PAYMENTS_CLIENT_SECRET e
+# as senhas do broker por serviço, *_RABBITMQ_PASSWORD)
+patterns=("@eventhub.local" "52998224725" "11144477735" "39053344705" "12345678909" "Avenida Paulista" "Rua A")
 if [ -f .env ]; then
   while IFS='=' read -r key value; do
     case "$key" in

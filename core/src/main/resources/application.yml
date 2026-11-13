@@ -48,3 +48,7 @@ logging:
     json:
       add:
         service: core
+
+eventhub:
+  outbox:
+    exchange: core.events

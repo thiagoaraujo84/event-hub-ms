@@ -19,8 +19,6 @@ import eventhub.registrations.support.IntegrationTestBase;
 @TestPropertySource(properties = "eventhub.outbox.poll-interval=200ms")
 class OutboxSchedulerIT extends IntegrationTestBase {
 
-    @Autowired
-    AmqpAdmin admin;
 
     @Test
     void scheduledPublisherDrainsPendingRows() {

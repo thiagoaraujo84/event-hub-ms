@@ -19,7 +19,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.amqp.core.MessageBuilder;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 
-import eventhub.registrations.outbox.OutboxWriter;
+import eventhub.common.outbox.OutboxWriter;
 import eventhub.registrations.support.ContractValidators;
 import eventhub.registrations.support.IntegrationTestBase;
 import eventhub.registrations.support.Participants;
@@ -115,6 +115,63 @@ class CapacityIncreasePromotionIT extends IntegrationTestBase {
         for (var e : confirmed) {
             assertThat(e.get("correlationId").asString()).isEqualTo(correlation.toString());
         }
+    }
+
+    /** Atividade paga de capacidade 1 com fila: o participante de seed em PENDING_PAYMENT e {@code waiting} na fila. */
+    private List<UUID> paidFullWithQueue(UUID activity, Instant closesAt, int waiting) {
+        publishActivity("activity.published.v1", activity, 1, "50.00", hoursAgo(1), closesAt, 1, true);
+        registered(token("participant"), activity, "PENDING_PAYMENT");
+        var queue = new java.util.ArrayList<UUID>();
+        for (int i = 0; i < waiting; i++) {
+            queue.add(registered(Participants.token(i), activity, "WAITLISTED"));
+        }
+        return queue;
+    }
+
+    @Test
+    void anIncreaseInAPaidActivityPromotesToPendingPaymentWithAChargeRequestEach() {
+        var activity = UUID.randomUUID();
+        var closesAt = inDays(1);
+        var queue = paidFullWithQueue(activity, closesAt, 3);
+        var requestsBefore = outboxEnvelopes("payment.requested.v1").size();
+        var correlation = UUID.randomUUID();
+
+        update(activity, 2, activityPayload(activity, 3, "50.00", hoursAgo(1), closesAt, true), correlation);
+
+        assertThat(status(queue.get(0))).isEqualTo("PENDING_PAYMENT");
+        assertThat(status(queue.get(1))).isEqualTo("PENDING_PAYMENT");
+        assertThat(queue(activity)).containsExactly(queue.get(2));
+        assertThat(reserved(activity)).isEqualTo(3);
+        var requests = outboxEnvelopes("payment.requested.v1").subList(requestsBefore, requestsBefore + 2);
+        assertThat(requests).extracting(e -> e.get("aggregateId").asString())
+                .containsExactly(queue.get(0).toString(), queue.get(1).toString());
+        var promoted = outboxEnvelopes("registration.promoted.v1");
+        assertThat(promoted).hasSize(2);
+        for (var e : promoted) {
+            ContractValidators.assertValidEvent("registration.promoted.v1", e);
+            assertThat(e.get("payload").get("status").asString()).isEqualTo("PENDING_PAYMENT");
+        }
+        for (var e : requests) {
+            ContractValidators.assertValidEvent("payment.requested.v1", e);
+            assertThat(e.get("correlationId").asString()).isEqualTo(correlation.toString());
+        }
+        assertThat(jdbc.sql("SELECT count(*) FROM outbox WHERE type = 'registration.confirmed.v1'").query(Long.class)
+                .single()).isZero();
+    }
+
+    @Test
+    void anIncreaseInAPaidActivityAfterTheWindowClosesPromotesNoOne() {
+        var activity = UUID.randomUUID();
+        var closesAt = inDays(1);
+        var queue = paidFullWithQueue(activity, closesAt, 2);
+        clock.set(closesAt.plus(1, java.time.temporal.ChronoUnit.MINUTES));
+
+        update(activity, 2, activityPayload(activity, 3, "50.00", hoursAgo(1), closesAt, true), UUID.randomUUID());
+
+        assertThat(queue(activity)).containsExactlyElementsOf(queue);
+        assertThat(reserved(activity)).isEqualTo(1);
+        assertThat(capacity(activity)).isEqualTo(3);
+        assertThat(promotedCount()).isZero();
     }
 
     @Test
@@ -249,7 +306,7 @@ class CapacityIncreasePromotionIT extends IntegrationTestBase {
     }
 
     @Test
-    void aPriceChangeAfterTheQueueExistsStillPromotesToConfirmed() {
+    void aPriceChangeAfterTheQueueExistsPromotesToPendingPaymentWithTheCurrentPrice() {
         var activity = UUID.randomUUID();
         var queue = fullWithQueue(activity, 1);
         var paid = new LinkedHashMap<>(payload(activity, 1, true));
@@ -261,6 +318,9 @@ class CapacityIncreasePromotionIT extends IntegrationTestBase {
                 .param(activity).query(UUID.class).single();
         cancel(token("participant"), confirmed);
 
-        assertThat(status(queue.get(0))).isEqualTo("CONFIRMED");
+        assertThat(status(queue.get(0))).isEqualTo("PENDING_PAYMENT");
+        var request = outboxEnvelopes("payment.requested.v1");
+        assertThat(request).hasSize(1);
+        assertThat(request.get(0).get("payload").get("amount").asString()).isEqualTo("10.00");
     }
 }

@@ -19,16 +19,13 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.transaction.support.TransactionTemplate;
 import tools.jackson.databind.json.JsonMapper;
 
+import eventhub.common.outbox.OutboxPublisher;
 import eventhub.registrations.support.IntegrationTestBase;
 
 class OutboxPublisherFailureIT extends IntegrationTestBase {
 
     @Autowired
     OutboxPublisher publisher;
-    @Autowired
-    AmqpAdmin admin;
-    @Autowired
-    RabbitTemplate rabbit;
     @Autowired
     TransactionTemplate tx;
     @Autowired
@@ -182,7 +179,8 @@ class OutboxPublisherFailureIT extends IntegrationTestBase {
                 // o confirm nunca chega
             }
         };
-        var slow = new OutboxPublisher(jdbc, silent, json, tx, Duration.ofMillis(300), Duration.ofSeconds(60));
+        var slow = new OutboxPublisher(jdbc, silent, json, tx, Duration.ofMillis(300), Duration.ofSeconds(60),
+                "registrations.events");
         var before = pending();
         slow.publishPending();
         assertThat(pending()).isEqualTo(before);

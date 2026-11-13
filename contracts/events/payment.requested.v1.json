@@ -1,0 +1,70 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://eventhub.local/contracts/events/payment.requested.v1.json",
+  "title": "payment.requested.v1",
+  "description": "Pedido de cobrança de uma inscrição paga (ADR-005, passo 1); aggregateId = registrationId e aggregateVersion igual à do registration.created.v1 ou registration.promoted.v1 que o acompanha na mesma transação (não é mudança de estado da inscrição). Produzido por Inscrições, consumido por Pagamentos. Envelope do ADR-008; consumidores ignoram campos desconhecidos.",
+  "type": "object",
+  "required": [
+    "messageId",
+    "type",
+    "occurredAt",
+    "correlationId",
+    "aggregateId",
+    "aggregateVersion",
+    "payload"
+  ],
+  "properties": {
+    "messageId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "type": {
+      "const": "payment.requested.v1"
+    },
+    "occurredAt": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "correlationId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "aggregateId": {
+      "type": "string",
+      "minLength": 1
+    },
+    "aggregateVersion": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "payload": {
+      "type": "object",
+      "required": [
+        "registrationId",
+        "participantId",
+        "amount",
+        "expiresAt"
+      ],
+      "properties": {
+        "registrationId": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "participantId": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "amount": {
+          "type": "string",
+          "pattern": "^[0-9]{1,7}\\.[0-9]{2}$",
+          "description": "Valor em reais, com duas casas decimais, como texto (mesma forma de price em activity.*.v1)"
+        },
+        "expiresAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Prazo da reserva (RN08), em UTC; o vencimento da cobrança é a data dele em America/Sao_Paulo"
+        }
+      }
+    }
+  }
+}

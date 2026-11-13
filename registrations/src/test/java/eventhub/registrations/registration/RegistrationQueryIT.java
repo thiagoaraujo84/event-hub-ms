@@ -77,6 +77,32 @@ class RegistrationQueryIT extends IntegrationTestBase {
     }
 
     @Test
+    void expiresAtAppearsOnlyWhilePendingPayment() {
+        var paid = replicateActivity(5, "50.00");
+        var free = replicateActivity(5, "0.00");
+        var pending = register(token("participant"), paid);
+        var confirmed = register(token("participant"), free);
+
+        var one = call("GET", "/api/registrations/" + pending, token("participant"), null);
+        ContractValidators.assertValidResponse("GET", "/api/registrations/" + pending, 200, "application/json", one.body());
+        assertThat(one.json().get("status").asString()).isEqualTo("PENDING_PAYMENT");
+        assertThat(one.json().get("expiresAt").asString()).isNotBlank();
+        assertThat(call("GET", "/api/registrations/" + confirmed, token("participant"), null).json().has("expiresAt"))
+                .isFalse();
+
+        var list = call("GET", "/api/registrations", token("participant"), null);
+        ContractValidators.assertValidResponse("GET", "/api/registrations", 200, "application/json", list.body());
+        for (var item : list.json()) {
+            assertThat(item.has("expiresAt")).as(item.toString())
+                    .isEqualTo("PENDING_PAYMENT".equals(item.get("status").asString()));
+        }
+
+        jdbc.sql("UPDATE registration SET status = 'CANCELLED' WHERE id = ?::uuid").param(pending).update();
+        assertThat(call("GET", "/api/registrations/" + pending, token("participant"), null).json().has("expiresAt"))
+                .as("o prazo fica gravado, mas só aparece em PENDING_PAYMENT").isFalse();
+    }
+
+    @Test
     void theListIsEmptyWhenThereAreNone() {
         for (var user : new String[] {"organizer", "admin"}) {
             var res = call("GET", "/api/registrations", token(user), null);

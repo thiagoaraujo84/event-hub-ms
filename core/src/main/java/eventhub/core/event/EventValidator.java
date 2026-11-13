@@ -3,7 +3,7 @@ package eventhub.core.event;
 import java.util.ArrayList;
 import java.util.List;
 
-import eventhub.core.web.ProblemException.FieldError;
+import eventhub.common.web.ProblemException.FieldError;
 
 final class EventValidator {
 

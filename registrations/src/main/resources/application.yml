@@ -50,6 +50,14 @@ logging:
         service: registrations
 
 eventhub:
+  registration:
+    # prazo da reserva paga; o efetivo é min(agora + ttl, encerramento da janela) (RN08)
+    ttl: ${REGISTRATION_TTL:15m}
+  outbox:
+    exchange: registrations.events
   consumer:
+    # fila de entrada de Inscrições e as ligações `exchange:chave` (ADR-003)
+    queue: registrations.core
+    bindings: core.events:activity.published.v1,core.events:activity.updated.v1,core.events:organization.member-added.v1,core.events:organization.member-removed.v1,payments.events:payment.approved.v1
     # atrasos das filas de retry, na ordem das tentativas (ADR-003)
     retry-delays: 5s,30s,2m

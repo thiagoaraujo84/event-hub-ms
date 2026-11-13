@@ -11,6 +11,8 @@ import org.springframework.http.HttpStatus;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken;
 
+import eventhub.common.web.ProblemException;
+
 class CurrentUserTest {
 
     private static JwtAuthenticationToken token(String subject) {

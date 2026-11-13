@@ -16,9 +16,12 @@
   <packaging>pom</packaging>
 
   <modules>
+    <module>common</module>
     <module>gateway</module>
     <module>core</module>
     <module>registrations</module>
+    <module>asaas-stub</module>
+    <module>payments</module>
   </modules>
 
   <properties>

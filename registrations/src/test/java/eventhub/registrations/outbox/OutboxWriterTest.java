@@ -11,6 +11,7 @@ import org.slf4j.MDC;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import eventhub.common.outbox.OutboxWriter;
 import eventhub.registrations.support.IntegrationTestBase;
 
 class OutboxWriterTest extends IntegrationTestBase {

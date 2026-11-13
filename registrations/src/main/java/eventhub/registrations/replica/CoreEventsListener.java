@@ -14,12 +14,14 @@ import org.springframework.transaction.support.TransactionTemplate;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
-import eventhub.registrations.messaging.ConsumerRetry;
-import eventhub.registrations.messaging.ConsumerTopology;
+import eventhub.common.messaging.ConsumerRetry;
+import eventhub.common.messaging.ProcessedEvents;
+import eventhub.registrations.registration.PaymentResults;
 import eventhub.registrations.replica.ActivityReplica.ActivityState;
 
 /**
- * Consome os eventos do Núcleo (`registrations.core`) e atualiza as réplicas. Cada mensagem roda em uma transação
+ * Consome a fila de entrada de Inscrições (`registrations.core`): os eventos do Núcleo, que atualizam as réplicas, e
+ * `payment.approved.v1` de Pagamentos, que confirma a inscrição paga (R5). Cada mensagem roda em uma transação
  * com a deduplicação por `messageId`; qualquer falha (payload inválido, violação de CHECK) desfaz tudo e entra no
  * retry com DLQ (FR-016a). Campos desconhecidos são ignorados.
  */
@@ -34,18 +36,20 @@ class CoreEventsListener {
     private final ActivityReplica activities;
     private final MemberReplica members;
     private final ConsumerRetry retry;
+    private final PaymentResults payments;
 
     CoreEventsListener(JsonMapper json, TransactionTemplate tx, ProcessedEvents processed, ActivityReplica activities,
-                       MemberReplica members, ConsumerRetry retry) {
+                       MemberReplica members, ConsumerRetry retry, PaymentResults payments) {
         this.json = json;
         this.tx = tx;
         this.processed = processed;
         this.activities = activities;
         this.members = members;
         this.retry = retry;
+        this.payments = payments;
     }
 
-    @RabbitListener(queues = ConsumerTopology.QUEUE)
+    @RabbitListener(queues = "${eventhub.consumer.queue}")
     void onMessage(Message message) {
         try {
             var envelope = json.readTree(message.getBody());
@@ -55,6 +59,7 @@ class CoreEventsListener {
             retry.fail(message, e);
         } finally {
             MDC.remove("correlationId");
+            MDC.remove("registrationId");
         }
     }
 
@@ -73,6 +78,11 @@ class CoreEventsListener {
                     uuid(payload, "userId"), false, version);
             case "organization.member-removed.v1" -> members.apply(uuid(payload, "organizationId"),
                     uuid(payload, "userId"), true, version);
+            case "payment.approved.v1" -> {
+                var registrationId = uuid(payload, "registrationId");
+                MDC.put("registrationId", registrationId.toString());
+                payments.approve(registrationId, uuid(payload, "paymentId"));
+            }
             default -> {
                 log.info("Tipo de evento ignorado: type={} messageId={}", type, messageId);
                 return;

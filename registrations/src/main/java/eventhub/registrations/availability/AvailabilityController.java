@@ -9,7 +9,7 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RestController;
 
-import eventhub.registrations.web.ProblemException;
+import eventhub.common.web.ProblemException;
 
 /**
  * Disponibilidade lida da réplica local (RF04): capacidade efetiva, ocupação e janela de inscrição. Dado público,

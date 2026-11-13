@@ -10,6 +10,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.http.HttpMethod;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
 import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
@@ -22,7 +23,10 @@ import org.springframework.security.oauth2.jwt.JwtTimestampValidator;
 import org.springframework.security.oauth2.jwt.NimbusJwtDecoder;
 import org.springframework.security.web.SecurityFilterChain;
 
-/** Valida o JWT na entrada (ADR-004); papéis e vínculos são decididos no Núcleo. */
+/**
+ * Valida o JWT na entrada (ADR-004); papéis e vínculos são decididos nos serviços. O webhook do Asaas é a única rota
+ * sem JWT (só `POST` no caminho exato): Pagamentos o autentica pelo token do provedor (FR-021, FR-030).
+ */
 @Configuration
 @EnableWebSecurity
 class GatewaySecurityConfig {
@@ -37,6 +41,7 @@ class GatewaySecurityConfig {
                 .authorizeHttpRequests(a -> a
                         .dispatcherTypeMatchers(jakarta.servlet.DispatcherType.ERROR).permitAll()
                         .requestMatchers("/actuator/**").permitAll()
+                        .requestMatchers(HttpMethod.POST, "/api/webhooks/asaas").permitAll()
                         .requestMatchers("/api/**").authenticated()
                         .anyRequest().denyAll())
                 .oauth2ResourceServer(o -> o.jwt(j -> { }).authenticationEntryPoint(GatewaySecurityConfig::unauthorized))
