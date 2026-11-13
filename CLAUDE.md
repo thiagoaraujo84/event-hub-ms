@@ -14,6 +14,15 @@ Infraestrutura local: `cp .env.example .env && docker compose up -d --build --wa
 
 ## Fonte de verdade
 
+S6 parcial em desenvolvimento: `notifications/` (Python 3.13, FastAPI, aio-pika,
+SQLAlchemy/Alembic). Consome apenas `registration.confirmed.v1`, registra entrega simulada,
+tentativas e deduplicação no banco próprio; `/health` é interno. Comandos em `notifications/`:
+`uv sync --frozen`, `uv run --frozen pytest`, `uv run --frozen ruff check .`,
+`uv run --frozen pytest --integration` (Docker obrigatório). Smoke Java–Python e recuperação
+T09/T10/T24 executados; consulte `specs/006-registration-notifications/quickstart.md` para
+evidências e limites da primeira entrega. Não declarar RF08 completo. Aceite de recuperação na raiz:
+`uv run --project notifications --frozen python scripts/s6-recovery-check.py`.
+
 Leia nesta ordem antes de qualquer mudança:
 
 1. `.specify/memory/constitution.md` — regras permanentes (propriedade de dados, idempotência, invariantes de consistência, test-first, Gitflow). Prevalece sobre as demais práticas.
@@ -39,7 +48,7 @@ Pontos que só aparecem lendo vários documentos:
 - **Serviços não se chamam por HTTP.** HTTP é só cliente → Nginx → Gateway → serviço. Toda integração entre serviços é por eventos RabbitMQ (envelope versionado, ADR-008). Por isso não há Circuit Breaker.
 - **Saga orquestrada por Inscrições** (ADR-005): `payment.requested` → Pagamentos → `payment.approved/rejected` → Inscrições. Inscrições é dona do estado final; Pagamentos é dono da cobrança e do vínculo com o Asaas. Outbox em Núcleo, Inscrições e Pagamentos, com publisher confirms (ADR-006).
 - **Fila e vagas se decidem com a linha da atividade bloqueada** (ADR-007, S3): toda mudança de fila ou de vagas bloqueia `activity_capacity` com `FOR NO KEY UPDATE` (nunca `FOR UPDATE`: o `INSERT` em `registration` toma `KEY SHARE` pela chave estrangeira), sempre antes das linhas de `registration`. Liberar vaga e promover o primeiro da fila (`WaitlistPromotion`) acontecem na mesma transação do cancelamento ou do consumo de `activity.updated.v1`; fila não vazia nunca coexiste com vaga livre, exceto em atividade paga a partir de `registrationClosesAt`, que não promove (S4, ADR-007).
-- **Um usuário do broker por serviço** (ADR-003, FR-034 da S4): `core`, `registrations` e `payments`, criados com as exchanges por `infra/rabbitmq/provision.sh` (o `rabbitmq-init` no Compose e os testes de integração rodam o mesmo script). Cada serviço só publica na própria exchange e só lê as próprias filas; consumidor não declara exchange alheia, só liga a fila a ela; retry e DLQ passam pela exchange própria `<fila>.retry`, nunca pela exchange padrão. A credencial `RABBITMQ_USER` é só de administração (provisionamento e filas de inspeção); nos testes, publique e leia com `ADMIN_RABBIT`/`rabbit` da base, nunca com o `RabbitTemplate` da aplicação.
+- **Um usuário do broker por serviço** (ADR-003, FR-034 da S4): `core`, `registrations`, `payments` e `notifications`, criados com as exchanges por `infra/rabbitmq/provision.sh` (o `rabbitmq-init` no Compose e os testes de integração rodam o mesmo script). Cada serviço só publica na própria exchange e só lê as próprias filas; consumidor não declara exchange alheia, só liga a fila a ela; retry e DLQ passam pela exchange própria `<fila>.retry`, nunca pela exchange padrão. A credencial `RABBITMQ_USER` é só de administração (provisionamento e filas de inspeção); nos testes, publique e leia com `ADMIN_RABBIT`/`rabbit` da base, nunca com o `RabbitTemplate` da aplicação.
 - **`registrations.core` é a fila de entrada de Inscrições**: recebe os eventos do Núcleo e também `payment.approved.v1` de `payments.events`.
 - **A criação da cobrança segura o bloqueio da linha do pagamento** durante as chamadas ao Asaas (research R7 da S4): o cancelamento e o webhook da mesma inscrição esperam e veem o resultado. Webhook só aprova depois de consultar a cobrança no Asaas (estado e valor).
 - **Check-in pertence a Inscrições** (ADR-009), não ao Núcleo.

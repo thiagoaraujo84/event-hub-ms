@@ -112,7 +112,7 @@ public abstract class IntegrationTestBase {
         var result = rabbit.execInContainer("sh", "-c",
                 "RABBITMQ_USER=%s RABBITMQ_PASSWORD=%s CORE_RABBITMQ_PASSWORD=test-core-broker "
                         .formatted(rabbit.getAdminUsername(), rabbit.getAdminPassword())
-                        + "REGISTRATIONS_RABBITMQ_PASSWORD=test-registrations-broker PAYMENTS_RABBITMQ_PASSWORD="
+                        + "REGISTRATIONS_RABBITMQ_PASSWORD=test-registrations-broker NOTIFICATIONS_RABBITMQ_PASSWORD=test-notifications-broker PAYMENTS_RABBITMQ_PASSWORD="
                         + BROKER_PASSWORD + " sh /provision.sh");
         if (result.getExitCode() != 0) {
             throw new IllegalStateException("provision.sh: " + result.getStdout() + result.getStderr());

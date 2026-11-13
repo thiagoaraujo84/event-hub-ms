@@ -84,7 +84,7 @@ public abstract class IntegrationTestBase {
     private static void provisionBroker() throws IOException, InterruptedException {
         var result = RABBIT.execInContainer("sh", "-c", ("RABBITMQ_USER=%s RABBITMQ_PASSWORD=%s "
                 + "CORE_RABBITMQ_PASSWORD=test-core-broker REGISTRATIONS_RABBITMQ_PASSWORD=test-registrations-broker "
-                + "PAYMENTS_RABBITMQ_PASSWORD=test-payments-broker sh /provision.sh")
+                + "NOTIFICATIONS_RABBITMQ_PASSWORD=test-notifications-broker PAYMENTS_RABBITMQ_PASSWORD=test-payments-broker sh /provision.sh")
                 .formatted(RABBIT.getAdminUsername(), RABBIT.getAdminPassword()));
         if (result.getExitCode() != 0) {
             throw new IllegalStateException("provision.sh: " + result.getStdout() + result.getStderr());

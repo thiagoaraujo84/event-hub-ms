@@ -2,7 +2,7 @@
 
 EventHub — plataforma de gerenciamento de eventos acadêmicos e profissionais, baseada em microsserviços. Projeto da disciplina Arquitetura de Software (Trabalho 2, Wave 4).
 
-**Status:** a S1 (Núcleo: eventos e atividades publicáveis, e Gateway), a S2 (Inscrições: inscrição gratuita com reserva atômica), a S3 (cancelamento e lista de espera), a S4 (inscrição paga: Pagamentos, cobrança no Asaas, webhook e cancelamento da cobrança) e a S12 (Frontend Web: login, logout e área do organizador) estão implementadas; os demais serviços ainda estão em especificação. Os documentos abaixo são a especificação normativa do sistema.
+**Status:** a S1 (Núcleo: eventos e atividades publicáveis, e Gateway), a S2 (Inscrições: inscrição gratuita com reserva atômica), a S3 (cancelamento e lista de espera), a S4 (inscrição paga: Pagamentos, cobrança no Asaas, webhook e cancelamento da cobrança) e a S12 (Frontend Web: login, logout e área do organizador) estão implementadas. A S6 tem uma primeira entrega de confirmação simulada validada; os demais avisos e serviços continuam pendentes. Os documentos abaixo são a especificação normativa do sistema.
 
 ## Documentação
 
@@ -16,6 +16,11 @@ EventHub — plataforma de gerenciamento de eventos acadêmicos e profissionais,
 Em caso de divergência entre documentos, o PRD define *o quê* o sistema faz e os ADRs definem *como* e *por quê*; o enunciado é a origem dos requisitos.
 
 ## Serviços
+
+**S6 parcial:** `notifications/` contém a primeira entrega Python, limitada a
+`registration.confirmed.v1`, com canal simulado. O fluxo Java–Python, recuperação, duplicatas
+e retry/DLQ foram verificados com serviços reais. Não representa conclusão integral de RF08. Plano e evidências:
+[specs/006-registration-notifications/quickstart.md](specs/006-registration-notifications/quickstart.md).
 
 | Serviço | Tecnologia |
 |---|---|
@@ -42,6 +47,31 @@ docker compose down -v                         # derruba e apaga os dados locais
 
 O JDK 25 pode ser instalado com o SDKMAN: `sdk env install` (lê `.sdkmanrc`). O `./mvnw` baixa o Maven sozinho.
 
+### Notificações (`notifications/`, Python 3.13)
+
+```sh
+cd notifications
+uv sync --frozen
+uv run --frozen pytest                      # testes locais; integração aparece como skipped
+uv run --frozen ruff check .
+uv run --frozen pytest --integration        # exige Docker; dependências reais em contêineres isolados
+```
+
+O Compose constrói Notificações de forma independente, aplica Alembic e inicia o consumidor.
+O serviço não publica porta no host; saúde: `GET /health` na rede interna. A indisponibilidade
+do Keycloak provoca retry e DLQ; Inscrições e Gateway não dependem de Notificações.
+Com a stack iniciada, `bash scripts/s6-smoke.sh` demonstra uma confirmação Java até a entrega
+simulada Python. O roteiro cria recursos fictícios e um cliente OIDC de teste, sem excluir dados.
+Para validar indisponibilidade, repetição e recuperação de DLQ, execute na raiz
+`uv run --project notifications --frozen python scripts/s6-recovery-check.py`.
+Esse aceite pausa somente Notificações, usa os atrasos reais (5 s, 30 s, 120 s), restaura o
+consumidor e deixa o contêiner de falha parado para inspeção; não apaga arquivos ou volumes.
+O contrato das mensagens reais e a promoção são verificados com
+`uv run --project notifications --frozen python scripts/s6-contract-check.py`.
+`scripts/s6-routing-check.py` testa falta de rota com backup/restauração do binding,
+preservando a fila. Os comandos e resultados completos estão no quickstart da S6.
+Não use `docker compose down -v` para simplesmente atualizar: esse comando apaga os volumes.
+
 Mensagem sem fila ligada (por exemplo `event.published.v1`, sem consumidor até as próximas specs) fica pendente na outbox e registra ERROR, sem travar as seguintes. Para ler os eventos, crie as filas de inspeção descritas em [specs/003-free-registration-atomic/quickstart.md](specs/003-free-registration-atomic/quickstart.md), passo 2; o fluxo não depende delas.
 
 | O quê | Onde |
@@ -49,7 +79,7 @@ Mensagem sem fila ligada (por exemplo `event.published.v1`, sem consumidor até 
 | Entrada pública (Nginx) e Frontend Web | http://localhost:8080 (`PUBLIC_PORT`) |
 | Keycloak (realm `eventhub`) | http://localhost:8080/auth |
 | RabbitMQ (gerenciamento) | http://localhost:15672 |
-| PostgreSQL | `localhost:5432`; um banco e um usuário por serviço |
+| PostgreSQL | `localhost:${POSTGRES_PORT:-5432}`; um banco e um usuário por serviço |
 | Pagamentos direto, sem Gateway | http://localhost:8083 (`PAYMENTS_PORT`) |
 | Stub do Asaas (controles `/__stub/state`, `/__stub/payments/{id}/pay`) | http://localhost:8090 (`ASAAS_STUB_PORT`) |
 

@@ -17,7 +17,7 @@ services:
       - postgres-data:/var/lib/postgresql/data
       - ./infra/postgres/init:/docker-entrypoint-initdb.d:ro
     ports:
-      - "127.0.0.1:5432:5432"
+      - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U postgres"]
       interval: 5s
@@ -54,6 +54,7 @@ services:
       CORE_RABBITMQ_PASSWORD: ${CORE_RABBITMQ_PASSWORD:?defina no .env}
       REGISTRATIONS_RABBITMQ_PASSWORD: ${REGISTRATIONS_RABBITMQ_PASSWORD:?defina no .env}
       PAYMENTS_RABBITMQ_PASSWORD: ${PAYMENTS_RABBITMQ_PASSWORD:?defina no .env}
+      NOTIFICATIONS_RABBITMQ_PASSWORD: ${NOTIFICATIONS_RABBITMQ_PASSWORD:?defina no .env}
     volumes:
       - ./infra/rabbitmq/provision.sh:/provision.sh:ro
     restart: "no"
@@ -208,6 +209,37 @@ services:
           exec 3<>/dev/tcp/localhost/8080 &&
           printf 'GET /actuator/health HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n' >&3 &&
           grep -q '"status":"UP"' <&3
+      interval: 10s
+      timeout: 5s
+      retries: 15
+      start_period: 30s
+
+  # S6 (primeira entrega): consumidor independente; nenhuma dependência reversa no caminho da inscrição.
+  notifications:
+    build:
+      context: .
+      dockerfile: notifications/Dockerfile
+    depends_on:
+      postgres:
+        condition: service_healthy
+      rabbitmq-init:
+        condition: service_completed_successfully
+    environment:
+      DB_HOST: postgres
+      DB_PORT: "5432"
+      DB_NAME: notifications
+      DB_USER: notifications
+      DB_PASSWORD: ${NOTIFICATIONS_DB_PASSWORD:?defina no .env}
+      RABBITMQ_HOST: rabbitmq
+      RABBITMQ_USER: notifications
+      RABBITMQ_PASSWORD: ${NOTIFICATIONS_RABBITMQ_PASSWORD:?defina no .env}
+      KEYCLOAK_BASE_URL: http://keycloak:8080/auth
+      KEYCLOAK_REALM: eventhub
+      KEYCLOAK_CLIENT_ID: notifications-service
+      KEYCLOAK_CLIENT_SECRET: ${NOTIFICATIONS_CLIENT_SECRET:?defina no .env}
+      RETRY_DELAYS_MS: ${NOTIFICATIONS_RETRY_DELAYS_MS:-5000,30000,120000}
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8080/health', timeout=4)"]
       interval: 10s
       timeout: 5s
       retries: 15

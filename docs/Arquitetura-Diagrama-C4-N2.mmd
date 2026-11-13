@@ -11,7 +11,7 @@ flowchart TB
         core["Núcleo<br>Java / Spring Boot<br>Eventos, atividades, organizações<br>e vínculo organizador↔organização<br>(Outbox)"]
         registrations["Inscrições<br>Java / Spring Boot<br>Vagas, reservas, estados, lista de espera,<br>check-in e Saga de pagamento<br>(Outbox)"]
         payments["Pagamentos<br>Java / Spring Boot<br>Cobrança, webhook conferido no Asaas<br>e cancelamento da cobrança<br>(Outbox)"]
-        notifications["Notificações<br>Python / FastAPI<br>Consumidor assíncrono"]
+        notifications["Notificações<br>Python / FastAPI<br>S6 inicial: confirmação simulada<br>Saúde interna /health"]
         certificates["Certificados<br>Python / FastAPI<br>Elegibilidade e emissão"]
         reports["Relatórios<br>Python / FastAPI<br>Indicadores e projeções"]
   end
@@ -29,7 +29,7 @@ flowchart TB
     nginx -- "/auth/*" --> keycloak
     nginx -- "/api/*" --> gateway
     gateway -- "OIDC discovery / JWKS (chaves públicas)" --> keycloak
-    gateway -- "HTTP/REST (JWT validado) — /api/registrations/{id}/payment e /api/webhooks/asaas (só POST, sem JWT) vão para Pagamentos" --> core & registrations & payments & notifications & certificates & reports
+    gateway -- "HTTP/REST (JWT validado) — /api/registrations/{id}/payment e /api/webhooks/asaas (só POST, sem JWT) vão para Pagamentos" --> core & registrations & payments & certificates & reports
 
     payments -- "HTTPS: cliente, criar/consultar/remover cobrança" --> asaas["Asaas Sandbox<br>API externa de pagamentos"]
     asaas -- "Webhook de status (demo)" --> tunnel["Túnel público<br>ngrok / cloudflared<br>somente na demonstração"]
@@ -44,7 +44,7 @@ flowchart TB
     rabbit -- "payment.requested / registration.cancelled / registration.expired" --> payments
     notifications -- "Admin API: e-mail (login) por userId (service account)" --> keycloak
     payments -- "Admin API: nome, CPF/CNPJ e endereço por userId (service account)" --> keycloak
-    rabbit -- "event.* / activity.cancelled / activity.capacity-conflict / registration.* / payment.*" --> notifications
+    rabbit -- "S6 inicial: registration.confirmed.v1; demais avisos do catálogo pendentes" --> notifications
     rabbit -- "activity.* / registration.checked-in" --> certificates
     rabbit -- "event.* / activity.* / organization.member-* / registration.* / payment.*" --> reports
     rabbit -- "activity.capacity-conflict" --> reports

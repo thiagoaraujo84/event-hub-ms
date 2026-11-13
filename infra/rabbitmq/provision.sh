@@ -4,11 +4,12 @@
 # administração. Idempotente: rodar de novo só reafirma o mesmo estado.
 #
 # Ambiente: RABBITMQ_USER e RABBITMQ_PASSWORD (administração), RABBITMQ_MGMT_HOST (padrão localhost),
-# CORE_RABBITMQ_PASSWORD, REGISTRATIONS_RABBITMQ_PASSWORD e PAYMENTS_RABBITMQ_PASSWORD.
+# CORE_RABBITMQ_PASSWORD, REGISTRATIONS_RABBITMQ_PASSWORD, PAYMENTS_RABBITMQ_PASSWORD e NOTIFICATIONS_RABBITMQ_PASSWORD.
 set -eu
 
 : "${RABBITMQ_USER:?}" "${RABBITMQ_PASSWORD:?}"
 : "${CORE_RABBITMQ_PASSWORD:?}" "${REGISTRATIONS_RABBITMQ_PASSWORD:?}" "${PAYMENTS_RABBITMQ_PASSWORD:?}"
+: "${NOTIFICATIONS_RABBITMQ_PASSWORD:?}"
 
 export RABBITMQADMIN_TARGET_HOST="${RABBITMQ_MGMT_HOST:-localhost}"
 export RABBITMQADMIN_TARGET_PORT=15672
@@ -32,5 +33,7 @@ user core "$CORE_RABBITMQ_PASSWORD" '^core\.events$' '^core\.events$' '^$'
 user registrations "$REGISTRATIONS_RABBITMQ_PASSWORD" '^registrations\..*' '^registrations\..*' \
   '^registrations\..*|^core\.events$|^payments\.events$'
 user payments "$PAYMENTS_RABBITMQ_PASSWORD" '^payments\..*' '^payments\..*' '^payments\..*|^registrations\.events$'
+user notifications "$NOTIFICATIONS_RABBITMQ_PASSWORD" '^notifications\..*' '^notifications\..*' \
+  '^notifications\..*|^registrations\.events$'
 
-echo "broker provisionado: exchanges e usuários core, registrations e payments"
+echo "broker provisionado: exchanges e usuários core, registrations, payments e notifications"

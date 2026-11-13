@@ -6,5 +6,7 @@ useDefault = true
 # Só os valores fictícios de desenvolvimento do .env.example (prefixo dev-) são liberados (FR-029)
 [[allowlists]]
 description = "valores fictícios do .env.example"
-regexTarget = "match"
-regexes = ['''dev-[a-z-]+''']
+condition = "AND"
+paths = ['''(^|[\\/])\.env\.example$''']
+regexTarget = "secret"
+regexes = ['''^dev-[a-z-]+$''']
