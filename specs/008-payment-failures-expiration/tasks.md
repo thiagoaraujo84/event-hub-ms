@@ -110,7 +110,7 @@ Maven multimódulo na raiz: `common/`, `registrations/`, `payments/`, `asaas-stu
 
 ### Tests for User Story 2 ⚠️
 
-- [ ] T023 [P] [US2] `PAYT/webhook/WebhookRejectionIT.java`:
+- [X] T023 [P] [US2] `PAYT/webhook/WebhookRejectionIT.java`:
   - `PAYMENT_CREDIT_CARD_CAPTURE_REFUSED` e `PAYMENT_OVERDUE` com `CHARGE_CREATED` e a cobrança não paga no stub → `REJECTED`/`REFUSED` e `EXPIRED`/`EXPIRED`, `DELETE` no stub, `charge_removed_at` preenchido, `webhook_event.result` = `REJECTED`/`EXPIRED`, `payment.rejected.v1` na outbox (validado contra `contracts/events/payment.rejected.v1.json`, `aggregateId` = `paymentId`, `correlationId` do pagamento);
   - cobrança paga no stub (`CONFIRMED`/`RECEIVED`) → 200, pagamento continua `CHARGE_CREATED`, `NOT_APPLIED`, WARN `webhook_not_applied` com o estado;
   - cobrança não encontrada (404) → 200, `NOT_APPLIED`, WARN `webhook_not_applied` com `NOT_FOUND`;
@@ -118,22 +118,22 @@ Maven multimódulo na raiz: `common/`, `registrations/`, `payments/`, `asaas-stu
   - pagamento fora de `CHARGE_CREATED` → 200 sem consulta ao provedor;
   - evento repetido → 200 sem novo efeito;
   - vencimento ou recusa sem `payment.id` → 400
-- [ ] T024 [P] [US2] Em `PAYT/webhook/WebhookEdgeCasesIT.java`: trocar os casos que esperavam vencimento e recusa ignorados pela nova expectativa (ou removê-los, apontando para `WebhookRejectionIT`); `PAYMENT_DELETED` em `CANCELLED` → 200, `IGNORED`; em outro estado → 200, `IGNORED`, WARN `charge_deleted_externally`; `PAYMENT_DELETED` sem `payment.id` → 200 (nunca 400)
-- [ ] T025 [P] [US2] `REGT/registration/PaymentRejectionIT.java`, publicando `payment.rejected.v1` em `payments.events` pela credencial de administração (validado contra o schema, lado consumidor):
+- [X] T024 [P] [US2] Em `PAYT/webhook/WebhookEdgeCasesIT.java`: trocar os casos que esperavam vencimento e recusa ignorados pela nova expectativa (ou removê-los, apontando para `WebhookRejectionIT`); `PAYMENT_DELETED` em `CANCELLED` → 200, `IGNORED`; em outro estado → 200, `IGNORED`, WARN `charge_deleted_externally`; `PAYMENT_DELETED` sem `payment.id` → 200 (nunca 400)
+- [X] T025 [P] [US2] `REGT/registration/PaymentRejectionIT.java`, publicando `payment.rejected.v1` em `payments.events` pela credencial de administração (validado contra o schema, lado consumidor):
   - `PENDING_PAYMENT` → `PAYMENT_REJECTED` para cada `reason`, `reserved` − 1, versão + 1, nenhum evento de inscrição, promoção da fila (com a exceção da janela fechada paga);
   - `PENDING_PAYMENT` com `expiresAt` já vencido → `PAYMENT_REJECTED` igual;
   - `CONFIRMED`, `EXPIRED`, `CANCELLED`, `PAYMENT_REJECTED` → nada, INFO `payment_rejected_ignored` com `registrationId`, `paymentId` e estado;
   - mensagem repetida → nada;
   - inscrição desconhecida → retry e DLQ;
   - `GET /api/registrations/{id}` da inscrição `PAYMENT_REJECTED` validado contra `contracts/http/registrations.openapi.yaml` (sem `expiresAt`)
-- [ ] T026 [P] [US2] Em `REGT/registration/PaymentRejectionIT.java` (ou `ExpirationConcurrencyIT`): recusa simultânea a cancelamento e a aprovação da mesma inscrição → uma transição vence, vaga liberada uma vez
+- [X] T026 [P] [US2] Em `REGT/registration/PaymentRejectionIT.java` (ou `ExpirationConcurrencyIT`): recusa simultânea a cancelamento e a aprovação da mesma inscrição → uma transição vence, vaga liberada uma vez
 
 ### Implementation for User Story 2
 
-- [ ] T027 [US2] Em `PAY/webhook/AsaasWebhookController.java`, exigir `payment.id` também para `PAYMENT_OVERDUE` e `PAYMENT_CREDIT_CARD_CAPTURE_REFUSED` (constante de eventos que exigem cobrança em `WebhookProcessing`); `PAYMENT_DELETED` continua sem exigir; atualizar o javadoc
-- [ ] T028 [US2] Em `PAY/webhook/WebhookProcessing.java` (R4): mapa `PAYMENT_OVERDUE` → (`EXPIRED`, `"EXPIRED"`) e `PAYMENT_CREDIT_CARD_CAPTURE_REFUSED` → (`REJECTED`, `"REFUSED"`); `Result` ganha `REJECTED`, `EXPIRED`, `NOT_APPLIED`; para esses tipos, achar o pagamento por `lockByAsaasPaymentId` (desconhecido → `UNKNOWN_CHARGE`), restaurar o `correlationId` do pagamento no MDC, fora de `CHARGE_CREATED` → `NO_EFFECT` sem consulta; senão `asaas.getPayment`: vazio → WARN `webhook_not_applied` com `NOT_FOUND` e `NOT_APPLIED`; `CONFIRMED`/`RECEIVED` → WARN `webhook_not_applied` com o estado e `NOT_APPLIED`; senão `asaas.deletePayment`, `payments.markRejected(id, status, reason, true)` e `outbox.write("payment.rejected.v1", paymentId, version, {registrationId, paymentId, reason})`, INFO; `PAYMENT_DELETED` → `IGNORED`, com WARN `charge_deleted_externally` se o pagamento existir e não estiver `CANCELLED` (sem consulta); falha do provedor continua subindo para o 502 do controlador (T023, T024 verdes)
-- [ ] T029 [US2] Em `REG/registration/PaymentResults.java`, `public void reject(UUID registrationId, UUID paymentId)` (R3): lê a atividade da inscrição sem bloqueio (desconhecida → exceção, retry e DLQ), `lockActivity`, `lockRegistration`; se `PENDING_PAYMENT` → `markStatus(PAYMENT_REJECTED)`, `releaseSeat`, `promotion.promote(activityId)`, INFO; senão INFO `payment_rejected_ignored` com `registrationId`, `paymentId` e estado. Injetar `RegistrationRepository` e `WaitlistPromotion`; atualizar o javadoc da classe (aprovação bloqueia só a inscrição; recusa bloqueia atividade e depois inscrição)
-- [ ] T030 [US2] Em `REG/replica/CoreEventsListener.java`, caso `payment.rejected.v1` → `payments.reject(registrationId, paymentId)` com `registrationId` no MDC (T025, T026 verdes)
+- [X] T027 [US2] Em `PAY/webhook/AsaasWebhookController.java`, exigir `payment.id` também para `PAYMENT_OVERDUE` e `PAYMENT_CREDIT_CARD_CAPTURE_REFUSED` (constante de eventos que exigem cobrança em `WebhookProcessing`); `PAYMENT_DELETED` continua sem exigir; atualizar o javadoc
+- [X] T028 [US2] Em `PAY/webhook/WebhookProcessing.java` (R4): mapa `PAYMENT_OVERDUE` → (`EXPIRED`, `"EXPIRED"`) e `PAYMENT_CREDIT_CARD_CAPTURE_REFUSED` → (`REJECTED`, `"REFUSED"`); `Result` ganha `REJECTED`, `EXPIRED`, `NOT_APPLIED`; para esses tipos, achar o pagamento por `lockByAsaasPaymentId` (desconhecido → `UNKNOWN_CHARGE`), restaurar o `correlationId` do pagamento no MDC, fora de `CHARGE_CREATED` → `NO_EFFECT` sem consulta; senão `asaas.getPayment`: vazio → WARN `webhook_not_applied` com `NOT_FOUND` e `NOT_APPLIED`; `CONFIRMED`/`RECEIVED` → WARN `webhook_not_applied` com o estado e `NOT_APPLIED`; senão `asaas.deletePayment`, `payments.markRejected(id, status, reason, true)` e `outbox.write("payment.rejected.v1", paymentId, version, {registrationId, paymentId, reason})`, INFO; `PAYMENT_DELETED` → `IGNORED`, com WARN `charge_deleted_externally` se o pagamento existir e não estiver `CANCELLED` (sem consulta); falha do provedor continua subindo para o 502 do controlador (T023, T024 verdes)
+- [X] T029 [US2] Em `REG/registration/PaymentResults.java`, `public void reject(UUID registrationId, UUID paymentId)` (R3): lê a atividade da inscrição sem bloqueio (desconhecida → exceção, retry e DLQ), `lockActivity`, `lockRegistration`; se `PENDING_PAYMENT` → `markStatus(PAYMENT_REJECTED)`, `releaseSeat`, `promotion.promote(activityId)`, INFO; senão INFO `payment_rejected_ignored` com `registrationId`, `paymentId` e estado. Injetar `RegistrationRepository` e `WaitlistPromotion`; atualizar o javadoc da classe (aprovação bloqueia só a inscrição; recusa bloqueia atividade e depois inscrição)
+- [X] T030 [US2] Em `REG/replica/CoreEventsListener.java`, caso `payment.rejected.v1` → `payments.reject(registrationId, paymentId)` com `registrationId` no MDC (T025, T026 verdes)
 
 **Checkpoint**: US1 e US2 funcionam de forma independente; a vaga volta em recusa e em expiração.
 

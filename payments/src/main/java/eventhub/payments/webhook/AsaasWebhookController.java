@@ -22,7 +22,7 @@ import eventhub.common.web.ProblemException;
 import eventhub.payments.asaas.AsaasException;
 
 /**
- * Webhook do Asaas (FR-021 a FR-024), a única rota sem JWT. O token é conferido em tempo constante antes de ler o corpo
+ * Webhook do Asaas (FR-021 a FR-024; FR-007 a FR-011 da S5), a única rota sem JWT. O token é conferido em tempo constante antes de ler o corpo
  * (401 antes de 400). O corpo é lido como JSON seja qual for o `Content-Type`; campos desconhecidos são ignorados. Nada
  * do corpo, do token recebido ou da resposta do provedor vai para o log. Falha do provedor é 502 e falha interna é 500,
  * para o provedor reenviar.
@@ -82,7 +82,7 @@ class AsaasWebhookController {
             throw malformed("tipo do evento ausente ou longo demais");
         }
         var chargeId = text(root.path("payment").path("id"));
-        if (WebhookProcessing.APPROVAL_EVENTS.contains(type) && chargeId == null) {
+        if (WebhookProcessing.CHARGE_EVENTS.contains(type) && chargeId == null) {
             throw malformed("identificador da cobrança ausente");
         }
         return new Event(id, type, chargeId);
