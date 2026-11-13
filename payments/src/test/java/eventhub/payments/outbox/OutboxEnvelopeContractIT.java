@@ -82,4 +82,25 @@ class OutboxEnvelopeContractIT extends IntegrationTestBase {
         assertThat(envelope.get("correlationId").asString()).isEqualTo(correlationId.toString());
         ContractValidators.assertValidEvent("payment.approved.v1", envelope);
     }
+
+    @Test
+    void paymentRejectedHasTheEnvelopeTheSchemaAndOnlyIdentifiers() {
+        var payment = chargeCreated("50.00");
+        webhook(webhookEvent("evt_contract", "PAYMENT_OVERDUE", payment.asaasPaymentId()));
+
+        publisher.publishPending();
+
+        var message = rabbit.receive(queue, 5000);
+        assertThat(message).isNotNull();
+        var envelope = JSON.readTree(new String(message.getBody()));
+        assertThat(message.getMessageProperties().getReceivedRoutingKey()).isEqualTo("payment.rejected.v1");
+        assertThat(message.getMessageProperties().getMessageId()).isEqualTo(envelope.get("messageId").asString());
+        assertThat(message.getMessageProperties().getReceivedDeliveryMode()).isEqualTo(MessageDeliveryMode.PERSISTENT);
+        assertThat(keys(envelope)).containsExactlyInAnyOrder("messageId", "type", "occurredAt", "correlationId",
+                "aggregateId", "aggregateVersion", "payload");
+        assertThat(keys(envelope.get("payload"))).containsExactlyInAnyOrder("registrationId", "paymentId", "reason");
+        assertThat(envelope.get("aggregateId").asString()).isEqualTo(payment.id().toString());
+        assertThat(envelope.get("correlationId").asString()).isEqualTo(payment.correlationId().toString());
+        ContractValidators.assertValidEvent("payment.rejected.v1", envelope);
+    }
 }
