@@ -35,6 +35,7 @@ class ChargeCreationIT extends IntegrationTestBase {
         return count;
     }
 
+    /** T03; também evidência de T22 (RN08): o vencimento é a data de `expiresAt` em São Paulo, não em UTC. */
     @Test
     void aRequestBecomesAChargeWithTheRegistrationAsReferenceAndTheDeadlineDateInSaoPaulo() {
         // 22h30 em Brasília (01h30 UTC do dia seguinte): o vencimento é o dia de Brasília

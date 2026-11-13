@@ -17,6 +17,9 @@ import tools.jackson.databind.JsonNode;
 @ExtendWith(OutputCaptureExtension.class)
 class StructuredLoggingIT extends IntegrationTestBase {
 
+    @org.springframework.beans.factory.annotation.Autowired
+    private eventhub.registrations.registration.ExpirationJob expirationJob;
+
     private static java.util.List<JsonNode> jsonLines(CapturedOutput out) {
         return out.getOut().lines().filter(l -> l.startsWith("{")).map(JSON::readTree).toList();
     }
@@ -111,5 +114,48 @@ class StructuredLoggingIT extends IntegrationTestBase {
         while (rabbit.receive("registrations.core.dlq") != null) {
             // não deixa a mensagem venenosa na DLQ
         }
+    }
+
+    /** T32 (US6): expiração pelo job e recusa trazem o correlationId do pedido original; a promovida, o da causa. */
+    @Test
+    void expiryAndRejectionLogTheOriginalCorrelationId(CapturedOutput out) {
+        var activity = replicateActivity(1, "50.00", true);
+        var correlation = UUID.randomUUID().toString();
+        var holder = call("POST", "/api/registrations", token("participant"), "{\"activityId\":\"" + activity + "\"}",
+                "Idempotency-Key", "k-" + UUID.randomUUID(), "X-Correlation-Id", correlation).json().get("id").asString();
+        var promoted = call("POST", "/api/registrations", eventhub.registrations.support.Participants.token(0),
+                "{\"activityId\":\"" + activity + "\"}", "Idempotency-Key", "k-" + UUID.randomUUID())
+                .json().get("id").asString();
+
+        clock.set(java.time.Instant.now().plus(16, java.time.temporal.ChronoUnit.MINUTES));
+        expirationJob.expireDue();
+
+        var lines = jsonLines(out);
+        assertThat(lines).anyMatch(l -> l.path("message").asString().contains("Inscrição expirada")
+                && correlation.equals(mdc(l, "correlationId")) && holder.equals(mdc(l, "registrationId")));
+        assertThat(outboxEnvelopes("registration.expired.v1").get(0).get("correlationId").asString())
+                .isEqualTo(correlation);
+
+        clock.set(java.time.Instant.now().plus(32, java.time.temporal.ChronoUnit.MINUTES));
+        expirationJob.expireDue();
+        assertThat(jsonLines(out)).as("a promovida expira com o correlationId da causa da promoção (a expiração)")
+                .anyMatch(l -> l.path("message").asString().contains("Inscrição expirada")
+                        && correlation.equals(mdc(l, "correlationId")) && promoted.equals(mdc(l, "registrationId")));
+
+        var rejectedActivity = replicateActivity(1, "50.00");
+        var rejected = call("POST", "/api/registrations", token("participant"),
+                "{\"activityId\":\"" + rejectedActivity + "\"}", "Idempotency-Key", "k-" + UUID.randomUUID())
+                .json().get("id").asString();
+        var paymentCorrelation = UUID.randomUUID();
+        var payload = new java.util.LinkedHashMap<String, Object>();
+        payload.put("registrationId", rejected);
+        payload.put("paymentId", UUID.randomUUID().toString());
+        payload.put("reason", "REFUSED");
+        publishEvent("payments.events", "payment.rejected.v1", payload.get("paymentId").toString(), 3, payload,
+                paymentCorrelation);
+        org.awaitility.Awaitility.await().atMost(Duration.ofSeconds(20)).until(() -> jsonLines(out).stream()
+                .anyMatch(l -> l.path("message").asString().contains("pagamento recusado")
+                        && paymentCorrelation.toString().equals(mdc(l, "correlationId"))
+                        && rejected.equals(mdc(l, "registrationId"))));
     }
 }

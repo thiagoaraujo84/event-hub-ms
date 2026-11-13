@@ -197,8 +197,8 @@ Maven multimódulo na raiz: `common/`, `registrations/`, `payments/`, `asaas-stu
 
 **Independent Test**: atividade paga fechando antes de agora + TTL → `expiresAt = registrationClosesAt`; `dueDate` às 23h30 de São Paulo é o mesmo dia; inscrição depois do fechamento → 422.
 
-- [ ] T045 [P] [US5] T22 em Inscrições: marcar `REGT/registration/PaidRegistrationCreateIT.java` `aWindowClosingBeforeTheTtlCapsTheDeadline` como evidência de T22 (javadoc `T22, RN08`) e acrescentar ao mesmo arquivo o caso que falta: atividade **paga** com `registrationClosesAt` exato e depois (`MutableClock`) → 422 `registration-closed`, `reserved` inalterado, sem `payment.requested.v1`
-- [ ] T046 [P] [US5] T22 em Pagamentos: marcar o teste de `PAYT/payment/ChargeCreationIT.java` que verifica `dueDate = 2026-11-13` às 22h30 de Brasília como evidência de T22 (javadoc), sem criar arquivo novo
+- [X] T045 [P] [US5] T22 em Inscrições: marcar `REGT/registration/PaidRegistrationCreateIT.java` `aWindowClosingBeforeTheTtlCapsTheDeadline` como evidência de T22 (javadoc `T22, RN08`) e acrescentar ao mesmo arquivo o caso que falta: atividade **paga** com `registrationClosesAt` exato e depois (`MutableClock`) → 422 `registration-closed`, `reserved` inalterado, sem `payment.requested.v1`
+- [X] T046 [P] [US5] T22 em Pagamentos: marcar o teste de `PAYT/payment/ChargeCreationIT.java` que verifica `dueDate = 2026-11-13` às 22h30 de Brasília como evidência de T22 (javadoc), sem criar arquivo novo
 
 **Checkpoint**: T22 verificado.
 
@@ -210,8 +210,8 @@ Maven multimódulo na raiz: `common/`, `registrations/`, `payments/`, `asaas-stu
 
 **Independent Test**: para expiração, recusa e falha, filtrar o log JSON capturado pelo `correlationId` e encontrar cada etapa.
 
-- [ ] T047 [P] [US6] Em `REGT/web/StructuredLoggingIT.java` (acrescentar casos, com `CapturedOutput`): inscrição paga criada com `X-Correlation-Id` fixo → a linha da expiração pelo job e `registration.expired.v1` trazem esse `correlationId`; `payment.rejected.v1` publicado com um `correlationId` → a linha de `PAYMENT_REJECTED` traz o mesmo; inscrição promovida → expiração com o `correlationId` da causa (R2)
-- [ ] T048 [P] [US6] Em `PAYT/web/StructuredLoggingIT.java` (acrescentar casos): webhook de recusa (sem cabeçalho de correlação) → linhas do webhook e `payment.rejected.v1` com o `correlationId` guardado no pagamento; `registration.expired.v1` → linha do cancelamento com o `correlationId` do envelope; `FAILED` por esgotamento → linha e evento com o `correlationId` do pedido
+- [X] T047 [P] [US6] Em `REGT/web/StructuredLoggingIT.java` (acrescentar casos, com `CapturedOutput`): inscrição paga criada com `X-Correlation-Id` fixo → a linha da expiração pelo job e `registration.expired.v1` trazem esse `correlationId`; `payment.rejected.v1` publicado com um `correlationId` → a linha de `PAYMENT_REJECTED` traz o mesmo; inscrição promovida → expiração com o `correlationId` da causa (R2)
+- [X] T048 [P] [US6] Em `PAYT/web/StructuredLoggingIT.java` (acrescentar casos): webhook de recusa (sem cabeçalho de correlação) → linhas do webhook e `payment.rejected.v1` com o `correlationId` guardado no pagamento; `registration.expired.v1` → linha do cancelamento com o `correlationId` do envelope; `FAILED` por esgotamento → linha e evento com o `correlationId` do pedido
 
 **Checkpoint**: T32 verificado.
 
