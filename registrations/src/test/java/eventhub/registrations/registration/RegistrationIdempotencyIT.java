@@ -69,6 +69,31 @@ class RegistrationIdempotencyIT extends IntegrationTestBase {
     }
 
     @Test
+    void aPaidRepeatReturnsTheCurrentStateWithoutANewReservationOrEventEvenAfterConfirmation() {
+        var activity = replicateActivity(10, "50.00");
+        var token = token("participant");
+        var first = post(token, activity, "paid-key");
+        assertThat(first.json().get("status").asString()).isEqualTo("PENDING_PAYMENT");
+        var events = count("SELECT count(*) FROM outbox");
+
+        var pending = post(token, activity, "paid-key");
+        assertThat(pending.status()).isEqualTo(201);
+        assertThat(pending.json().get("id").asString()).isEqualTo(first.json().get("id").asString());
+        assertThat(pending.json().get("status").asString()).isEqualTo("PENDING_PAYMENT");
+        assertThat(pending.json().get("expiresAt").asString()).isEqualTo(first.json().get("expiresAt").asString());
+
+        jdbc.sql("UPDATE registration SET status = 'CONFIRMED' WHERE id = ?::uuid").param(first.json().get("id").asString())
+                .update();
+        var confirmed = post(token, activity, "paid-key");
+        assertThat(confirmed.status()).isEqualTo(201);
+        ContractValidators.assertValidResponse("POST", "/api/registrations", 201, "application/json", confirmed.body());
+        assertThat(confirmed.json().get("status").asString()).isEqualTo("CONFIRMED");
+        assertThat(confirmed.json().has("expiresAt")).isFalse();
+        assertThat(reserved(activity)).isEqualTo(1);
+        assertThat(count("SELECT count(*) FROM outbox")).isEqualTo(events);
+    }
+
+    @Test
     void twentyIdenticalRequestsAtTheSameTimeCreateOneRegistration() throws Exception {
         var activity = replicateActivity(10, "0.00");
         var token = token("participant");

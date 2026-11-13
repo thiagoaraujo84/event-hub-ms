@@ -12,7 +12,7 @@ class Settings(BaseModel):
     db_password: SecretStr
     rabbitmq_host: str = "localhost"
     rabbitmq_port: int = Field(default=5672, ge=1, le=65535)
-    rabbitmq_user: str = "eventhub"
+    rabbitmq_user: str = "notifications"
     rabbitmq_password: SecretStr
     keycloak_base_url: str = "http://keycloak:8080/auth"
     keycloak_realm: str = "eventhub"

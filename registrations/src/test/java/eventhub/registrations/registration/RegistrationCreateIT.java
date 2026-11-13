@@ -87,16 +87,6 @@ class RegistrationCreateIT extends IntegrationTestBase {
     }
 
     @Test
-    void paidActivityIs422() {
-        var activity = replicateActivity(10, "0.01");
-        var res = register(token("participant"), activity, key());
-        assertThat(res.status()).isEqualTo(422);
-        assertThat(problemType(res)).endsWith("/paid-activity-not-supported");
-        ContractValidators.assertValidResponse("POST", "/api/registrations", 422, "application/problem+json", res.body());
-        assertNothingChanged(activity, 0);
-    }
-
-    @Test
     void beforeTheOpeningIs422NotOpen() {
         var activity = UUID.randomUUID();
         publishActivity("activity.published.v1", activity, 10, "0.00", inDays(1), inDays(2), 1);

@@ -21,13 +21,21 @@ import org.junit.jupiter.api.BeforeEach;
 import org.springframework.amqp.core.MessageBuilder;
 import org.springframework.amqp.rabbit.core.RabbitTemplate;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Import;
+import org.springframework.context.annotation.Primary;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.containers.RabbitMQContainer;
+import org.testcontainers.utility.MountableFile;
+import org.springframework.amqp.rabbit.core.RabbitAdmin;
+import org.springframework.amqp.rabbit.connection.CachingConnectionFactory;
+import org.springframework.amqp.core.AmqpAdmin;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -36,6 +44,7 @@ import tools.jackson.databind.json.JsonMapper;
  * com o realm versionado importado e tokens reais por usuário de seed.
  */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
+@Import(IntegrationTestBase.TestClock.class)
 public abstract class IntegrationTestBase {
 
     public static final String SEED_PASSWORD = "test-seed-password";
@@ -43,7 +52,13 @@ public abstract class IntegrationTestBase {
     protected static final String TEST_CLIENT = "it-client";
 
     protected static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:17-alpine");
-    protected static final RabbitMQContainer RABBIT = new RabbitMQContainer("rabbitmq:4.1-management");
+    protected static final RabbitMQContainer RABBIT = new RabbitMQContainer("rabbitmq:4.1-management")
+            .withCopyFileToContainer(MountableFile.forHostPath("../infra/rabbitmq/provision.sh"), "/provision.sh");
+    /** Senha de teste do usuário `registrations` do broker; a aplicação conecta só com ele (FR-034). */
+    public static final String BROKER_PASSWORD = "test-registrations-broker";
+    /** Publica, lê e declara filas de inspeção com a credencial de administração, nunca com a da aplicação. */
+    protected static final RabbitTemplate ADMIN_RABBIT;
+    protected static final RabbitAdmin ADMIN_AMQP;
     protected static final KeycloakContainer KEYCLOAK = new KeycloakContainer("quay.io/keycloak/keycloak:26.5.2")
             .withRealmImportFile("eventhub-realm.json")
             .withEnv("PUBLIC_PORT", "8080")
@@ -53,16 +68,36 @@ public abstract class IntegrationTestBase {
 
     protected static final JsonMapper JSON = JsonMapper.builder().build();
     private static final HttpClient HTTP = HttpClient.newHttpClient();
-    private static final Map<String, String> TOKENS = new ConcurrentHashMap<>();
+    private static final Map<String, CachedToken> TOKENS = new ConcurrentHashMap<>();
+
+    private record CachedToken(String value, Instant expiresAt) {
+    }
 
     static {
         POSTGRES.start();
         RABBIT.start();
         KEYCLOAK.start();
         try {
+            provisionBroker();
             createDirectAccessClient();
         } catch (Exception e) {
             throw new IllegalStateException(e);
+        }
+        var admin = new CachingConnectionFactory(RABBIT.getHost(), RABBIT.getAmqpPort());
+        admin.setUsername(RABBIT.getAdminUsername());
+        admin.setPassword(RABBIT.getAdminPassword());
+        ADMIN_RABBIT = new RabbitTemplate(admin);
+        ADMIN_AMQP = new RabbitAdmin(admin);
+    }
+
+    /** Roda o provisionamento versionado (`infra/rabbitmq/provision.sh`) no contêiner: usuários e exchanges (R17). */
+    private static void provisionBroker() throws IOException, InterruptedException {
+        var result = RABBIT.execInContainer("sh", "-c", ("RABBITMQ_USER=%s RABBITMQ_PASSWORD=%s "
+                + "CORE_RABBITMQ_PASSWORD=test-core-broker REGISTRATIONS_RABBITMQ_PASSWORD=test-registrations-broker "
+                + "NOTIFICATIONS_RABBITMQ_PASSWORD=test-notifications-broker PAYMENTS_RABBITMQ_PASSWORD=test-payments-broker sh /provision.sh")
+                .formatted(RABBIT.getAdminUsername(), RABBIT.getAdminPassword()));
+        if (result.getExitCode() != 0) {
+            throw new IllegalStateException("provision.sh: " + result.getStdout() + result.getStderr());
         }
     }
 
@@ -73,8 +108,8 @@ public abstract class IntegrationTestBase {
         registry.add("spring.datasource.password", POSTGRES::getPassword);
         registry.add("spring.rabbitmq.host", RABBIT::getHost);
         registry.add("spring.rabbitmq.port", RABBIT::getAmqpPort);
-        registry.add("spring.rabbitmq.username", RABBIT::getAdminUsername);
-        registry.add("spring.rabbitmq.password", RABBIT::getAdminPassword);
+        registry.add("spring.rabbitmq.username", () -> "registrations");
+        registry.add("spring.rabbitmq.password", () -> BROKER_PASSWORD);
         registry.add("spring.security.oauth2.resourceserver.jwt.jwk-set-uri",
                 () -> realmUrl(REALM) + "/protocol/openid-connect/certs");
         registry.add("spring.security.oauth2.resourceserver.jwt.issuer-uri", () -> realmUrl(REALM));
@@ -86,8 +121,22 @@ public abstract class IntegrationTestBase {
     @Autowired
     protected JdbcClient jdbc;
 
+    /** O relógio da aplicação: o do sistema, até um teste fixar um instante; volta ao do sistema antes de cada teste. */
     @Autowired
-    protected RabbitTemplate rabbit;
+    protected MutableClock clock;
+
+    @TestConfiguration
+    static class TestClock {
+        @Bean
+        @Primary
+        MutableClock mutableClock() {
+            return new MutableClock();
+        }
+    }
+
+    /** Template e admin do teste, com a credencial de administração. */
+    protected final RabbitTemplate rabbit = ADMIN_RABBIT;
+    protected final AmqpAdmin admin = ADMIN_AMQP;
 
     /** Publica um evento do Núcleo na exchange `core.events`, com o envelope do ADR-008. */
     protected void publishCoreEvent(UUID messageId, String type, String aggregateId, long version,
@@ -106,6 +155,32 @@ public abstract class IntegrationTestBase {
                 .setContentType("application/json")
                 .build();
         rabbit.send("core.events", type, message);
+    }
+
+    /**
+     * Publica um evento de outro serviço (ex.: `payment.approved.v1` em `payments.events`) com o envelope do ADR-008,
+     * depois de validá-lo contra o schema versionado (FR-027, lado do consumidor). Devolve o `messageId`.
+     */
+    protected UUID publishEvent(String exchange, String type, String aggregateId, long version,
+                                Map<String, Object> payload, UUID correlationId) {
+        return publishEvent(UUID.randomUUID(), exchange, type, aggregateId, version, payload, correlationId);
+    }
+
+    protected UUID publishEvent(UUID messageId, String exchange, String type, String aggregateId, long version,
+                                Map<String, Object> payload, UUID correlationId) {
+        var envelope = new LinkedHashMap<String, Object>();
+        envelope.put("messageId", messageId.toString());
+        envelope.put("type", type);
+        envelope.put("occurredAt", Instant.now().toString());
+        envelope.put("correlationId", correlationId.toString());
+        envelope.put("aggregateId", aggregateId);
+        envelope.put("aggregateVersion", version);
+        envelope.put("payload", payload);
+        JsonNode json = JSON.valueToTree(envelope);
+        ContractValidators.assertValidEvent(type, json);
+        rabbit.send(exchange, type, MessageBuilder.withBody(JSON.writeValueAsBytes(json))
+                .setMessageId(messageId.toString()).setContentType("application/json").build());
+        return messageId;
     }
 
     protected void publishCoreEvent(String type, String aggregateId, long version, Map<String, Object> payload) {
@@ -210,6 +285,7 @@ public abstract class IntegrationTestBase {
 
     @BeforeEach
     void resetDatabase() {
+        clock.reset();
         // ordem das FKs: registration antes de activity_capacity
         jdbc.sql("DELETE FROM registration").update();
         jdbc.sql("DELETE FROM activity_capacity").update();
@@ -246,7 +322,14 @@ public abstract class IntegrationTestBase {
 
     /** Token real do usuário de seed (ex.: "organizer"), com o realm versionado. */
     protected static String token(String user) {
-        return TOKENS.computeIfAbsent(user, u -> fetchToken(REALM, TEST_CLIENT, u + "@eventhub.local", SEED_PASSWORD));
+        return TOKENS.compute(user, (u, cached) -> cached != null && Instant.now().isBefore(cached.expiresAt().minusSeconds(30))
+                ? cached : cache(fetchToken(REALM, TEST_CLIENT, u + "@eventhub.local", SEED_PASSWORD))).value();
+    }
+
+    /** O realm emite tokens de 5 min, menos que a suíte inteira: o cache renova pelo `exp` do próprio token. */
+    private static CachedToken cache(String token) {
+        var claims = JSON.readTree(java.util.Base64.getUrlDecoder().decode(token.split("\\.")[1]));
+        return new CachedToken(token, Instant.ofEpochSecond(claims.get("exp").asLong()));
     }
 
     protected static String fetchToken(String realm, String clientId, String username, String password) {

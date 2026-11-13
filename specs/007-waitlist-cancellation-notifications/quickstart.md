@@ -2,7 +2,8 @@
 
 ## Preparação
 
-Este incremento usa o código do PR #27 como base. A branch é
+Este incremento usa o código do PR #27, já na `develop`, como base; num broker que
+já tinha a S6 antes do merge com a S4, recrie as filas de retry conforme o quickstart da spec 006. A branch é
 `feature/007-waitlist-cancellation-notifications`. Os contratos `created`,
 `cancelled` e `confirmed` são os JSON Schemas já publicados em `contracts/events/`.
 

@@ -11,6 +11,9 @@ from .schemas import Created, registration_event
 EXCHANGE = "registrations.events"
 QUEUE = "notifications.registrations"
 DLQ = QUEUE + ".dlq"
+# Exchange direta própria do retry, da DLQ e da volta das filas de retry (ADR-003): o usuário do serviço não
+# tem acesso à exchange padrão, que deixaria entregar em qualquer fila. A chave é o nome da fila de destino.
+RETRY_EXCHANGE = QUEUE + ".retry"
 ROUTING_KEY = "registration.confirmed.v1"
 ROUTING_KEYS = (ROUTING_KEY, "registration.created.v1", "registration.cancelled.v1")
 
@@ -22,21 +25,27 @@ def next_destination(attempt):
 
 
 async def declare_topology(channel, delays):
-    exchange = await channel.declare_exchange(EXCHANGE, aio_pika.ExchangeType.TOPIC, durable=True)
+    # `registrations.events` é criada pelo provisionamento do broker (infra/rabbitmq/provision.sh): o serviço
+    # só liga a fila a ela, porque o usuário `notifications` não pode declarar exchange alheia (FR-034 da S4).
     queue = await channel.declare_queue(QUEUE, durable=True)
     for routing_key in ROUTING_KEYS:
-        await queue.bind(exchange, routing_key)
+        await queue.bind(EXCHANGE, routing_key)
+    retry = await channel.declare_exchange(RETRY_EXCHANGE, aio_pika.ExchangeType.DIRECT, durable=True)
+    await queue.bind(retry, QUEUE)
     for index, delay in enumerate(delays, 1):
-        await channel.declare_queue(
+        retry_queue = await channel.declare_queue(
             f"{QUEUE}.retry.{index}",
             durable=True,
             arguments={
                 "x-message-ttl": delay,
-                "x-dead-letter-exchange": "",
+                # o broker exige `write` na exchange de dead-letter ao declarar a fila
+                "x-dead-letter-exchange": RETRY_EXCHANGE,
                 "x-dead-letter-routing-key": QUEUE,
             },
         )
-    await channel.declare_queue(DLQ, durable=True)
+        await retry_queue.bind(retry, retry_queue.name)
+    dlq = await channel.declare_queue(DLQ, durable=True)
+    await dlq.bind(retry, DLQ)
     return queue
 
 
@@ -57,7 +66,7 @@ class Consumer:
                     or str(event.messageId) != message.message_id
                 ):
                     raise ValueError("INVALID_MESSAGE_ID")
-                # TTL queues return via the default exchange: routing key becomes the main queue name.
+                # TTL queues return through the retry exchange with the main queue's name as routing key.
                 if message.routing_key not in (event.type, QUEUE):
                     raise ValueError("UNSUPPORTED_ROUTING_KEY")
             except (ValidationError, ValueError, TypeError):
@@ -109,7 +118,8 @@ class Worker:
             type=message.type,
             timestamp=message.timestamp,
         )
-        await channel.default_exchange.publish(
+        exchange = await channel.get_exchange(RETRY_EXCHANGE, ensure=False)
+        await exchange.publish(
             outgoing, routing_key=destination, mandatory=True, timeout=self.settings.publish_timeout
         )
 

@@ -1,8 +1,9 @@
 # Avisos de entrada na lista de espera e cancelamento
 
 Branch `feature/007-waitlist-cancellation-notifications`, criada em 2026-11-12 sobre
-o commit d8bd4d7 do PR #27, ainda em revisão. Este incremento depende da primeira
-entrega da S6. Rastreia RF08 parcial, RF06, RN05, RQ03, RQ05, RQ06 e RQ07,
+o commit d8bd4d7 do PR #27 e sincronizada com a `develop` depois do merge do PR #27
+(S4: usuário `notifications` no broker, retry pela exchange `notifications.registrations.retry`).
+Este incremento depende da primeira entrega da S6. Rastreia RF08 parcial, RF06, RN05, RQ03, RQ05, RQ06 e RQ07,
 ADR-003/004/008/009/012 e cenários T09, T10, T13 e T24.
 
 ## Comportamento

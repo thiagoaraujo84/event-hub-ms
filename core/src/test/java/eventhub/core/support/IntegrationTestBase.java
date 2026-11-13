@@ -7,6 +7,7 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
+import java.time.Instant;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
@@ -21,6 +22,11 @@ import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.containers.RabbitMQContainer;
+import org.testcontainers.utility.MountableFile;
+import org.springframework.amqp.rabbit.core.RabbitTemplate;
+import org.springframework.amqp.rabbit.core.RabbitAdmin;
+import org.springframework.amqp.rabbit.connection.CachingConnectionFactory;
+import org.springframework.amqp.core.AmqpAdmin;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -36,7 +42,13 @@ public abstract class IntegrationTestBase {
     private static final String TEST_CLIENT = "it-client";
 
     protected static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:17-alpine");
-    protected static final RabbitMQContainer RABBIT = new RabbitMQContainer("rabbitmq:4.1-management");
+    protected static final RabbitMQContainer RABBIT = new RabbitMQContainer("rabbitmq:4.1-management")
+            .withCopyFileToContainer(MountableFile.forHostPath("../infra/rabbitmq/provision.sh"), "/provision.sh");
+    /** Senha de teste do usuário `core` do broker; a aplicação conecta só com ele (FR-034). */
+    public static final String BROKER_PASSWORD = "test-core-broker";
+    /** Publica, lê e declara filas de inspeção com a credencial de administração, nunca com a da aplicação. */
+    protected static final RabbitTemplate ADMIN_RABBIT;
+    protected static final RabbitAdmin ADMIN_AMQP;
     protected static final KeycloakContainer KEYCLOAK = new KeycloakContainer("quay.io/keycloak/keycloak:26.5.2")
             .withRealmImportFile("eventhub-realm.json")
             .withEnv("PUBLIC_PORT", "8080")
@@ -46,16 +58,36 @@ public abstract class IntegrationTestBase {
 
     protected static final JsonMapper JSON = JsonMapper.builder().build();
     private static final HttpClient HTTP = HttpClient.newHttpClient();
-    private static final Map<String, String> TOKENS = new ConcurrentHashMap<>();
+    private static final Map<String, CachedToken> TOKENS = new ConcurrentHashMap<>();
+
+    private record CachedToken(String value, Instant expiresAt) {
+    }
 
     static {
         POSTGRES.start();
         RABBIT.start();
         KEYCLOAK.start();
         try {
+            provisionBroker();
             createDirectAccessClient();
         } catch (Exception e) {
             throw new IllegalStateException(e);
+        }
+        var admin = new CachingConnectionFactory(RABBIT.getHost(), RABBIT.getAmqpPort());
+        admin.setUsername(RABBIT.getAdminUsername());
+        admin.setPassword(RABBIT.getAdminPassword());
+        ADMIN_RABBIT = new RabbitTemplate(admin);
+        ADMIN_AMQP = new RabbitAdmin(admin);
+    }
+
+    /** Roda o provisionamento versionado (`infra/rabbitmq/provision.sh`) no contêiner: usuários e exchanges (R17). */
+    private static void provisionBroker() throws IOException, InterruptedException {
+        var result = RABBIT.execInContainer("sh", "-c", ("RABBITMQ_USER=%s RABBITMQ_PASSWORD=%s "
+                + "CORE_RABBITMQ_PASSWORD=test-core-broker REGISTRATIONS_RABBITMQ_PASSWORD=test-registrations-broker "
+                + "NOTIFICATIONS_RABBITMQ_PASSWORD=test-notifications-broker PAYMENTS_RABBITMQ_PASSWORD=test-payments-broker sh /provision.sh")
+                .formatted(RABBIT.getAdminUsername(), RABBIT.getAdminPassword()));
+        if (result.getExitCode() != 0) {
+            throw new IllegalStateException("provision.sh: " + result.getStdout() + result.getStderr());
         }
     }
 
@@ -66,8 +98,8 @@ public abstract class IntegrationTestBase {
         registry.add("spring.datasource.password", POSTGRES::getPassword);
         registry.add("spring.rabbitmq.host", RABBIT::getHost);
         registry.add("spring.rabbitmq.port", RABBIT::getAmqpPort);
-        registry.add("spring.rabbitmq.username", RABBIT::getAdminUsername);
-        registry.add("spring.rabbitmq.password", RABBIT::getAdminPassword);
+        registry.add("spring.rabbitmq.username", () -> "core");
+        registry.add("spring.rabbitmq.password", () -> BROKER_PASSWORD);
         registry.add("spring.security.oauth2.resourceserver.jwt.jwk-set-uri",
                 () -> realmUrl(REALM) + "/protocol/openid-connect/certs");
         registry.add("spring.security.oauth2.resourceserver.jwt.issuer-uri", () -> realmUrl(REALM));
@@ -78,6 +110,10 @@ public abstract class IntegrationTestBase {
 
     @Autowired
     protected JdbcClient jdbc;
+
+    /** Template e admin do teste, com a credencial de administração. */
+    protected final RabbitTemplate rabbit = ADMIN_RABBIT;
+    protected final AmqpAdmin admin = ADMIN_AMQP;
 
     public record Response(int status, String body, HttpResponseHeaders headers) {
         public JsonNode json() {
@@ -138,7 +174,14 @@ public abstract class IntegrationTestBase {
 
     /** Token real do usuário de seed (ex.: "organizer"), com o realm versionado. */
     protected static String token(String user) {
-        return TOKENS.computeIfAbsent(user, u -> fetchToken(REALM, TEST_CLIENT, u + "@eventhub.local", SEED_PASSWORD));
+        return TOKENS.compute(user, (u, cached) -> cached != null && Instant.now().isBefore(cached.expiresAt().minusSeconds(30))
+                ? cached : cache(fetchToken(REALM, TEST_CLIENT, u + "@eventhub.local", SEED_PASSWORD))).value();
+    }
+
+    /** O realm emite tokens de 5 min, menos que a suíte inteira: o cache renova pelo `exp` do próprio token. */
+    private static CachedToken cache(String token) {
+        var claims = JSON.readTree(java.util.Base64.getUrlDecoder().decode(token.split("\\.")[1]));
+        return new CachedToken(token, Instant.ofEpochSecond(claims.get("exp").asLong()));
     }
 
     protected static String fetchToken(String realm, String clientId, String username, String password) {

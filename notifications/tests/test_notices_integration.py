@@ -10,7 +10,15 @@ from test_crash_windows_integration import config, stack  # noqa: F401
 from eventhub_notifications.db import Repository, make_engine
 from eventhub_notifications.delivery import DeliveryService
 from eventhub_notifications.keycloak import ResolutionError
-from eventhub_notifications.messaging import DLQ, EXCHANGE, QUEUE, Consumer, Worker, declare_topology
+from eventhub_notifications.messaging import (
+    DLQ,
+    EXCHANGE,
+    QUEUE,
+    RETRY_EXCHANGE,
+    Consumer,
+    Worker,
+    declare_topology,
+)
 from eventhub_notifications.models import attempt, delivery
 
 pytestmark = pytest.mark.integration
@@ -39,11 +47,19 @@ async def test_notices_bindings_dedupe_order_and_recovery(stack, event):  # noqa
         login=settings.rabbitmq_user,
         password=settings.rabbitmq_password.get_secret_value(),
     )
+    # Inscrições publica com a credencial de administração; o serviço conecta com o usuário restrito.
+    admin = await aio_pika.connect(
+        host=settings.rabbitmq_host,
+        port=settings.rabbitmq_port,
+        login=stack["TEST_ADMIN_RABBITMQ_USER"],
+        password=stack["TEST_ADMIN_RABBITMQ_PASSWORD"],
+    )
     try:
-        async with connection:
+        async with connection, admin:
             channel = await connection.channel(publisher_confirms=True, on_return_raises=True)
             queue = await declare_topology(channel, settings.retry_delays_ms)
-            exchange = await channel.get_exchange(EXCHANGE)
+            admin_channel = await admin.channel(publisher_confirms=True, on_return_raises=True)
+            exchange = await admin_channel.get_exchange(EXCHANGE)
             worker = Worker(settings, service)
             consumer = Consumer(service, lambda msg, dest, idx: worker.transfer(channel, msg, dest, idx))
 
@@ -81,7 +97,8 @@ async def test_notices_bindings_dedupe_order_and_recovery(stack, event):  # noqa
                 await publish("registration.created.v1", status=status)
                 await consume()
             assert resolver.calls == 3
-            await channel.default_exchange.publish(
+            retry = await channel.get_exchange(RETRY_EXCHANGE)
+            await retry.publish(
                 aio_pika.Message(json.dumps(cancelled).encode(), message_id=cancelled["messageId"]), QUEUE
             )
             await consume()

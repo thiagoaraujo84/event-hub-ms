@@ -40,6 +40,25 @@ services:
       timeout: 5s
       retries: 10
 
+  # Uma execução: exchanges de eventos e um usuário do broker por serviço, com privilégio mínimo (FR-034, R17)
+  rabbitmq-init:
+    image: rabbitmq:4.1-management
+    entrypoint: ["sh", "/provision.sh"]
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+    environment:
+      RABBITMQ_MGMT_HOST: rabbitmq
+      RABBITMQ_USER: ${RABBITMQ_USER:?defina no .env}
+      RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:?defina no .env}
+      CORE_RABBITMQ_PASSWORD: ${CORE_RABBITMQ_PASSWORD:?defina no .env}
+      REGISTRATIONS_RABBITMQ_PASSWORD: ${REGISTRATIONS_RABBITMQ_PASSWORD:?defina no .env}
+      PAYMENTS_RABBITMQ_PASSWORD: ${PAYMENTS_RABBITMQ_PASSWORD:?defina no .env}
+      NOTIFICATIONS_RABBITMQ_PASSWORD: ${NOTIFICATIONS_RABBITMQ_PASSWORD:?defina no .env}
+    volumes:
+      - ./infra/rabbitmq/provision.sh:/provision.sh:ro
+    restart: "no"
+
   keycloak:
     image: quay.io/keycloak/keycloak:26.5.2
     command: ["start-dev", "--import-realm"]
@@ -87,8 +106,8 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
-      rabbitmq:
-        condition: service_healthy
+      rabbitmq-init:
+        condition: service_completed_successfully
       keycloak:
         condition: service_healthy
     environment:
@@ -96,8 +115,8 @@ services:
       DB_USER: core
       DB_PASSWORD: ${CORE_DB_PASSWORD:?defina no .env}
       RABBITMQ_HOST: rabbitmq
-      RABBITMQ_USER: ${RABBITMQ_USER:?defina no .env}
-      RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:?defina no .env}
+      RABBITMQ_USER: core
+      RABBITMQ_PASSWORD: ${CORE_RABBITMQ_PASSWORD:?defina no .env}
       JWK_SET_URI: http://keycloak:8080/auth/realms/eventhub/protocol/openid-connect/certs
       JWT_ISSUER_URI: http://localhost:${PUBLIC_PORT:-8080}/auth/realms/eventhub
     ports:
@@ -123,8 +142,8 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
-      rabbitmq:
-        condition: service_healthy
+      rabbitmq-init:
+        condition: service_completed_successfully
       keycloak:
         condition: service_healthy
     environment:
@@ -132,12 +151,55 @@ services:
       DB_USER: registrations
       DB_PASSWORD: ${REGISTRATIONS_DB_PASSWORD:?defina no .env}
       RABBITMQ_HOST: rabbitmq
-      RABBITMQ_USER: ${RABBITMQ_USER:?defina no .env}
-      RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:?defina no .env}
+      RABBITMQ_USER: registrations
+      RABBITMQ_PASSWORD: ${REGISTRATIONS_RABBITMQ_PASSWORD:?defina no .env}
+      REGISTRATION_TTL: ${REGISTRATION_TTL:-15m}
       JWK_SET_URI: http://keycloak:8080/auth/realms/eventhub/protocol/openid-connect/certs
       JWT_ISSUER_URI: http://localhost:${PUBLIC_PORT:-8080}/auth/realms/eventhub
     ports:
       - "127.0.0.1:${REGISTRATIONS_PORT:-8082}:8080"
+    healthcheck:
+      test:
+        - CMD
+        - bash
+        - -c
+        - >-
+          exec 3<>/dev/tcp/localhost/8080 &&
+          printf 'GET /actuator/health HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n' >&3 &&
+          grep -q '"status":"UP"' <&3
+      interval: 10s
+      timeout: 5s
+      retries: 15
+      start_period: 30s
+
+  payments:
+    build:
+      context: .
+      dockerfile: payments/Dockerfile
+    depends_on:
+      postgres:
+        condition: service_healthy
+      rabbitmq-init:
+        condition: service_completed_successfully
+      keycloak:
+        condition: service_healthy
+    environment:
+      DB_URL: jdbc:postgresql://postgres:5432/payments
+      DB_USER: payments
+      DB_PASSWORD: ${PAYMENTS_DB_PASSWORD:?defina no .env}
+      RABBITMQ_HOST: rabbitmq
+      RABBITMQ_USER: payments
+      RABBITMQ_PASSWORD: ${PAYMENTS_RABBITMQ_PASSWORD:?defina no .env}
+      JWK_SET_URI: http://keycloak:8080/auth/realms/eventhub/protocol/openid-connect/certs
+      JWT_ISSUER_URI: http://localhost:${PUBLIC_PORT:-8080}/auth/realms/eventhub
+      KEYCLOAK_TOKEN_URI: http://keycloak:8080/auth/realms/eventhub/protocol/openid-connect/token
+      KEYCLOAK_ADMIN_URL: http://keycloak:8080/auth/admin/realms/eventhub
+      PAYMENTS_CLIENT_SECRET: ${PAYMENTS_CLIENT_SECRET:?defina no .env}
+      ASAAS_BASE_URL: ${ASAAS_BASE_URL:?defina no .env}
+      ASAAS_API_KEY: ${ASAAS_API_KEY:?defina no .env}
+      ASAAS_WEBHOOK_TOKEN: ${ASAAS_WEBHOOK_TOKEN:?defina no .env}
+    ports:
+      - "127.0.0.1:${PAYMENTS_PORT:-8083}:8080"
     healthcheck:
       test:
         - CMD
@@ -160,8 +222,8 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
-      rabbitmq:
-        condition: service_healthy
+      rabbitmq-init:
+        condition: service_completed_successfully
     environment:
       DB_HOST: postgres
       DB_PORT: "5432"
@@ -169,8 +231,8 @@ services:
       DB_USER: notifications
       DB_PASSWORD: ${NOTIFICATIONS_DB_PASSWORD:?defina no .env}
       RABBITMQ_HOST: rabbitmq
-      RABBITMQ_USER: ${RABBITMQ_USER:?defina no .env}
-      RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:?defina no .env}
+      RABBITMQ_USER: notifications
+      RABBITMQ_PASSWORD: ${NOTIFICATIONS_RABBITMQ_PASSWORD:?defina no .env}
       KEYCLOAK_BASE_URL: http://keycloak:8080/auth
       KEYCLOAK_REALM: eventhub
       KEYCLOAK_CLIENT_ID: notifications-service
@@ -183,6 +245,31 @@ services:
       retries: 15
       start_period: 30s
 
+  # Stub do Asaas (research R12): testes de ponta a ponta e smoke, nunca o Asaas real
+  asaas-stub:
+    build:
+      context: .
+      dockerfile: asaas-stub/Dockerfile
+    environment:
+      STUB_PORT: 8090
+      STUB_API_KEY: ${ASAAS_API_KEY:?defina no .env}
+      STUB_WEBHOOK_URL: http://nginx/api/webhooks/asaas
+      STUB_WEBHOOK_TOKEN: ${ASAAS_WEBHOOK_TOKEN:?defina no .env}
+    ports:
+      - "127.0.0.1:${ASAAS_STUB_PORT:-8090}:8090"
+    healthcheck:
+      test:
+        - CMD
+        - bash
+        - -c
+        - >-
+          exec 3<>/dev/tcp/localhost/8090 &&
+          printf 'GET /__stub/state HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n' >&3 &&
+          grep -q '200' <&3
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
   gateway:
     build:
       context: .
@@ -192,11 +279,14 @@ services:
         condition: service_healthy
       registrations:
         condition: service_healthy
+      payments:
+        condition: service_healthy
       keycloak:
         condition: service_healthy
     environment:
       CORE_URL: http://core:8080
       REGISTRATIONS_URL: http://registrations:8080
+      PAYMENTS_URL: http://payments:8080
       JWK_SET_URI: http://keycloak:8080/auth/realms/eventhub/protocol/openid-connect/certs
       JWT_ISSUER_URI: http://localhost:${PUBLIC_PORT:-8080}/auth/realms/eventhub
     healthcheck:

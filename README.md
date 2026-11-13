@@ -2,7 +2,7 @@
 
 EventHub — plataforma de gerenciamento de eventos acadêmicos e profissionais, baseada em microsserviços. Projeto da disciplina Arquitetura de Software (Trabalho 2, Wave 4).
 
-**Status:** a S1 (Núcleo: eventos e atividades publicáveis, e Gateway), a S2 (Inscrições: inscrição gratuita com reserva atômica), a S3 (cancelamento e lista de espera) e a S12 (Frontend Web: login, logout e área do organizador) estão implementadas. A S6 tem uma primeira entrega de confirmação simulada validada; os demais avisos e serviços continuam pendentes. Os documentos abaixo são a especificação normativa do sistema.
+**Status:** a S1 (Núcleo: eventos e atividades publicáveis, e Gateway), a S2 (Inscrições: inscrição gratuita com reserva atômica), a S3 (cancelamento e lista de espera), a S4 (inscrição paga: Pagamentos, cobrança no Asaas, webhook e cancelamento da cobrança) e a S12 (Frontend Web: login, logout e área do organizador) estão implementadas. A S6 tem uma primeira entrega de confirmação simulada validada; os demais avisos e serviços continuam pendentes. Os documentos abaixo são a especificação normativa do sistema.
 
 ## Documentação
 
@@ -20,7 +20,7 @@ Em caso de divergência entre documentos, o PRD define *o quê* o sistema faz e 
 **Segundo incremento da S6 em desenvolvimento:** na branch
 `feature/007-waitlist-cancellation-notifications`, os avisos simulados abrangem
 também entrada na lista de espera (`created` com `WAITLISTED`) e cancelamento.
-O incremento depende do PR #27. Escopo, política de ordenação e validação em
+Escopo, política de ordenação e validação em
 [specs/007-waitlist-cancellation-notifications/spec.md](specs/007-waitlist-cancellation-notifications/spec.md).
 Aceite integrado dos novos avisos na raiz:
 `uv run --project notifications --frozen python scripts/s6-contract-check.py --notices`.
@@ -36,7 +36,7 @@ e retry/DLQ foram verificados com serviços reais. Não representa conclusão in
 | Notificações, Certificados, Relatórios | Python / FastAPI |
 | Frontend Web | Next.js |
 
-Infraestrutura local: Nginx, Spring Cloud Gateway, Keycloak, RabbitMQ e PostgreSQL, via Docker Compose.
+Infraestrutura local: Nginx, Spring Cloud Gateway, Keycloak, RabbitMQ (um usuário por serviço, criado pelo `rabbitmq-init`) e PostgreSQL, via Docker Compose. Pagamentos fala com um stub do Asaas (`asaas-stub`) por padrão; o Sandbox real só na demonstração (PRD §16.3).
 
 ## Execução e testes
 
@@ -44,9 +44,10 @@ Requisito: Docker com Compose. Cerca de 4 GB livres no disco virtual do Docker.
 
 ```sh
 cp .env.example .env                           # ajuste se necessário; o .env não é versionado
-docker compose up -d --build --wait            # PostgreSQL, RabbitMQ, Keycloak, Núcleo, Inscrições, Gateway, Frontend e Nginx
+docker compose up -d --build --wait            # PostgreSQL, RabbitMQ (+ rabbitmq-init), Keycloak, Núcleo, Inscrições, Pagamentos, stub do Asaas, Gateway, Frontend e Nginx
 scripts/s1-smoke.sh                            # roteiro do quickstart da S1 (precisa de curl e jq)
 scripts/s2-smoke.sh                            # roteiro do quickstart da S2
+scripts/s4-smoke.sh                            # roteiro do quickstart da S4 (inscrição paga), seguido de s2 e s3; Compose recém-criado
 ./mvnw verify                                  # testes (Testcontainers: PostgreSQL, RabbitMQ, Keycloak); JDK 25
 scripts/check-secrets.sh                       # gitleaks no histórico e busca de segredos nos logs
 docker compose down -v                         # derruba e apaga os dados locais
@@ -87,10 +88,14 @@ Mensagem sem fila ligada (por exemplo `event.published.v1`, sem consumidor até 
 | Keycloak (realm `eventhub`) | http://localhost:8080/auth |
 | RabbitMQ (gerenciamento) | http://localhost:15672 |
 | PostgreSQL | `localhost:${POSTGRES_PORT:-5432}`; um banco e um usuário por serviço |
+| Pagamentos direto, sem Gateway | http://localhost:8083 (`PAYMENTS_PORT`) |
+| Stub do Asaas (controles `/__stub/state`, `/__stub/payments/{id}/pay`) | http://localhost:8090 (`ASAAS_STUB_PORT`) |
 
 Usuários de seed do realm, todos com a senha `SEED_USER_PASSWORD` do `.env`: `participant@eventhub.local`, `organizer@eventhub.local`, `organizer2@eventhub.local` (outra organização) e `admin@eventhub.local`. O administrador do Keycloak (realm `master`) usa `KEYCLOAK_ADMIN_USER` e `KEYCLOAK_ADMIN_PASSWORD`.
 
 O realm do Keycloak é importado só na criação do banco. Depois de mudar `infra/keycloak/eventhub-realm.json` (por exemplo, ao atualizar a branch), recrie com `docker compose down -v`.
+
+Vindo da S3, a S4 exige `docker compose down -v` e um `.env` refeito a partir do `.env.example`: há variáveis novas (`*_RABBITMQ_PASSWORD`, `PAYMENTS_PORT`, `ASAAS_STUB_PORT`, `REGISTRATION_TTL`, `ASAAS_*` apontando para o stub), usuários do broker por serviço e argumentos novos nas filas de retry.
 
 ### Frontend Web (`frontend/`)
 

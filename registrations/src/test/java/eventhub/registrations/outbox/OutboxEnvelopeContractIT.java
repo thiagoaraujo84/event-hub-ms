@@ -17,19 +17,17 @@ import org.springframework.amqp.core.TopicExchange;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.amqp.rabbit.core.RabbitTemplate;
 
+import tools.jackson.databind.JsonNode;
+
+import eventhub.common.outbox.OutboxPublisher;
 import eventhub.registrations.support.ContractValidators;
 import eventhub.registrations.support.IntegrationTestBase;
-import tools.jackson.databind.JsonNode;
 
 /** FR-021, SC-007: o que sai no broker segue o envelope do ADR-008, o schema do repositório e só tem identificadores. */
 class OutboxEnvelopeContractIT extends IntegrationTestBase {
 
     @Autowired
     OutboxPublisher publisher;
-    @Autowired
-    AmqpAdmin admin;
-    @Autowired
-    RabbitTemplate template;
 
     private final String queue = "it." + UUID.randomUUID();
 
@@ -51,7 +49,7 @@ class OutboxEnvelopeContractIT extends IntegrationTestBase {
     }
 
     private JsonNode receiveAndCheck(String type) {
-        var message = template.receive(queue, 5000);
+        var message = rabbit.receive(queue, 5000);
         assertThat(message).as(type).isNotNull();
         var envelope = JSON.readTree(new String(message.getBody()));
         assertThat(envelope.get("type").asString()).isEqualTo(type);

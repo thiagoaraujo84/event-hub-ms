@@ -21,8 +21,6 @@ class CoreEventsListenerIT extends IntegrationTestBase {
     @Autowired
     RabbitListenerEndpointRegistry listeners;
     @Autowired
-    AmqpAdmin admin;
-    @Autowired
     CachingConnectionFactory connections;
 
     @AfterEach
@@ -105,18 +103,16 @@ class CoreEventsListenerIT extends IntegrationTestBase {
     }
 
     @Test
-    void serviceDeclaresTheCoreEventsExchangeItselfWithTheNucleusArguments() {
-        // o Núcleo pode subir depois: sem a exchange nem a fila, o serviço as recria ao reconectar
+    void serviceRecreatesItsQueueAndBindingsOnReconnectWhileTheProvisionedExchangeStays() {
+        // a exchange do Núcleo é do provisionamento do broker (FR-034, R17); sem a fila, o serviço a recria ao
+        // reconectar e a liga de novo, sem declarar a exchange alheia
         listeners.getListenerContainers().forEach(c -> c.stop());
         admin.deleteQueue("registrations.core");
-        admin.deleteExchange("core.events");
         connections.resetConnection();
         listeners.getListenerContainers().forEach(c -> c.start());
 
         org.awaitility.Awaitility.await().atMost(Duration.ofSeconds(20)).untilAsserted(() ->
                 rabbit.execute(channel -> {
-                    // redeclarar com os argumentos do Núcleo (topic, durável, sem auto-delete) não pode falhar
-                    channel.exchangeDeclare("core.events", "topic", true, false, null);
                     channel.queueDeclarePassive("registrations.core");
                     return null;
                 }));

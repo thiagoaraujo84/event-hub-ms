@@ -5,7 +5,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.regex.Pattern;
 
-import eventhub.core.web.ProblemException.FieldError;
+import eventhub.common.web.ProblemException.FieldError;
 
 final class ActivityValidator {
 

@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://eventhub.local/contracts/events/registration.created.v1.json",
   "title": "registration.created.v1",
-  "description": "Inscrição criada; aggregateId = registrationId. A inscrição gratuita nasce CONFIRMED (S2) ou, sem vaga e com lista de espera, WAITLISTED (S3). Envelope do ADR-008; consumidores ignoram campos desconhecidos.",
+  "description": "Inscrição criada; aggregateId = registrationId. A inscrição gratuita nasce CONFIRMED (S2) ou, sem vaga e com lista de espera, WAITLISTED (S3); a paga com vaga nasce PENDING_PAYMENT (S4), acompanhada de payment.requested.v1. Envelope do ADR-008; consumidores ignoram campos desconhecidos.",
   "type": "object",
   "required": [
     "messageId",

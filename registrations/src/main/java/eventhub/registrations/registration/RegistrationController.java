@@ -16,9 +16,9 @@ import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
+import eventhub.common.web.ProblemException.FieldError;
+import eventhub.common.web.ProblemException;
 import eventhub.registrations.web.CurrentUser;
-import eventhub.registrations.web.ProblemException;
-import eventhub.registrations.web.ProblemException.FieldError;
 
 @RestController
 @RequestMapping("/api/registrations")

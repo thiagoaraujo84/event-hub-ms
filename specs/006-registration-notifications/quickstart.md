@@ -30,6 +30,21 @@ uv run --project notifications --frozen python scripts/s6-routing-check.py
 uv run --project notifications --frozen python scripts/s6-check-allowlist.py
 ```
 
+Conferir as migrações aplicadas (roll-forward: migração aplicada nunca é editada; correção é nova revisão):
+
+```sh
+docker compose exec -T postgres psql -U notifications -d notifications -c "select version_num from alembic_version"
+```
+
+Num broker que já tinha a S6 antes do merge com a S4, as filas de retry precisam ser recriadas (argumentos de dead-letter novos), sem `down -v`:
+
+```sh
+docker compose stop notifications
+# esperar as filas notifications.registrations.retry.1..3 esvaziarem (TTL máximo 2 min) e apagá-las:
+for i in 1 2 3; do curl -su "$RABBITMQ_USER:$RABBITMQ_PASSWORD" -X DELETE "localhost:15672/api/queues/%2F/notifications.registrations.retry.$i"; done
+docker compose start notifications   # recria as filas; fila principal e DLQ são preservadas
+```
+
 O smoke usa as APIs Java reais e cria dados fictícios, mantendo-os para inspeção. Não inicia/para serviços automaticamente. Ver o resultado com a credencial do próprio serviço:
 
 ```sh
