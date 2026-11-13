@@ -32,7 +32,7 @@ Transições: `PENDING` → `RETRY_PENDING` → nova tentativa; falha final → 
 | result | varchar | `STARTED`, `SUCCEEDED`, `FAILED`, `DUPLICATE`. |
 | failure_code | varchar(64), anulável | Código controlado, sem mensagem bruta da exceção. |
 
-Exemplos de códigos: `KEYCLOAK_UNAVAILABLE`, `KEYCLOAK_AUTH_FAILED`, `RECIPIENT_NOT_FOUND`, `RECIPIENT_EMAIL_MISSING`. Não armazenar corpo HTTP, token, e-mail ou stack trace. Índice por `(message_id, started_at)`.
+Códigos possíveis (lista fechada): `KEYCLOAK_UNAVAILABLE` (indisponibilidade, erro de rede, timeout ou erro HTTP inesperado), `KEYCLOAK_AUTH_FAILED` (token recusado), `RECIPIENT_NOT_FOUND` e `RECIPIENT_EMAIL_MISSING`. Não armazenar corpo HTTP, token, e-mail ou stack trace. Índice por `(message_id, started_at)`.
 
 ## processed_events
 
