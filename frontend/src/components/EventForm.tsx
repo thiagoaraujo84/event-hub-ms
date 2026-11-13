@@ -55,7 +55,7 @@ export function EventForm({
 
   return (
     <Form
-      className="flex max-w-xl flex-col gap-4"
+      className="flex max-w-xl flex-col gap-2"
       validationErrors={serverErrors}
       onSubmit={submit}
     >
@@ -92,7 +92,7 @@ export function EventForm({
         }
       />
       {failure && <ErrorState title="Não salvo" message={failure} />}
-      <Button type="submit" isPending={pending} className="self-start">
+      <Button type="submit" isPending={pending} className="mt-2 self-start">
         Salvar
       </Button>
     </Form>

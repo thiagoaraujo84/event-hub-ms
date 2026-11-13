@@ -9,6 +9,19 @@ export const required = (max: number) => (value: string) =>
       ? `Use no máximo ${max} caracteres.`
       : null;
 
+/**
+ * Erro do campo num espaço reservado de uma linha. O erro só some quando o campo perde o foco;
+ * clicar em Salvar logo depois de corrigir tira o foco no mousedown. Se a mensagem liberasse
+ * espaço, o botão subiria antes do mouseup e o clique se perderia.
+ */
+export function FieldMessage() {
+  return (
+    <div className="min-h-4">
+      <FieldError />
+    </div>
+  );
+}
+
 /** Campo de texto com rótulo e erro (local ou do servidor, via validationErrors do Form). */
 export function TextInput({
   name,
@@ -39,7 +52,7 @@ export function TextInput({
       >
         <Label>{label}</Label>
         {multiline ? <TextArea rows={4} /> : <Input inputMode={inputMode} />}
-        <FieldError />
+        <FieldMessage />
       </TextField>
     </div>
   );

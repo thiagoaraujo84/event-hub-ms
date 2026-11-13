@@ -1,6 +1,6 @@
 "use client";
 
-import { Button, FieldError, Form, Label, NumberField, Switch } from "@heroui/react";
+import { Button, Form, Label, NumberField, Switch } from "@heroui/react";
 import { useState, type FormEvent } from "react";
 import { ProblemError, type FieldErrors } from "@/api/errors";
 import type { Activity } from "@/api/types";
@@ -9,7 +9,7 @@ import { useFormDraft } from "@/lib/form-draft";
 import { parsePrice } from "@/lib/price";
 import { DateTimeField } from "./DateTimeField";
 import { ErrorState } from "./ErrorState";
-import { required, TextInput } from "./fields";
+import { FieldMessage, required, TextInput } from "./fields";
 
 const EMPTY = {
   title: "",
@@ -73,7 +73,7 @@ export function ActivityForm({
 
   return (
     <Form
-      className="flex max-w-xl flex-col gap-4"
+      className="flex max-w-xl flex-col gap-2"
       validationErrors={serverErrors}
       onSubmit={submit}
     >
@@ -124,7 +124,7 @@ export function ActivityForm({
             <NumberField.Input />
             <NumberField.IncrementButton />
           </NumberField.Group>
-          <FieldError />
+          <FieldMessage />
         </NumberField>
       </div>
       <DateTimeField
@@ -159,7 +159,7 @@ export function ActivityForm({
         </Switch>
       </div>
       {failure && <ErrorState title="Não salvo" message={failure} />}
-      <Button type="submit" isPending={pending} className="self-start">
+      <Button type="submit" isPending={pending} className="mt-2 self-start">
         Salvar
       </Button>
     </Form>
