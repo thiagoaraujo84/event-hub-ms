@@ -60,7 +60,7 @@ Contratos já escritos: `registrations.openapi.yaml` v0.3.0, `payments.openapi.y
 | I. Especificação primeiro | Exceção da FR-013 no ADR-007 e no PRD; regra de versão de `payment.requested.v1` no ADR-008; oauth2-client e módulo `common/` no ADR-012, emendado antes do código (T002); diagrama e matriz no mesmo PR (ver "Documentação no mesmo PR") | OK |
 | II. Propriedade de dados | Pagamentos com banco e usuário próprios (`payments`); Inscrições sabe do pagamento só por evento; nenhuma leitura cruzada | OK |
 | III. Assíncrono, idempotente, confiável | `payment.requested`/`approved` pela outbox nos dois lados, com confirms; consumidores com deduplicação por `messageId`, retry e DLQ; idempotência natural por `registration_id` único, por `externalReference` no provedor e pelo `id` do evento no webhook | OK |
-| IV. Invariantes de consistência | Confirmação só por `payment.approved.v1` dentro do prazo; reserva e liberação na transação da mudança de estado; I3 com a única exceção da clarificação; `APPROVED` definitivo; transições fora do §8.1/§8.2 recusadas ou sem efeito | OK |
+| IV. Invariantes de consistência | Confirmação só por `payment.approved.v1` dentro do prazo; reserva e liberação na transação da mudança de estado; I3 com a única exceção da clarificação antes de `startsAt`; `APPROVED` definitivo; transições fora do §8.1/§8.2 recusadas ou sem efeito | OK |
 | V. Testes e evidências | Test-first; T03, T04, T05, T26 e os transversais tocados com infraestrutura real e stub por HTTP, sem testar mocks (R15) | OK |
 | VI. Segurança, privacidade, observabilidade | JWT validado em Pagamentos; webhook por token em tempo constante; segredos por ambiente; cadastro só em memória; `correlationId` do pedido até o webhook e a confirmação | OK |
 | Restrições técnicas | Stack do ADR-012; uma biblioteca nova do BOM do Spring (R10) e o módulo `common/` (R1), ambos com emenda ao ADR-012 antes do código; migrações roll-forward; Sandbox só na demonstração; guarda contra a URL de produção | OK |
@@ -105,7 +105,7 @@ payments/                                 # novo serviço
     │   ├── asaas/        # AsaasClient (RestClient, R11), guarda contra a URL de produção
     │   ├── profile/      # PayerProfiles: leitura do cadastro no Keycloak (R10)
     │   ├── webhook/      # AsaasWebhookController e o processamento (R9)
-    │   ├── messaging/    # ConsumerTopology, ConsumerRetry, RegistrationEventsListener, ProcessedEvents
+    │   ├── messaging/    # RegistrationEventsListener; ConsumerTopology, ConsumerRetry e ProcessedEvents vêm de common/
     │   ├── outbox/       # RabbitConfig (exchange payments.events); OutboxWriter e OutboxPublisher vêm de common/
     │   └── web/          # SecurityConfig (regras), CurrentUser; filtro, erros e JWT vêm de common/
     ├── main/resources/application.yml, db/migration/V1__schema.sql
