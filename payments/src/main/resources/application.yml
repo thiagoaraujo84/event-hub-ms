@@ -66,7 +66,7 @@ eventhub:
   consumer:
     # fila de entrada de Pagamentos e as ligações `exchange:chave` (research R6)
     queue: payments.registrations
-    bindings: registrations.events:payment.requested.v1,registrations.events:registration.cancelled.v1
+    bindings: registrations.events:payment.requested.v1,registrations.events:registration.cancelled.v1,registrations.events:registration.expired.v1
     # atrasos das filas de retry, na ordem das tentativas (ADR-003)
     retry-delays: 5s,30s,2m
   asaas:

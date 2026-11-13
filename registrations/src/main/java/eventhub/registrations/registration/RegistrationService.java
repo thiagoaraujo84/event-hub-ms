@@ -130,7 +130,7 @@ public class RegistrationService {
                 throw new ProblemException(HttpStatus.UNPROCESSABLE_CONTENT, "cancellation-closed",
                         "A atividade já começou; o cancelamento não é mais permitido");
             }
-            var version = repository.markCancelled(registrationId);
+            var version = repository.markStatus(registrationId, RegistrationStatus.CANCELLED);
             var cancelled = event(registrationId, current.activityId(), participantId);
             cancelled.put("reason", "PARTICIPANT_REQUEST");
             // o cancelamento é a causa: o evento dele vem antes dos da promoção na outbox

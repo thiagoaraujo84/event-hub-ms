@@ -26,6 +26,11 @@ class RegistrationRepository {
     record LockedRegistration(Registration registration, long version) {
     }
 
+    /** O que a expiração e a recusa precisam da inscrição bloqueada (S5); `expiresAt` mesmo fora de PENDING_PAYMENT. */
+    record Settling(UUID activityId, UUID participantId, RegistrationStatus status, Instant expiresAt, long version,
+                    UUID correlationId) {
+    }
+
     /** O prazo fica gravado depois de PENDING_PAYMENT (histórico), mas só é mostrado nele. */
     private static final RowMapper<Registration> MAPPER = (rs, n) -> {
         var status = RegistrationStatus.valueOf(rs.getString("status"));
@@ -130,13 +135,45 @@ class RegistrationRepository {
                 .param("e", java.sql.Timestamp.from(expiresAt)).param("id", id).update();
     }
 
-    /** Devolve a nova versão. */
-    long markCancelled(UUID id) {
+    /** Leva a um estado terminal (CANCELLED, EXPIRED, PAYMENT_REJECTED); devolve a nova versão. */
+    long markStatus(UUID id, RegistrationStatus status) {
         return jdbc.sql("""
-                UPDATE registration SET status = 'CANCELLED', waitlist_seq = NULL, version = version + 1, updated_at = now()
+                UPDATE registration SET status = :status, waitlist_seq = NULL, version = version + 1, updated_at = now()
                 WHERE id = :id RETURNING version
                 """)
-                .param("id", id).query(Long.class).single();
+                .param("status", status.name()).param("id", id).query(Long.class).single();
+    }
+
+    /** Inscrições pagas com o prazo vencido, as mais antigas primeiro; sem bloqueio (o job relê cada uma bloqueada). */
+    List<UUID> findExpired(Instant now, int limit) {
+        return jdbc.sql("""
+                SELECT id FROM registration WHERE status = 'PENDING_PAYMENT' AND expires_at <= :now
+                ORDER BY expires_at LIMIT :limit
+                """)
+                .param("now", java.sql.Timestamp.from(now)).param("limit", limit).query(UUID.class).list();
+    }
+
+    /** A atividade da inscrição, lida sem bloqueio só para bloquear a atividade primeiro (research R1 da S3). */
+    Optional<UUID> activityOf(UUID id) {
+        return jdbc.sql("SELECT activity_id FROM registration WHERE id = :id").param("id", id).query(UUID.class)
+                .optional();
+    }
+
+    /** Relê a inscrição com bloqueio para a expiração ou a recusa; só depois do bloqueio da atividade. */
+    Settling lockForSettling(UUID id) {
+        return jdbc.sql("""
+                SELECT activity_id, participant_id, status, expires_at, version, correlation_id FROM registration
+                WHERE id = :id FOR UPDATE
+                """)
+                .param("id", id)
+                .query((rs, n) -> {
+                    var expiresAt = rs.getObject("expires_at", OffsetDateTime.class);
+                    return new Settling(rs.getObject("activity_id", UUID.class),
+                            rs.getObject("participant_id", UUID.class), RegistrationStatus.valueOf(rs.getString("status")),
+                            expiresAt == null ? null : expiresAt.toInstant(), rs.getLong("version"),
+                            rs.getObject("correlation_id", UUID.class));
+                })
+                .single();
     }
 
     /** Libera a vaga e recalcula a capacidade efetiva a partir da pedida (no SET, `reserved` é o valor antigo). */

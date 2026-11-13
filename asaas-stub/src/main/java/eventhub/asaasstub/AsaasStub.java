@@ -140,6 +140,25 @@ public final class AsaasStub {
         return deliver(event);
     }
 
+    /**
+     * Entrega ao webhook um evento do tipo pedido para a cobrança (ex.: PAYMENT_OVERDUE), sem mudar o estado dela; o
+     * teste ajusta o estado com {@link #setCharge}. Devolve o status HTTP da entrega, ou 404 se a cobrança não existe.
+     */
+    public int deliverEvent(String id, String eventType) throws IOException, InterruptedException {
+        ObjectNode event;
+        synchronized (this) {
+            var charge = charges.get(id);
+            if (charge == null) {
+                return 404;
+            }
+            event = JSON.createObjectNode();
+            event.put("id", "evt_" + UUID.randomUUID().toString().replace("-", ""));
+            event.put("event", eventType);
+            event.set("payment", chargeJson(charge));
+        }
+        return deliver(event);
+    }
+
     /** Entrega um evento qualquer ao webhook, com o token configurado. */
     public int deliver(JsonNode event) throws IOException, InterruptedException {
         var response = http.send(HttpRequest.newBuilder(URI.create(webhookUrl))
@@ -290,6 +309,15 @@ public final class AsaasStub {
         if (method.equals("POST") && path.startsWith("/__stub/payments/") && path.endsWith("/pay")) {
             var id = path.substring("/__stub/payments/".length(), path.length() - "/pay".length());
             var delivered = pay(id);
+            var response = JSON.createObjectNode();
+            response.put("webhookStatus", delivered);
+            send(exchange, delivered == 404 ? 404 : 200, response);
+            return;
+        }
+        if (method.equals("POST") && path.startsWith("/__stub/payments/") && path.contains("/events/")) {
+            var rest = path.substring("/__stub/payments/".length());
+            var id = rest.substring(0, rest.indexOf("/events/"));
+            var delivered = deliverEvent(id, rest.substring(rest.indexOf("/events/") + "/events/".length()));
             var response = JSON.createObjectNode();
             response.put("webhookStatus", delivered);
             send(exchange, delivered == 404 ? 404 : 200, response);

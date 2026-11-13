@@ -280,16 +280,17 @@ Estados no serviço Pagamentos: `PENDING_CREATION`, `CHARGE_CREATED`, `APPROVED`
 |---|---|---|
 | (novo) | `PENDING_CREATION` | consumo de `payment.requested.v1` |
 | `PENDING_CREATION` | `CHARGE_CREATED` | cobrança criada no Asaas; identificador externo persistido |
-| `PENDING_CREATION` | `FAILED` | tentativas esgotadas por timeout ou indisponibilidade do provedor |
+| `PENDING_CREATION` | `FAILED` | tentativas esgotadas por indisponibilidade do provedor ou do Keycloak (falha de conexão, tempo esgotado, 5xx ou 429), ou cadastro incompleto (sem nome ou CPF/CNPJ, usuário inexistente ou dados recusados pelo Asaas), este sem novas tentativas |
 | `CHARGE_CREATED` | `APPROVED` | webhook de aprovação autenticado e deduplicado |
-| `CHARGE_CREATED` | `REJECTED` | webhook de recusa |
-| `CHARGE_CREATED` | `EXPIRED` | webhook de expiração da cobrança |
+| `CHARGE_CREATED` | `REJECTED` | webhook de recusa, depois de o Asaas, consultado, não informar a cobrança como paga; a cobrança é removida no Asaas na mesma operação |
+| `CHARGE_CREATED` | `EXPIRED` | webhook de expiração da cobrança, nas mesmas condições da recusa |
 | `PENDING_CREATION` | `CANCELLED` | `registration.expired.v1` ou `registration.cancelled.v1`; a criação é abortada, sem chamar o Asaas |
 | `CHARGE_CREATED` | `CANCELLED` | `registration.expired.v1` ou `registration.cancelled.v1`; cobrança removida no Asaas (`DELETE /v3/payments/{id}`) |
 | (novo) | `CANCELLED` | `registration.expired.v1` ou `registration.cancelled.v1` para um `registrationId` desconhecido (mensagem fora de ordem); o `payment.requested.v1` atrasado é ignorado |
-| `CANCELLED` | `APPROVED` | webhook de aprovação recebido depois do cancelamento (corrida); publica `payment.approved.v1`, que Inscrições ignora e registra (§8.4, item 9) |
+| `CANCELLED`, `REJECTED` ou `EXPIRED` | `APPROVED` | webhook de aprovação recebido depois do cancelamento, da recusa ou do vencimento (corrida), conferido no Asaas como na aprovação normal; publica `payment.approved.v1`, que Inscrições ignora e registra (§8.4, item 9) |
+| `CHARGE_CREATED` | `CHARGE_CREATED` | `registration.expired.v1` ou `registration.cancelled.v1` com a remoção recusada pelo Asaas e a cobrança já paga: nada muda (log `charge_already_paid`); o webhook de aprovação leva depois a `APPROVED` |
 
-`APPROVED` publica `payment.approved.v1`; `REJECTED`, `EXPIRED` e `FAILED` publicam `payment.rejected.v1` com `reason` (`REFUSED`, `EXPIRED`, `PROVIDER_UNAVAILABLE`, `PROFILE_INCOMPLETE`). Falha ao ler o perfil no Keycloak (indisponibilidade) segue o regime de `PROVIDER_UNAVAILABLE`: retry limitado e, ao esgotar, `FAILED`. Webhook repetido ou de estado já terminal não altera o estado, exceto a corrida `CANCELLED` → `APPROVED` acima. `CANCELLED` não publica evento, pois a inscrição já está terminal. O resultado `APPROVED` é definitivo e não é sobrescrito por webhook posterior.
+`APPROVED` publica `payment.approved.v1`; `REJECTED`, `EXPIRED` e `FAILED` publicam `payment.rejected.v1` com `reason` (`REFUSED`, `EXPIRED`, `PROVIDER_UNAVAILABLE`, `PROFILE_INCOMPLETE`). Falha ao ler o perfil no Keycloak (indisponibilidade) segue o regime de `PROVIDER_UNAVAILABLE`: retry limitado e, ao esgotar, `FAILED`. Webhook repetido ou de estado já terminal não altera o estado, exceto a aprovação tardia acima. Erros de configuração (credencial errada, outros 4xx) não levam a `FAILED`: seguem retry e DLQ, e a expiração libera a vaga. A consulta do pagamento traz `reason` em `REJECTED`, `EXPIRED` e `FAILED`, e só mostra o link da fatura em `CHARGE_CREATED` e `APPROVED` com a cobrança não removida no Asaas (a aprovação tardia não traz link). `CANCELLED` não publica evento, pois a inscrição já está terminal. O resultado `APPROVED` é definitivo e não é sobrescrito por webhook posterior.
 
 ### 8.3 Consulta e inscrição gratuita
 1. O participante autentica-se e consulta eventos e atividades publicados.

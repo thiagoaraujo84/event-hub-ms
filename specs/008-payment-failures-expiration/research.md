@@ -71,8 +71,8 @@ Decisões de desenho da S5 sobre o código da S4 (`registrations/`, `payments/`,
 
 ## R10. Testes de indisponibilidade do Keycloak
 
-- **Decision:** nos ITs de Pagamentos, o Keycloak fora é simulado apontando `eventhub.keycloak.admin-url` de um contexto de teste para uma porta fechada (conexão recusada, imediata) e, para tempo esgotado, para o próprio stub com `delayNext` maior que o `read-timeout` reduzido do teste. O Keycloak real continua para o caminho feliz e para o usuário sem CPF (criado no realm de teste).
-- **Rationale:** pausar o contêiner compartilhado do Keycloak quebraria a validação de JWT dos outros testes do módulo.
+- **Decision:** nos ITs de Pagamentos, o Keycloak fora é simulado pausando o contêiner compartilhado (`pauseContainerCmd`, com `unpause` no `finally`), como já faz `KeycloakUnavailableIT` da S4; a leitura estoura o `read-timeout`. O Keycloak real continua para o caminho feliz e para o usuário sem CPF (criado no realm de teste).
+- **Rationale:** o método já existe e funciona na S4: os testes do módulo rodam em sequência, então a pausa não afeta a validação de JWT de outro teste.
 
 ## R11. Verificações dedicadas (T22, T32) e smoke
 

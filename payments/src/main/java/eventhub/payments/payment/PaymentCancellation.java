@@ -36,12 +36,12 @@ public class PaymentCancellation {
         var payment = payments.lockByRegistration(registrationId);
         switch (payment.status()) {
             case PENDING_CREATION -> {
-                payments.markCancelled(payment.id());
+                payments.markCancelled(payment.id(), false);
                 log.info("Pagamento cancelado antes da cobrança: paymentId={}", payment.id());
             }
             case CHARGE_CREATED -> {
                 asaas.deletePayment(payment.asaasPaymentId());
-                payments.markCancelled(payment.id());
+                payments.markCancelled(payment.id(), true);
                 log.info("Pagamento cancelado e cobrança removida: paymentId={}", payment.id());
             }
             default -> log.info("Cancelamento sem efeito no pagamento: status={}", payment.status());

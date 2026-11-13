@@ -50,7 +50,7 @@ Contratos já escritos: `registration.expired.v1.json` e `payment.rejected.v1.js
 - Stub do Asaas por HTTP real, com falhas injetadas.
 - Relógio fixo para prazo, expiração e `dueDate`.
 - Captura de log JSON para T32.
-- Keycloak fora por URL apontando para porta fechada ou para atraso no stub (R10).
+- Keycloak fora pausando o contêiner, como `KeycloakUnavailableIT` da S4 (R10).
 
 **Target Platform**: contêineres Linux no Docker Compose local.
 
