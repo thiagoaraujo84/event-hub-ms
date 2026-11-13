@@ -17,7 +17,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.Executors;
-import java.util.concurrent.atomic.AtomicInteger;
 
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
@@ -47,7 +46,6 @@ public final class AsaasStub {
     private volatile String webhookUrl;
     private final String webhookToken;
     private final HttpClient http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build();
-    private final AtomicInteger sequence = new AtomicInteger();
 
     private final Map<String, ObjectNode> customers = new LinkedHashMap<>();
     private final Map<String, Charge> charges = new LinkedHashMap<>();
@@ -240,7 +238,7 @@ public final class AsaasStub {
         }
         if (path.equals("/v3/customers") && method.equals("POST")) {
             var customer = (ObjectNode) JSON.readTree(body);
-            var id = "cus_" + sequence.incrementAndGet();
+            var id = newId("cus_");
             customer.put("id", id);
             customers.put(id, customer);
             return new Result(200, customer);
@@ -255,7 +253,7 @@ public final class AsaasStub {
         }
         if (path.equals("/v3/payments") && method.equals("POST")) {
             var request = JSON.readTree(body);
-            var id = "pay_" + sequence.incrementAndGet();
+            var id = newId("pay_");
             var charge = new Charge(id, request.path("customer").asString(), request.path("externalReference").asString(),
                     request.path("billingType").asString(), request.path("dueDate").asString(),
                     rootUrl() + "/i/" + id);
@@ -322,6 +320,11 @@ public final class AsaasStub {
         node.put("externalReference", c.externalReference());
         node.put("invoiceUrl", c.invoiceUrl());
         return node;
+    }
+
+    /** Identificadores únicos mesmo entre reinícios do stub, como os do Asaas: o banco de Pagamentos sobrevive a eles. */
+    private static String newId(String prefix) {
+        return prefix + UUID.randomUUID().toString().replace("-", "").substring(0, 16);
     }
 
     private static Result list(tools.jackson.databind.node.ArrayNode data) {

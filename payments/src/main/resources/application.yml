@@ -78,3 +78,5 @@ eventhub:
   keycloak:
     # Admin API do realm eventhub, pela rede interna (ex.: http://keycloak:8080/auth/admin/realms/eventhub)
     admin-url: ${KEYCLOAK_ADMIN_URL}
+    connect-timeout: 5s
+    read-timeout: 10s
