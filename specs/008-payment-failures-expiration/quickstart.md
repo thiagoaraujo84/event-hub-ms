@@ -16,7 +16,7 @@ Resultado esperado: tudo verde. Os ITs da S5 provam, com PostgreSQL, RabbitMQ e 
 | T07 | Inscrições | job expira `PENDING_PAYMENT` vencida, libera a vaga, promove, grava `registration.expired.v1`; não expira o que mudou de estado; execuções sobrepostas expiram uma vez |
 | T06 | Pagamentos e Inscrições | recusa e vencimento pelo webhook (com consulta e remoção no stub) → `payment.rejected.v1` → `PAYMENT_REJECTED` e vaga liberada; cobrança paga no stub → `NOT_APPLIED` |
 | T17 | Pagamentos | stub com 5xx/tempo esgotado e recuperação → uma cobrança; falha em todas as tentativas → `FAILED` + `PROVIDER_UNAVAILABLE`, nada na DLQ; Keycloak fora → mesmo regime; cadastro sem CPF e 400 do stub em `/customers` → `PROFILE_INCOMPLETE` sem retry |
-| T22 | Inscrições e Pagamentos | `expiresAt = registrationClosesAt` perto do fechamento; `dueDate` em São Paulo às 23h30; 422 depois do fechamento |
+| T22 | Inscrições e Pagamentos | `expiresAt = registrationClosesAt` perto do fechamento; `dueDate` em São Paulo às 22h30 (teste da S4, marcado como T22); 422 de inscrição paga depois do fechamento |
 | T23 | Pagamentos e Inscrições | aprovação depois de `CANCELLED`, `REJECTED` e `EXPIRED` → `APPROVED` + `late_payment_recorded`; Inscrições não confirma (`late_payment_ignored`) |
 | T31 | Pagamentos | `registration.expired.v1` em `PENDING_CREATION` e antes do `payment.requested.v1` → `CANCELLED`, nenhuma cobrança |
 | T32 | ambos | logs do job, do webhook e dos consumos com o `correlationId` do pedido (e o da causa, na promovida) |
@@ -39,14 +39,15 @@ Resultado esperado: `V5` (`expiration`) em `registrations` e `V2` (`failures`) e
 
 ## 3. Roteiro pela API
 
-`scripts/s5-smoke.sh` executa o roteiro contra o Compose, com as filas de inspeção do passo 2 do [quickstart da S4](../005-paid-registration/quickstart.md), e termina rodando `scripts/s4-smoke.sh` (que roda as regressões da S2 e da S3):
+`scripts/s5-smoke.sh` roda antes `scripts/s4-smoke.sh` (que roda as regressões da S2 e da S3), porque o passo 3 abaixo reinicia o stub, que perde o estado em memória; depois executa, com as filas de inspeção criadas pelo roteiro da S4:
 
-1. **Expiração (T07, T31, T32):** criar atividade paga com `registrationClosesAt` cerca de 70 s à frente e capacidade 1 com fila. P1 se inscreve com `X-Correlation-Id` fixo → `PENDING_PAYMENT` com `expiresAt = registrationClosesAt`; P2 entra na fila. Esperar `CHARGE_CREATED`. Em até 60 s depois do `expiresAt`: inscrição de P1 `EXPIRED`, `registration.expired.v1` em `debug.registrations-events`, P2 continua `WAITLISTED` (janela fechada, paga) e `reserved = 0`; pagamento `CANCELLED` e a cobrança removida no stub. `docker compose logs registrations payments | grep <correlationId>` mostra a expiração e o cancelamento.
-2. **Recusa (T06):** P3 se inscreve em outra atividade paga; com `CHARGE_CREATED`, `POST /__stub/payments/{id}/events/PAYMENT_CREDIT_CARD_CAPTURE_REFUSED` → em até 30 s pagamento `REJECTED` com `reason = REFUSED` e sem `invoiceUrl`, inscrição `PAYMENT_REJECTED`, `reserved` de volta, cobrança removida no stub. Repetir com `PAYMENT_OVERDUE` (P4) → `EXPIRED`/`EXPIRED`.
-3. **Aprovação tardia (T23):** `POST /__stub/payments/{id}/pay` na cobrança de P3 → pagamento `APPROVED`, inscrição continua `PAYMENT_REJECTED`; `late_payment_ignored` no log de Inscrições.
-4. **Provedor fora (T17):** `docker compose stop asaas-stub`; P5 se inscreve → `PENDING_PAYMENT`, pagamento `PENDING_CREATION`; em até 3 min (tentativas de 5 s, 30 s e 2 min) pagamento `FAILED` com `reason = PROVIDER_UNAVAILABLE`, inscrição `PAYMENT_REJECTED`, vaga liberada, `payments.registrations.dlq` vazia. `docker compose start asaas-stub` no fim (o stub perde o estado em memória, por isso este passo é o último antes da regressão da S4).
+1. **Expiração (T07, T31, T32):** atividade paga com `registrationClosesAt` cerca de 70 s à frente, capacidade 1 com fila. A se inscreve com `X-Correlation-Id` fixo → `PENDING_PAYMENT` com `expiresAt = registrationClosesAt`; B entra na fila. Esperar `CHARGE_CREATED`. Em até 60 s depois do prazo: A `EXPIRED`, `reserved = 0`, B continua `WAITLISTED` (janela fechada, paga), `registration.expired.v1` em `debug.registrations-events`, pagamento `CANCELLED` e cobrança removida no stub; cancelar A responde 409 (`registration-not-cancellable`); `docker compose logs registrations payments` mostra o `correlationId` na expiração e no cancelamento da cobrança.
+2. **Recusa e vencimento (T06):** C se inscreve em outra atividade paga; com `CHARGE_CREATED`, `POST /__stub/payments/{id}/events/PAYMENT_CREDIT_CARD_CAPTURE_REFUSED` → em até 30 s pagamento `REJECTED` com `reason = REFUSED` e sem link, inscrição `PAYMENT_REJECTED`, vaga de volta, cobrança removida. Com D e `PAYMENT_OVERDUE` → `EXPIRED`/`EXPIRED`.
+3. **Provedor fora (T17):** `docker compose stop asaas-stub`; E se inscreve → `PENDING_PAYMENT`; em até 3 min (tentativas de 5 s, 30 s e 2 min) pagamento `FAILED` com `reason = PROVIDER_UNAVAILABLE`, inscrição `PAYMENT_REJECTED`, vaga liberada, `payments.registrations.dlq` vazia. `docker compose start asaas-stub` no fim.
 
-A recuperação antes do fim das tentativas, o Keycloak fora, o cadastro incompleto, a corrida entre os desfechos e o prazo às 23h30 ficam nos testes de integração, com relógio e stub controlados.
+A aprovação tardia não entra no roteiro: o stub, como o Asaas, não deixa pagar uma cobrança removida. Ela fica provada nos testes de integração (`WebhookLateApprovalIT`, `PaymentApprovalIT`), com o estado da cobrança ajustado no stub.
+
+A recuperação antes do fim das tentativas, o Keycloak fora, o cadastro incompleto, a corrida entre os desfechos, a remoção recusada de cobrança paga e o prazo em São Paulo ficam nos testes de integração, com relógio e stub controlados.
 
 ## 4. Segredos e dados pessoais
 
