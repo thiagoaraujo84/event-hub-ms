@@ -10,6 +10,8 @@ docker compose down -v
 docker compose up -d --build --wait
 ```
 
+O `down -v` é obrigatório vindo da S3: a S4 muda os argumentos das filas de retry de Inscrições (o dead-letter passa pela exchange própria `registrations.core.retry`) e cria os usuários do broker por serviço; filas duráveis com os argumentos antigos fariam o serviço falhar ao declará-las.
+
 Resultado esperado: nove contêineres saudáveis (os sete da S3, mais `payments` e `asaas-stub`) e o `rabbitmq-init` concluído com código 0 (usuários do broker por serviço, research R17); em `localhost:15672`, os usuários `core`, `registrations` e `payments`, cada um conectado só pelo próprio serviço. Conferir as migrações:
 
 ```bash
@@ -90,3 +92,11 @@ Resultado esperado:
 No `.env`: `ASAAS_BASE_URL=https://api-sandbox.asaas.com/v3`, `ASAAS_API_KEY` da conta Sandbox e `ASAAS_WEBHOOK_TOKEN` igual ao configurado no webhook do Sandbox, que aponta para um túnel público até `/api/webhooks/asaas` (PRD §16.3). Pagamentos recusa subir com a URL de produção (`api.asaas.com`).
 
 Referências: [data-model.md](data-model.md), [contracts/README.md](contracts/README.md), [research.md](research.md).
+
+## Resultados (2026-11-13)
+
+- `./mvnw clean verify` (Compose derrubado): 362 testes, 0 falhas — `common` 5, `asaas-stub` 7, `gateway` 15, `core` 96, `registrations` 166, `payments` 73.
+- `docker compose up -d --build --wait` com o `.env.example` (projeto separado, volumes novos): nove contêineres saudáveis e `rabbitmq-init` com código 0.
+- Migrações: `registrations` V1 a V4 (`paid registration`) e `payments` V1 (`schema`), todas `success = t`.
+- `scripts/s4-smoke.sh`: os 13 passos da S4 e as regressões `s2-smoke.sh` e `s3-smoke.sh` passaram (145 verificações, "TUDO OK").
+- `scripts/check-secrets.sh`: gitleaks sem vazamentos no histórico e nenhuma ocorrência de dado pessoal ou segredo nos logs do Compose.

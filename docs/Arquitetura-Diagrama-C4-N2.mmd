@@ -10,7 +10,7 @@ flowchart TB
  subgraph Services["Contêineres de negócio"]
         core["Núcleo<br>Java / Spring Boot<br>Eventos, atividades, organizações<br>e vínculo organizador↔organização<br>(Outbox)"]
         registrations["Inscrições<br>Java / Spring Boot<br>Vagas, reservas, estados, lista de espera,<br>check-in e Saga de pagamento<br>(Outbox)"]
-        payments["Pagamentos<br>Java / Spring Boot<br>Tentativas e integração Asaas<br>(Outbox)"]
+        payments["Pagamentos<br>Java / Spring Boot<br>Cobrança, webhook conferido no Asaas<br>e cancelamento da cobrança<br>(Outbox)"]
         notifications["Notificações<br>Python / FastAPI<br>Consumidor assíncrono"]
         certificates["Certificados<br>Python / FastAPI<br>Elegibilidade e emissão"]
         reports["Relatórios<br>Python / FastAPI<br>Indicadores e projeções"]
@@ -21,7 +21,7 @@ flowchart TB
         keycloak["Keycloak<br>OIDC / JWT"]
         gateway["API Gateway<br>Spring Cloud Gateway<br>Validação JWT e roteamento"]
         Services
-        rabbit[("RabbitMQ<br>Eventos assíncronos<br>Exchanges topic, retry (filas com TTL) e DLQ")]
+        rabbit[("RabbitMQ<br>Eventos assíncronos<br>Exchanges topic, retry (filas com TTL) e DLQ<br>Um usuário por serviço (privilégio mínimo)")]
         postgres[("PostgreSQL<br>Bancos separados por serviço")]
   end
     participant["Usuário"] -- HTTPS --> nginx
@@ -29,12 +29,12 @@ flowchart TB
     nginx -- "/auth/*" --> keycloak
     nginx -- "/api/*" --> gateway
     gateway -- "OIDC discovery / JWKS (chaves públicas)" --> keycloak
-    gateway -- "HTTP/REST (JWT validado) — /api/registrations/{id}/payment vai para Pagamentos" --> core & registrations & payments & notifications & certificates & reports
+    gateway -- "HTTP/REST (JWT validado) — /api/registrations/{id}/payment e /api/webhooks/asaas (só POST, sem JWT) vão para Pagamentos" --> core & registrations & payments & notifications & certificates & reports
 
-    payments -- "HTTPS: criar/cancelar cobrança" --> asaas["Asaas Sandbox<br>API externa de pagamentos"]
+    payments -- "HTTPS: cliente, criar/consultar/remover cobrança" --> asaas["Asaas Sandbox<br>API externa de pagamentos"]
     asaas -- "Webhook de status (demo)" --> tunnel["Túnel público<br>ngrok / cloudflared<br>somente na demonstração"]
     tunnel -- "/api/webhooks/asaas (sem JWT; token de webhook)" --> nginx
-    stub["Stub do Asaas<br>somente nos testes automatizados"] -. "Simula cobrança e webhooks" .-> payments
+    stub["Stub do Asaas<br>testes automatizados e Compose local"] -. "Simula clientes, cobranças e webhooks (via Nginx)" .-> payments
 
     core -- "event.* / activity.* / organization.member-* (via Outbox)" --> rabbit
     registrations -- "registration.* / activity.capacity-conflict / payment.requested (via Outbox)" --> rabbit

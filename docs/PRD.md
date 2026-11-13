@@ -139,7 +139,7 @@ Respeitar o limite de vagas sob concorrência e permitir lista de espera quando 
 **Critérios de aceite**
 - O total de vagas reservadas e confirmadas nunca ultrapassa a capacidade (ADR-007).
 - Testes concorrentes com carga próxima e muito acima da capacidade não produzem overbooking.
-- Toda reserva pendente tem prazo de expiração `expiresAt = min(agora + REGISTRATION_TTL, limite da atividade)`, em que `REGISTRATION_TTL` é configurável (padrão 15 minutos) e o limite da atividade é `registrationClosesAt` (obrigatório e no máximo igual a `startsAt`, RF03). Se o prazo resultante já tiver passado, a inscrição é rejeitada com 422 (inscrições encerradas). A mesma regra vale para promoção da lista de espera.
+- Toda reserva pendente tem prazo de expiração `expiresAt = min(agora + REGISTRATION_TTL, limite da atividade)`, em que `REGISTRATION_TTL` é configurável (padrão 15 minutos) e o limite da atividade é `registrationClosesAt` (obrigatório e no máximo igual a `startsAt`, RF03). Na criação, a janela aberta garante um prazo futuro. Na promoção paga, a regra é a mesma, e a partir de `registrationClosesAt` uma atividade paga não promove (o prazo já teria passado): a fila fica como está e a vaga fica livre, a única exceção ao invariante da fila antes de `startsAt` (ADR-007, S4).
 - Sem vaga e com lista de espera habilitada, a inscrição entra em `WAITLISTED`; sem lista de espera, a solicitação é rejeitada com 409. A lista de espera e o estado `WAITLISTED` entram com a S3 (§12.1); na S2, atividade lotada respondia 409 mesmo com `waitlistEnabled`.
 - Cancelamento, recusa ou expiração libera a vaga e promove o primeiro da fila (FIFO): atividade gratuita → `CONFIRMED`; paga → `PENDING_PAYMENT` com novo prazo e nova solicitação de pagamento.
 - Aumento de capacidade promove da lista de espera, em FIFO, até preencher as vagas novas (ADR-007).
@@ -252,7 +252,7 @@ Estados: `WAITLISTED`, `PENDING_PAYMENT`, `CONFIRMED`, `PAYMENT_REJECTED`, `EXPI
 | `CONFIRMED` | `CANCELLED` | cancelamento até o início da atividade | libera vaga |
 | `WAITLISTED`, `PENDING_PAYMENT` ou `CONFIRMED` | `CANCELLED` | atividade cancelada (`activity.cancelled.v1`), motivo `ACTIVITY_CANCELLED` (§8.8) | libera vaga, sem promoção |
 
-`PAYMENT_REJECTED`, `EXPIRED` e `CANCELLED` são terminais. Qualquer outra transição DEVE ser recusada. Toda liberação de vaga ocorre na mesma transação da mudança de estado (ADR-007) e dispara a promoção do primeiro da fila, exceto no cancelamento da atividade. Vagas ocupadas são as inscrições `PENDING_PAYMENT` e `CONFIRMED`.
+`PAYMENT_REJECTED`, `EXPIRED` e `CANCELLED` são terminais. Qualquer outra transição DEVE ser recusada. Toda liberação de vaga ocorre na mesma transação da mudança de estado (ADR-007) e dispara a promoção do primeiro da fila, exceto no cancelamento da atividade e em atividade paga a partir de `registrationClosesAt` (a vaga fica livre; RF06, S4). Vagas ocupadas são as inscrições `PENDING_PAYMENT` e `CONFIRMED`.
 
 ### 8.2 Estados do pagamento
 
@@ -284,10 +284,12 @@ Estados no serviço Pagamentos: `PENDING_CREATION`, `CHARGE_CREATED`, `APPROVED`
 2. Inscrições reserva a vaga, grava `PENDING_PAYMENT` com `expiresAt` e `payment.requested.v1` (e `registration.created.v1`) na outbox, na mesma transação.
 3. Pagamentos consome `payment.requested.v1`, lê os dados de cadastro do participante no Keycloak, garante o `customer` no Asaas (§16.2), cria a cobrança no Asaas Sandbox com `externalReference = registrationId`, `billingType = UNDEFINED` e `dueDate` igual à data de `expiresAt` em `America/Sao_Paulo` (RN08), e persiste o identificador externo e o `invoiceUrl` (`CHARGE_CREATED`). Isso **não** confirma a inscrição.
 4. O participante consulta `GET /api/registrations/{id}/payment` e paga.
-5. O Asaas envia webhook a Pagamentos, que valida o token, deduplica pelo `id` do evento e persiste o resultado (mapeamento no RF07); pela outbox, publica `payment.approved.v1` ou `payment.rejected.v1`.
+5. O Asaas envia webhook a Pagamentos, que valida o token, deduplica pelo `id` do evento e, para aprovação, consulta a cobrança no Asaas (estado confirmado ou recebido e valor igual ao do pagamento) antes de persistir o resultado (mapeamento no RF07); o conteúdo do webhook nunca basta para aprovar. Pela outbox, publica `payment.approved.v1` ou `payment.rejected.v1`.
 6. Inscrições consome o resultado idempotentemente: aprovado dentro do prazo → `CONFIRMED` e `registration.confirmed.v1`; recusado/falho → `PAYMENT_REJECTED`; sem resultado até `expiresAt` → `EXPIRED` por job de expiração, que publica `registration.expired.v1`; Pagamentos então vai a `CANCELLED` (aborta a criação ou remove a cobrança, §8.2). Recusa e expiração liberam a vaga e promovem o primeiro da fila.
 7. Timeout ou indisponibilidade: a inscrição permanece `PENDING_PAYMENT` e recuperável; se Pagamentos esgotar as tentativas, publica `payment.rejected.v1` (`PROVIDER_UNAVAILABLE`); se nada acontecer, o prazo expira. Nunca se presume aprovação.
 8. Notificações e Relatórios consomem os eventos fora da transação crítica.
+A S4 implementou os itens 1 a 6 no caminho aprovado (cobrança, consulta, webhook conferido no provedor, confirmação) e o cancelamento da cobrança (§8.5, item 4); recusa, expiração, falha do provedor e o tratamento do item 9 são da S5.
+
 9. **Pagamento tardio (risco residual).** O `dueDate` do Asaas tem precisão de dia, enquanto `expiresAt` tem precisão de minutos; por isso a cobrança pode continuar pagável depois que a reserva expira, até Pagamentos cancelá-la ao consumir `registration.expired.v1` ou `registration.cancelled.v1`. Resta uma janela de corrida entre o pagamento e o cancelamento. Se `payment.approved.v1` chegar para uma inscrição já `EXPIRED` ou `CANCELLED`, Inscrições NÃO a confirma (a vaga pode ter sido liberada), registra um log estruturado de nível WARN (`late_payment_ignored`, com `registrationId` e `paymentId`), e o pagamento permanece `APPROVED` em Pagamentos para tratamento manual (estorno é fora de escopo, §4).
 
 ### 8.5 Cancelamento e promoção
@@ -341,7 +343,7 @@ O envelope e as regras de versionamento estão no ADR-008. Todos os eventos incl
 | `registration.cancelled.v1` | Inscrições | Pagamentos, Notificações, Relatórios | `registrationId`, `activityId`, `participantId`, `reason` (`PARTICIPANT_REQUEST` ou `ACTIVITY_CANCELLED`) |
 | `registration.expired.v1` | Inscrições | Pagamentos, Notificações, Relatórios | `registrationId`, `activityId`, `participantId` |
 | `registration.checked-in.v1` | Inscrições | Certificados, Relatórios | `registrationId`, `activityId`, `participantId`, `checkedInAt` |
-| `payment.requested.v1` | Inscrições | Pagamentos | `registrationId`, `participantId`, `amount`, `expiresAt` |
+| `payment.requested.v1` | Inscrições | Pagamentos | `registrationId`, `participantId`, `amount`, `expiresAt`; `aggregateId` = `registrationId` e a versão do `registration.created.v1` ou `registration.promoted.v1` que o acompanha (não é mudança de estado, ADR-008) |
 | `payment.approved.v1` | Pagamentos | Inscrições, Notificações, Relatórios | `registrationId`, `paymentId`, `amount` |
 | `payment.rejected.v1` | Pagamentos | Inscrições, Notificações, Relatórios | `registrationId`, `paymentId`, `reason` |
 
@@ -427,7 +429,7 @@ A implementação é organizada por **spec**, isto é, por fatia vertical que en
 | **S1** | Núcleo: eventos e atividades publicáveis (inclui Gateway, JWT, outbox e as convenções de logs e contratos) | RF02 (criar, editar, publicar), RF03 (criar, editar, publicar), RF01 (papéis), RN07 | T01, T11, T12, T14, T15, T21, T29 | P1 | — |
 | **S2** | Inscrição gratuita com reserva atômica | RF03 (redução de capacidade abaixo das vagas ocupadas), RF04, RF05, RF06 (capacidade), RN01 | T02, T08, T16, T28, T27 (só a redução) | P1 | S1 |
 | **S3** | Cancelamento e lista de espera | RF05 (cancelar), RF06 (fila), RN04 | T18, T27 (só o aumento e a promoção da fila) | P1 (cancelamento) / P2 (fila) | S2 |
-| **S4** | Inscrição paga: cobrança e confirmação | RF07, RN02 | T03, T04, T05, T26 | P1 | S2 |
+| **S4** | Inscrição paga: cobrança e confirmação | RF07 (cobrança, aprovação e cancelamento da cobrança), RF06 (promoção paga), RN02 | T03, T04, T05, T26 | P1 | S2, S3 |
 | **S5** | Recusa, expiração, provedor fora e pagamento tardio | RF07, RN02, RN03, RN08 | T06, T07, T17, T22, T23, T31, T32 | P1 | S4 |
 | **S6** | Notificações (primeiro serviço Python) | RF08, RN05 | T09, T10, T13, T24 | P2 (a demonstração do RQ03 é P1) | S2 |
 | **S7** | Cancelamento de evento e de atividade | RF02 (cancelar), RF03 (cancelar), §8.8 | T30 | P2 | S3, S5 |
@@ -504,7 +506,8 @@ Os testes automatizados de pagamento usam um **stub do Asaas** que dispara o web
 - **Pagamento tardio:** mitigado por RN08 (vencimento = prazo da reserva) e pelo cancelamento da cobrança na expiração. Persiste uma janela residual de corrida e a diferença de precisão entre `dueDate` (dia) e `expiresAt` (minutos); o tratamento está em §8.4, item 9.
 - **Dependência do Keycloak em Notificações:** a resolução do e-mail depende da Admin API; falhas seguem o regime de retry e DLQ, sem impacto nas inscrições.
 
-- **Dados pessoais (nome, CPF/CNPJ, endereço):** são dados pessoais sensíveis em contexto de LGPD. Ficam apenas no Keycloak; Pagamentos os lê sob demanda e não os persiste; não circulam em eventos nem em logs (T26). O protótipo usa CPFs fictícios válidos nos usuários de seed.
+- **Dados pessoais (nome, CPF/CNPJ, endereço):** são dados pessoais sensíveis em contexto de LGPD. Ficam apenas no Keycloak; Pagamentos os lê sob demanda e não os persiste; não circulam em eventos nem em logs (T26). O protótipo usa CPFs fictícios válidos nos usuários de seed. Nome, CPF/CNPJ e endereço (e só eles; nem e-mail nem telefone) são compartilhados com o Asaas, que atua como operador da cobrança: é tratamento previsto, limitado ao necessário para criar o cliente e a cobrança, com as notificações do Asaas desligadas (S4).
+- **Credencial do broker:** cada serviço usa um usuário próprio, com privilégio mínimo (ADR-003, S4); o vazamento da credencial de Pagamentos ou da de administração ainda permitiria forjar um resultado de pagamento. Sem TLS no broker, as credenciais trafegam em claro na rede interna do Compose.
 - **Dependência do Keycloak em Pagamentos:** indisponibilidade do Keycloak impede criar a cobrança; segue retry limitado e `FAILED`, sem impacto nas demais operações.
 - **Ordem de consumo:** retry e reentrega reordenam as mensagens. Mitigação: `aggregateVersion` com tombstones nas réplicas (ADR-008).
 - **SPI do Keycloak:** a validação dos dígitos verificadores de CPF/CNPJ exige um módulo Java extra, compilado para o JDK da imagem do Keycloak (ADR-004). Até lá o realm valida só o formato.
@@ -520,7 +523,7 @@ Os testes automatizados de pagamento usam um **stub do Asaas** que dispara o web
 | RF03 | Núcleo, Inscrições (capacidade) | 001, 007, 008, 009 | T01, T27, T30, T33 | S1, S2, S7, S12 |
 | RF04 | Núcleo, Inscrições (disponibilidade) | 001, 009 | T01 | S1, S2 |
 | RF05 | Inscrições | 005, 007 | T02, T16 | S2, S3 |
-| RF06 | Inscrições | 007, 009 | T08, T18, T27 | S2, S3 |
+| RF06 | Inscrições | 007, 009 | T08, T18, T27 | S2, S3, S4 |
 | RF07 | Inscrições, Pagamentos, Keycloak | 004, 005, 006 | T03–T07, T15, T17, T22, T23, T25, T26, T31 | S4, S5 |
 | RF08 | Notificações, Keycloak | 003, 004, 008 | T09, T10, T24 | S6 |
 | RF09 | Inscrições | 009 | T19 | S8 |
@@ -540,7 +543,7 @@ Os testes automatizados de pagamento usam um **stub do Asaas** que dispara o web
 | RQ04 | Núcleo, Inscrições, Pagamentos | 003, 005, 006, 007, 008 | T04–T08, T15, T28, T29, T31 | S2, S4, S5 |
 | RQ05 | Todos | 003, 008 | T13 | S6 |
 | RQ06 | Todos | 008, 011 | T13, T32 | Todas (verificação em S5) |
-| RQ07 | Todos | 004 | T11, T12, T21, T26 | Todas (base em S1) |
+| RQ07 | Todos | 003, 004 | T11, T12, T21, T26 | Todas (base em S1; credencial do broker por serviço em S4) |
 | RQ08 | Infraestrutura | 002 | T14 | S1 |
 
 ## 16. Integração com Asaas Sandbox

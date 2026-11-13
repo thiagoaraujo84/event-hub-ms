@@ -12,7 +12,7 @@ import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 
-import eventhub.registrations.outbox.OutboxWriter;
+import eventhub.common.outbox.OutboxWriter;
 import eventhub.registrations.support.ContractValidators;
 import eventhub.registrations.support.IntegrationTestBase;
 import eventhub.registrations.support.Participants;
@@ -86,6 +86,57 @@ class RegistrationCancelIT extends IntegrationTestBase {
         assertThat(payload.get("registrationId").asString()).isEqualTo(id.toString());
         assertThat(payload.get("activityId").asString()).isEqualTo(activity.toString());
         assertThat(payload.get("participantId").asString()).isEqualTo(PARTICIPANT.toString());
+    }
+
+    @Test
+    void theOwnerCancelsAPendingPaymentAndTheSeatIsReleasedWithTheCancelledEvent() {
+        var activity = replicateActivity(2, "50.00");
+        var id = registered(token("participant"), activity);
+        assertThat(row(id).get("status")).isEqualTo("PENDING_PAYMENT");
+
+        var res = cancel(token("participant"), id);
+
+        assertThat(res.status()).isEqualTo(200);
+        ContractValidators.assertValidResponse("POST", "/api/registrations/" + id + "/cancel", 200, "application/json",
+                res.body());
+        assertThat(res.json().get("status").asString()).isEqualTo("CANCELLED");
+        assertThat(res.json().has("expiresAt")).isFalse();
+        assertThat(reserved(activity)).isZero();
+        var cancelled = outboxEnvelopes("registration.cancelled.v1");
+        assertThat(cancelled).hasSize(1);
+        ContractValidators.assertValidEvent("registration.cancelled.v1", cancelled.get(0));
+        assertThat(cancelled.get(0).get("aggregateVersion").asLong()).isEqualTo(2);
+        assertThat(cancel(token("participant"), id).status()).as("repetir não muda nada").isEqualTo(200);
+        assertThat(outboxEnvelopes("registration.cancelled.v1")).hasSize(1);
+    }
+
+    @Test
+    void cancellingAPendingPaymentPromotesAFreeQueueInTheSameTransaction() {
+        var activity = replicateActivity(1, "50.00", true);
+        var pending = registered(token("participant"), activity);
+        var waiting = registered(Participants.token(0), activity);
+        // a atividade passa a gratuita: a promoção segue o preço atual (S3)
+        publishActivity("activity.updated.v1", activity, 1, "0.00", hoursAgo(1), inDays(1), 2, true);
+
+        assertThat(cancel(token("participant"), pending).status()).isEqualTo(200);
+
+        assertThat(row(waiting).get("status")).isEqualTo("CONFIRMED");
+        assertThat(reserved(activity)).isEqualTo(1);
+    }
+
+    @Test
+    void aPendingPaymentCannotBeCancelledAfterTheActivityStarts() {
+        var activity = replicateActivity(2, "50.00");
+        var id = registered(token("participant"), activity);
+        startActivityNow(activity);
+
+        var res = cancel(token("participant"), id);
+
+        assertThat(res.status()).isEqualTo(422);
+        assertThat(res.json().get("type").asString()).endsWith("/cancellation-closed");
+        assertThat(row(id).get("status")).isEqualTo("PENDING_PAYMENT");
+        assertThat(reserved(activity)).isEqualTo(1);
+        assertThat(cancel(Participants.token(0), id).status()).as("só o dono").isEqualTo(404);
     }
 
     @Test

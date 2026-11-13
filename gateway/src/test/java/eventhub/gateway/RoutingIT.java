@@ -7,7 +7,10 @@ import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
-/** Precedência das rotas: a disponibilidade e as inscrições vão para Inscrições, o resto de atividades para o Núcleo. */
+/**
+ * Precedência das rotas: o pagamento da inscrição e o webhook vão para Pagamentos (antes de `/api/registrations/**`), a
+ * disponibilidade e as inscrições para Inscrições, o resto de atividades para o Núcleo.
+ */
 class RoutingIT extends GatewayTestBase {
 
     private static final String ID = UUID.randomUUID().toString();
@@ -16,6 +19,35 @@ class RoutingIT extends GatewayTestBase {
     void clear() {
         UPSTREAM_PATH.set(null);
         REGISTRATIONS_PATH.set(null);
+        PAYMENTS_PATH.set(null);
+    }
+
+    @Test
+    void thePaymentOfARegistrationGoesToPaymentsBeforeTheRegistrationsRoute() throws Exception {
+        var token = token();
+
+        assertThat(get("/api/registrations/" + ID + "/payment", token).statusCode()).isEqualTo(200);
+
+        assertThat(PAYMENTS_PATH.get()).isEqualTo("/api/registrations/" + ID + "/payment");
+        assertThat(PAYMENTS_HEADERS.get().getFirst("Authorization")).isEqualTo("Bearer " + token);
+        assertThat(REGISTRATIONS_PATH.get()).isNull();
+    }
+
+    @Test
+    void theAsaasWebhookReachesPaymentsWithoutAJwtAndKeepsTheProviderToken() throws Exception {
+        assertThat(post("/api/webhooks/asaas", null, "{\"id\":\"evt_1\"}", "asaas-access-token", "token-do-provedor")
+                .statusCode()).isEqualTo(200);
+
+        assertThat(PAYMENTS_PATH.get()).isEqualTo("/api/webhooks/asaas");
+        assertThat(PAYMENTS_HEADERS.get().getFirst("asaas-access-token")).isEqualTo("token-do-provedor");
+    }
+
+    @Test
+    void onlyThePostOfTheWebhookSkipsTheJwt() throws Exception {
+        assertThat(get("/api/webhooks/asaas", null).statusCode()).isEqualTo(401);
+        assertThat(get("/api/registrations/" + ID + "/payment", null).statusCode()).isEqualTo(401);
+        assertThat(post("/api/webhooks/asaas/outro", null, "{}").statusCode()).isEqualTo(401);
+        assertThat(PAYMENTS_PATH.get()).isNull();
     }
 
     private String token() throws Exception {

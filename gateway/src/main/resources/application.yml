@@ -9,6 +9,11 @@ spring:
       server:
         webmvc:
           routes:
+            # antes de Inscrições: o pagamento da inscrição e o webhook do Asaas são de Pagamentos (S4)
+            - id: payments
+              uri: ${PAYMENTS_URL}
+              predicates:
+                - Path=/api/registrations/*/payment,/api/webhooks/asaas
             # antes da rota do Núcleo: a disponibilidade é de Inscrições, as demais rotas de atividades são do Núcleo
             - id: registrations
               uri: ${REGISTRATIONS_URL}

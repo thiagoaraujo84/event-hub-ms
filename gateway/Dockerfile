@@ -2,10 +2,13 @@ FROM eclipse-temurin:25-jdk AS build
 WORKDIR /src
 COPY .mvn .mvn
 COPY mvnw pom.xml ./
+COPY common/pom.xml common/pom.xml
 COPY core/pom.xml core/pom.xml
 COPY gateway/pom.xml gateway/pom.xml
 COPY registrations/pom.xml registrations/pom.xml
-RUN ./mvnw -B -q -pl gateway -am dependency:go-offline
+COPY asaas-stub/pom.xml asaas-stub/pom.xml
+COPY payments/pom.xml payments/pom.xml
+RUN ./mvnw -B -q -pl gateway -am dependency:go-offline -DexcludeGroupIds=eventhub
 COPY gateway gateway
 RUN ./mvnw -B -q -pl gateway -am -DskipTests package
 

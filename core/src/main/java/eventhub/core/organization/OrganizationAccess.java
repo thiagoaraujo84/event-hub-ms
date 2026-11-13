@@ -4,8 +4,8 @@ import java.util.UUID;
 
 import org.springframework.stereotype.Component;
 
+import eventhub.common.web.ProblemException;
 import eventhub.core.web.CurrentUser;
-import eventhub.core.web.ProblemException;
 
 /**
  * Autorização de domínio (research R4). Consulta o vínculo a cada requisição, sem cache.

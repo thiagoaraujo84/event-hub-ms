@@ -12,13 +12,13 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import tools.jackson.databind.json.JsonMapper;
 
+import eventhub.common.outbox.OutboxWriter;
+import eventhub.common.web.ProblemException.FieldError;
+import eventhub.common.web.ProblemException;
 import eventhub.core.idempotency.IdempotencyService;
 import eventhub.core.organization.OrganizationAccess;
 import eventhub.core.organization.OrganizationRepository;
-import eventhub.core.outbox.OutboxWriter;
 import eventhub.core.web.CurrentUser;
-import eventhub.core.web.ProblemException;
-import eventhub.core.web.ProblemException.FieldError;
 
 @Service
 public class EventService {
