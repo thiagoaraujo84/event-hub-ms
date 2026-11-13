@@ -41,12 +41,16 @@ abstract class GatewayTestBase {
     static final AtomicReference<String> REGISTRATIONS_PATH = new AtomicReference<>();
     static HttpServer upstream;
     static HttpServer registrationsUpstream;
+    static final AtomicReference<Headers> PAYMENTS_HEADERS = new AtomicReference<>();
+    static final AtomicReference<String> PAYMENTS_PATH = new AtomicReference<>();
+    static HttpServer paymentsUpstream;
 
     static {
         KEYCLOAK.start();
         try {
             upstream = startUpstream(UPSTREAM_HEADERS, UPSTREAM_PATH);
             registrationsUpstream = startUpstream(REGISTRATIONS_HEADERS, REGISTRATIONS_PATH);
+            paymentsUpstream = startUpstream(PAYMENTS_HEADERS, PAYMENTS_PATH);
             adminPost("/admin/realms/eventhub/clients",
                     "{\"clientId\":\"it-client\",\"publicClient\":true,\"directAccessGrantsEnabled\":true}");
             adminPost("/admin/realms", """
@@ -64,6 +68,7 @@ abstract class GatewayTestBase {
     static void properties(DynamicPropertyRegistry registry) {
         registry.add("CORE_URL", () -> "http://127.0.0.1:" + upstream.getAddress().getPort());
         registry.add("REGISTRATIONS_URL", () -> "http://127.0.0.1:" + registrationsUpstream.getAddress().getPort());
+        registry.add("PAYMENTS_URL", () -> "http://127.0.0.1:" + paymentsUpstream.getAddress().getPort());
         registry.add("spring.security.oauth2.resourceserver.jwt.jwk-set-uri", () -> realm("eventhub") + "/protocol/openid-connect/certs");
         registry.add("spring.security.oauth2.resourceserver.jwt.issuer-uri", () -> realm("eventhub"));
     }

@@ -40,16 +40,18 @@ Separar módulos por responsabilidade sem introduzir framework de mensagens adic
 
 | Objeto | Definição |
 |---|---|
-| Exchange de origem | `registrations.events`, topic, durable=true, auto-delete=false |
+| Exchange de origem | `registrations.events`, topic, durável, criada pelo provisionamento do broker (`infra/rabbitmq/provision.sh`); o serviço só liga a fila a ela |
+| Usuário do broker | `notifications`, só com `configure`/`write` em `notifications.*` e `read` em `notifications.*` e `registrations.events` (FR-034 da S4) |
+| Exchange de retry | `notifications.registrations.retry`, direta, durável; a chave é o nome da fila de destino |
 | Fila principal | `notifications.registrations`, durável |
 | Binding | Somente `registration.confirmed.v1` |
 | Retry 1, 2, 3 | `notifications.registrations.retry.1` a `.3`, duráveis; TTL 5000, 30000 e 120000 ms |
-| Retorno do retry | Dead-letter exchange padrão `""`; routing key `notifications.registrations` |
+| Retorno do retry | Dead-letter pela `notifications.registrations.retry`, routing key `notifications.registrations` (a fila principal fica ligada a ela pelo próprio nome) |
 | DLQ | `notifications.registrations.dlq`, durável, sem consumo automático |
 
-Declarar exchange e filas ao iniciar. Mensagens republicadas são persistentes, conservam corpo, identificadores e propriedades pertinentes e incrementam `x-attempt` (ausente = 0). Prefetch inicial 10, configurável. Não aplicar TTL à fila principal ou à DLQ.
+Declarar ao iniciar as filas, a exchange de retry e as ligações; nunca a exchange de origem. Mensagens republicadas são persistentes, conservam corpo, identificadores e propriedades pertinentes e incrementam `x-attempt` (ausente = 0). Prefetch inicial 10, configurável. Não aplicar TTL à fila principal ou à DLQ.
 
-Republicar por exchange padrão com destino ao nome da fila, mandatory e publisher confirms; ACK da original somente após ACK de publicação sem return. Nack, return, timeout ou desconexão não concluem a transferência. Interromper temporariamente o consumo/reconectar com espera limitada, em vez de um ciclo imediato de nack/requeue. A espera operacional começa em 1 s e cresce até 30 s; não substitui o retry de negócio.
+Republicar pela `notifications.registrations.retry` com destino ao nome da fila (nunca pela exchange padrão, à qual o usuário do serviço não tem acesso), mandatory e publisher confirms; ACK da original somente após ACK de publicação sem return. Nack, return, timeout ou desconexão não concluem a transferência. Interromper temporariamente o consumo/reconectar com espera limitada, em vez de um ciclo imediato de nack/requeue. A espera operacional começa em 1 s e cresce até 30 s; não substitui o retry de negócio.
 
 Retry de negócio: tentativa inicial com `x-attempt=0`; falha → retry 1; falha com 1 → retry 2; falha com 2 → retry 3; falha com 3 → DLQ. Contador inválido/negativo ou routing key/type incompatíveis são erro de contrato e seguem para DLQ após confirmação. JSON inválido também vai diretamente para DLQ; esse desvio usa o mesmo protocolo seguro de publicação/ACK. Não salvar o corpo malformado no banco ou em logs.
 

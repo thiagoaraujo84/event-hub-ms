@@ -13,7 +13,7 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
-import eventhub.registrations.outbox.OutboxWriter;
+import eventhub.common.outbox.OutboxWriter;
 import eventhub.registrations.waitlist.WaitlistPromotion;
 
 /**

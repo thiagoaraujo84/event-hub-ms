@@ -1,24 +1,28 @@
 package eventhub.registrations.registration;
 
 import java.time.Clock;
+import java.time.Duration;
 import java.util.LinkedHashMap;
 import java.util.UUID;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.slf4j.MDC;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import eventhub.registrations.outbox.OutboxWriter;
+import eventhub.common.outbox.OutboxWriter;
+import eventhub.common.web.ProblemException;
 import eventhub.registrations.waitlist.WaitlistPromotion;
-import eventhub.registrations.web.ProblemException;
 
 /**
- * Inscrição gratuita com reserva atômica (ADR-007), lista de espera e cancelamento. Uma transação por comando: replay
- * da chave, checagens de estado, inserção, reserva ou fila e eventos. Qualquer recusa depois da inserção desfaz tudo.
+ * Inscrição com reserva atômica (ADR-007), lista de espera e cancelamento. Uma transação por comando: replay da chave,
+ * checagens de estado, inserção, reserva ou fila e eventos. Qualquer recusa depois da inserção desfaz tudo. A paga
+ * reserva a vaga em PENDING_PAYMENT, com prazo, e pede a cobrança a Pagamentos (RF07, RN02); só o pagamento aprovado a
+ * confirma (`PaymentResults`).
  */
 @Service
 public class RegistrationService {
@@ -29,13 +33,15 @@ public class RegistrationService {
     private final OutboxWriter outbox;
     private final Clock clock;
     private final WaitlistPromotion promotion;
+    private final Duration ttl;
 
     RegistrationService(RegistrationRepository repository, OutboxWriter outbox, Clock clock,
-                        WaitlistPromotion promotion) {
+                        WaitlistPromotion promotion, @Value("${eventhub.registration.ttl}") Duration ttl) {
         this.repository = repository;
         this.outbox = outbox;
         this.clock = clock;
         this.promotion = promotion;
+        this.ttl = ttl;
     }
 
     @Transactional
@@ -45,10 +51,6 @@ public class RegistrationService {
             return replay(existing.get(), activityId);
         }
         var activity = repository.findActivity(activityId).orElseThrow(ProblemException::notFound);
-        if (activity.price().signum() > 0) {
-            throw refuse(HttpStatus.UNPROCESSABLE_CONTENT, "paid-activity-not-supported",
-                    "Inscrição em atividade paga não é suportada");
-        }
         switch (RegistrationWindow.at(clock.instant(), activity.registrationOpensAt(), activity.registrationClosesAt())) {
             case NOT_OPEN -> throw refuse(HttpStatus.UNPROCESSABLE_CONTENT, "registration-not-open",
                     "As inscrições ainda não abriram");
@@ -86,6 +88,18 @@ public class RegistrationService {
                     return new Registration(id, activityId, RegistrationStatus.WAITLISTED, createdAt.get());
                 }
             }
+            if (activity.price().signum() > 0) {
+                // com a vaga reservada: PENDING_PAYMENT com prazo e o pedido de cobrança, sem confirmação (FR-002, FR-003)
+                var expiresAt = PaidReservation.deadline(clock.instant(), ttl, activity.registrationClosesAt());
+                repository.markPendingPayment(id, expiresAt);
+                var created = event(id, activityId, participantId);
+                created.put("status", RegistrationStatus.PENDING_PAYMENT.name());
+                outbox.write("registration.created.v1", id.toString(), 1, created);
+                outbox.write("payment.requested.v1", id.toString(), 1,
+                        PaidReservation.paymentRequested(id, participantId, activity.price(), expiresAt));
+                log.info("Inscrição paga reservada, aguardando pagamento: activityId={} expiresAt={}", activityId, expiresAt);
+                return new Registration(id, activityId, RegistrationStatus.PENDING_PAYMENT, createdAt.get(), expiresAt);
+            }
             var created = event(id, activityId, participantId);
             created.put("status", RegistrationStatus.CONFIRMED.name());
             outbox.write("registration.created.v1", id.toString(), 1, created);
@@ -122,7 +136,8 @@ public class RegistrationService {
             // o cancelamento é a causa: o evento dele vem antes dos da promoção na outbox
             outbox.write("registration.cancelled.v1", registrationId.toString(), version, cancelled);
             log.info("Inscrição cancelada: activityId={}", current.activityId());
-            if (current.status() == RegistrationStatus.CONFIRMED) {
+            // os estados que ocupam vaga (PRD §8.1): liberar e promover na mesma transação (FR-009)
+            if (current.status() == RegistrationStatus.CONFIRMED || current.status() == RegistrationStatus.PENDING_PAYMENT) {
                 repository.releaseSeat(current.activityId());
                 promotion.promote(current.activityId());
             }

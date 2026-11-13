@@ -1,7 +1,9 @@
 import asyncio
 import shutil
 import sys
+import time
 from datetime import UTC, datetime
+from pathlib import Path
 from uuid import uuid4
 
 import pytest
@@ -46,3 +48,37 @@ def event():
             "participantId": str(uuid4()),
         },
     }
+
+
+# Usuário restrito de Notificações no broker (FR-034 da S4); o teste publica como administrador,
+# no papel de Inscrições.
+NOTIFICATIONS_BROKER_USER = "notifications"
+NOTIFICATIONS_BROKER_PASSWORD = "test-notifications-broker"
+PROVISION = Path(__file__).resolve().parents[2] / "infra" / "rabbitmq" / "provision.sh"
+
+
+def provisioned_rabbit():
+    """RabbitMQ de teste com o provisionamento versionado montado; chame provision() depois de subir."""
+    from testcontainers.community.rabbitmq import RabbitMqContainer
+
+    return RabbitMqContainer("rabbitmq:4.1-management").with_volume_mapping(
+        str(PROVISION), "/provision.sh", "ro"
+    )
+
+
+def provision(rabbit):
+    """Roda infra/rabbitmq/provision.sh no contêiner: exchanges de eventos e um usuário por serviço."""
+    admin = rabbit.get_connection_params().credentials
+    command = (
+        f"RABBITMQ_USER={admin.username} RABBITMQ_PASSWORD={admin.password} CORE_RABBITMQ_PASSWORD=c "
+        f"REGISTRATIONS_RABBITMQ_PASSWORD=r PAYMENTS_RABBITMQ_PASSWORD=p "
+        f"NOTIFICATIONS_RABBITMQ_PASSWORD={NOTIFICATIONS_BROKER_PASSWORD} sh /provision.sh"
+    )
+    output = b""
+    for _ in range(30):
+        # a API de gerenciamento pode subir alguns segundos depois do AMQP
+        code, output = rabbit.exec(["sh", "-c", command])
+        if code == 0:
+            return
+        time.sleep(1)
+    raise RuntimeError("provision.sh falhou: " + output.decode(errors="replace"))

@@ -17,8 +17,8 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import eventhub.common.web.ProblemException;
 import eventhub.core.support.IntegrationTestBase;
-import eventhub.core.web.ProblemException;
 
 class IdempotencyServiceIT extends IntegrationTestBase {
 

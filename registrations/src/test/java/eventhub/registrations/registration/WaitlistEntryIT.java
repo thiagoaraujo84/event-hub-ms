@@ -13,7 +13,7 @@ import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 
-import eventhub.registrations.outbox.OutboxWriter;
+import eventhub.common.outbox.OutboxWriter;
 import eventhub.registrations.support.ContractValidators;
 import eventhub.registrations.support.IntegrationTestBase;
 import eventhub.registrations.support.Participants;
@@ -128,10 +128,7 @@ class WaitlistEntryIT extends IntegrationTestBase {
     }
 
     @Test
-    void paidActivityAndClosedWindowAre422BeforeAnyQueueDecision() {
-        var paid = replicateActivity(1, "10.00", true);
-        assertThat(register(Participants.token(0), paid).json().get("type").asString())
-                .endsWith("/paid-activity-not-supported");
+    void aClosedWindowIs422BeforeAnyQueueDecision() {
         var closed = UUID.randomUUID();
         publishActivity("activity.published.v1", closed, 1, "0.00", hoursAgo(5), java.time.Instant.now().minusSeconds(1),
                 1, true);

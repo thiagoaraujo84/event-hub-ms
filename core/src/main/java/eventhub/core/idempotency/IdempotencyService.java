@@ -14,7 +14,7 @@ import org.springframework.stereotype.Service;
 import tools.jackson.databind.SerializationFeature;
 import tools.jackson.databind.json.JsonMapper;
 
-import eventhub.core.web.ProblemException;
+import eventhub.common.web.ProblemException;
 
 /**
  * Idempotency-Key das criações (FR-001, FR-006). Chamado só depois da autorização, dentro da transação

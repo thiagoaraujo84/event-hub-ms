@@ -11,6 +11,7 @@ from uuid import UUID
 import aio_pika
 import pytest
 import sqlalchemy as sa
+from conftest import NOTIFICATIONS_BROKER_PASSWORD, NOTIFICATIONS_BROKER_USER, provision, provisioned_rabbit
 
 from eventhub_notifications.config import Settings
 from eventhub_notifications.db import Repository, make_engine
@@ -24,13 +25,13 @@ pytestmark = pytest.mark.integration
 @pytest.fixture(scope="module")
 def stack():
     from testcontainers.community.postgres import PostgresContainer
-    from testcontainers.community.rabbitmq import RabbitMqContainer
 
     # One isolated pair for this module, reducing disk use. Every event uses different UUIDs.
     with (
         PostgresContainer("postgres:17-alpine") as pg,
-        RabbitMqContainer("rabbitmq:4.1-management") as rabbit,
+        provisioned_rabbit() as rabbit,
     ):
+        provision(rabbit)
         params = rabbit.get_connection_params()
         env = {
             **os.environ,
@@ -41,8 +42,11 @@ def stack():
             "DB_PASSWORD": pg.password,
             "RABBITMQ_HOST": params.host,
             "RABBITMQ_PORT": str(params.port),
-            "RABBITMQ_USER": params.credentials.username,
-            "RABBITMQ_PASSWORD": params.credentials.password,
+            # o serviço conecta com o usuário restrito; o teste publica como administrador (Inscrições)
+            "RABBITMQ_USER": NOTIFICATIONS_BROKER_USER,
+            "RABBITMQ_PASSWORD": NOTIFICATIONS_BROKER_PASSWORD,
+            "TEST_ADMIN_RABBITMQ_USER": params.credentials.username,
+            "TEST_ADMIN_RABBITMQ_PASSWORD": params.credentials.password,
             "KEYCLOAK_CLIENT_SECRET": pg.password,
             "RETRY_DELAYS_MS": "50,100,150",
             "PYTHONIOENCODING": "utf-8",
@@ -109,6 +113,22 @@ async def connect(settings):
     )
 
 
+async def publish_as_registrations(stack, settings, body, message_id, persistent=False):
+    """Publica em registrations.events com a credencial de administração, no papel de Inscrições."""
+    connection = await aio_pika.connect(
+        host=settings.rabbitmq_host,
+        port=settings.rabbitmq_port,
+        login=stack["TEST_ADMIN_RABBITMQ_USER"],
+        password=stack["TEST_ADMIN_RABBITMQ_PASSWORD"],
+        timeout=5,
+    )
+    async with connection:
+        channel = await connection.channel(publisher_confirms=True)
+        exchange = await channel.get_exchange(EXCHANGE)
+        mode = aio_pika.DeliveryMode.PERSISTENT if persistent else None
+        await exchange.publish(aio_pika.Message(body, message_id=message_id, delivery_mode=mode), ROUTING_KEY)
+
+
 async def recover(queue, channel, repo, settings, message_id):
     worker = Worker(settings, None)
 
@@ -146,14 +166,8 @@ async def test_real_process_death_at_transaction_and_ack_windows(stack, event, p
         async with connection:
             channel = await connection.channel(publisher_confirms=True, on_return_raises=True)
             queue = await declare_topology(channel, settings.retry_delays_ms)
-            exchange = await channel.get_exchange(EXCHANGE)
-            await exchange.publish(
-                aio_pika.Message(
-                    json.dumps(event).encode(),
-                    message_id=event["messageId"],
-                    delivery_mode=aio_pika.DeliveryMode.PERSISTENT,
-                ),
-                ROUTING_KEY,
+            await publish_as_registrations(
+                stack, settings, json.dumps(event).encode(), event["messageId"], persistent=True
             )
             with child_at_window(stack, phase, event) as process:
                 marker = await asyncio.wait_for(asyncio.to_thread(process.stdout.readline), timeout=30)
@@ -207,10 +221,7 @@ async def test_real_database_connection_failure_does_not_ack_message(stack, even
         async with connection:
             channel = await connection.channel(publisher_confirms=True, on_return_raises=True)
             queue = await declare_topology(channel, settings.retry_delays_ms)
-            exchange = await channel.get_exchange(EXCHANGE)
-            await exchange.publish(
-                aio_pika.Message(json.dumps(event).encode(), message_id=event["messageId"]), ROUTING_KEY
-            )
+            await publish_as_registrations(stack, settings, json.dumps(event).encode(), event["messageId"])
             message = await queue.get(timeout=5)
             consumer = Consumer(DeliveryService(Repository(broken_engine), Resolver()), None)
             with pytest.raises(sa.exc.OperationalError):

@@ -13,13 +13,12 @@ import tools.jackson.databind.json.JsonMapper;
 
 /**
  * Participantes extras no Keycloak, com o papel PARTICIPANT, para os testes que precisam de vários usuários
- * distintos (concorrência). Criados uma vez por JVM, pela Admin API; os tokens ficam em cache.
+ * distintos (concorrência). Criados uma vez por JVM, pela Admin API; os tokens vêm do cache da base, que os renova.
  */
 public final class Participants {
 
     private static final JsonMapper JSON = JsonMapper.builder().build();
     private static final HttpClient HTTP = HttpClient.newHttpClient();
-    private static final List<String> TOKENS = new ArrayList<>();
     private static final List<UUID> IDS = new ArrayList<>();
 
     private Participants() {
@@ -28,7 +27,7 @@ public final class Participants {
     /** Garante ao menos {@code count} participantes e devolve o token do i-ésimo (a partir de 0). */
     public static synchronized String token(int index) {
         ensure(index + 1);
-        return TOKENS.get(index);
+        return IntegrationTestBase.token("p" + index);
     }
 
     /** O `sub` do i-ésimo participante. */
@@ -51,8 +50,6 @@ public final class Participants {
                 }
                 mapRole(base, admin, exists);
                 IDS.add(UUID.fromString(exists));
-                TOKENS.add(IntegrationTestBase.fetchToken(IntegrationTestBase.REALM, IntegrationTestBase.TEST_CLIENT,
-                        username, IntegrationTestBase.SEED_PASSWORD));
             }
         } catch (IOException | InterruptedException e) {
             throw new IllegalStateException(e);

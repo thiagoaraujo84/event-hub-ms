@@ -64,9 +64,11 @@ class WaitlistConcurrencyIT extends IntegrationTestBase {
                 .query().singleRow();
         var capacity = (Integer) row.get("capacity");
         var reserved = (Integer) row.get("reserved");
-        var confirmed = count("SELECT count(*) FROM registration WHERE activity_id = ? AND status = 'CONFIRMED'", activity);
-        assertThat(confirmed).isLessThanOrEqualTo(capacity);
-        assertThat(reserved).isEqualTo((int) confirmed);
+        // I1: a ocupação é PENDING_PAYMENT + CONFIRMED; I3 vale com a janela aberta e antes do início (exceção da FR-013)
+        var occupying = count("SELECT count(*) FROM registration WHERE activity_id = ? "
+                + "AND status IN ('PENDING_PAYMENT', 'CONFIRMED')", activity);
+        assertThat(occupying).isLessThanOrEqualTo(capacity);
+        assertThat(reserved).isEqualTo((int) occupying);
         if (!queue(activity).isEmpty()) {
             assertThat(reserved).as("fila não vazia implica sem vaga livre").isEqualTo(capacity);
         }
@@ -162,6 +164,59 @@ class WaitlistConcurrencyIT extends IntegrationTestBase {
                 .query(String.class).list().stream().map(UUID::fromString).toList();
         assertThat(promoted).as("uma promoção por vaga liberada ou nova, na ordem da fila")
                 .containsExactlyElementsOf(queueBefore.subList(0, CANCELS + 4));
+    }
+
+    @Test
+    void paidCreationsCancellationsAndApprovalsInParallelKeepTheOccupancyAndQueueInvariants() throws Exception {
+        Participants.token(CREATIONS + LATE_CREATIONS - 1);
+        var activity = replicateActivity(CAPACITY, "50.00", true);
+        var created = parallel(java.util.stream.IntStream.range(0, CREATIONS)
+                .<Callable<Response>>mapToObj(i -> () -> register(Participants.token(i), activity)).toList());
+        assertThat(created.stream().filter(r -> r.json().get("status").asString().equals("PENDING_PAYMENT")).count())
+                .isEqualTo(CAPACITY);
+        assertQueueInvariant(activity);
+
+        var tasks = new ArrayList<Callable<Response>>();
+        var approvals = new ArrayList<UUID>();
+        var pending = 0;
+        for (int i = 0; i < CREATIONS; i++) {
+            var res = created.get(i);
+            if (!res.json().get("status").asString().equals("PENDING_PAYMENT")) {
+                continue;
+            }
+            var id = UUID.fromString(res.json().get("id").asString());
+            var token = Participants.token(i);
+            if (pending++ < CANCELS) {
+                tasks.add(() -> cancel(token, id));
+            } else {
+                tasks.add(() -> {
+                    var payload = new java.util.LinkedHashMap<String, Object>();
+                    payload.put("registrationId", id.toString());
+                    payload.put("paymentId", UUID.randomUUID().toString());
+                    payload.put("amount", "50.00");
+                    synchronized (approvals) {
+                        approvals.add(publishEvent("payments.events", "payment.approved.v1",
+                                payload.get("paymentId").toString(), 3, payload, UUID.randomUUID()));
+                    }
+                    return new Response(200, "{}", null);
+                });
+            }
+        }
+        for (int i = CREATIONS; i < CREATIONS + LATE_CREATIONS; i++) {
+            var token = Participants.token(i);
+            tasks.add(() -> register(token, activity));
+        }
+
+        var results = parallel(tasks);
+
+        assertThat(results).allSatisfy(r -> assertThat(r.status()).as(r.body()).isIn(200, 201));
+        org.awaitility.Awaitility.await().atMost(java.time.Duration.ofSeconds(30)).until(() -> approvals.stream()
+                .allMatch(m -> count("SELECT count(*) FROM processed_events WHERE message_id = ?", m) == 1L));
+        assertQueueInvariant(activity);
+        assertThat(promotedIn(activity)).as("uma promoção por vaga liberada").isEqualTo(CANCELS);
+        assertThat(count("SELECT count(*) FROM outbox WHERE type = 'payment.requested.v1' AND payload->>'registrationId' IN "
+                + "(SELECT id::text FROM registration WHERE activity_id = ?)", activity))
+                .as("um pedido por reserva paga: criação ou promoção").isEqualTo(CAPACITY + CANCELS);
     }
 
     @Test

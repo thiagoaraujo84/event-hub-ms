@@ -17,16 +17,13 @@ import org.springframework.amqp.core.TopicExchange;
 import org.springframework.amqp.rabbit.core.RabbitTemplate;
 import org.springframework.beans.factory.annotation.Autowired;
 
+import eventhub.common.outbox.OutboxPublisher;
 import eventhub.core.event.EventFixtures;
 
 class OutboxResilienceIT extends EventFixtures {
 
     @Autowired
     OutboxPublisher publisher;
-    @Autowired
-    RabbitTemplate rabbit;
-    @Autowired
-    AmqpAdmin admin;
 
     private final String queue = "it." + UUID.randomUUID();
 
