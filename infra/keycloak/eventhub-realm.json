@@ -47,13 +47,16 @@
       "serviceAccountsEnabled": false,
       "rootUrl": "http://localhost:${PUBLIC_PORT}",
       "redirectUris": [
-        "http://localhost:${PUBLIC_PORT}/*"
+        "http://localhost:${PUBLIC_PORT}/*",
+        "http://localhost:3000/*"
       ],
       "webOrigins": [
-        "http://localhost:${PUBLIC_PORT}"
+        "http://localhost:${PUBLIC_PORT}",
+        "http://localhost:3000"
       ],
       "attributes": {
-        "pkce.code.challenge.method": "S256"
+        "pkce.code.challenge.method": "S256",
+        "post.logout.redirect.uris": "+"
       }
     },
     {

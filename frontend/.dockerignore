@@ -1,0 +1,12 @@
+node_modules/
+.next/
+out/
+coverage/
+test-results/
+playwright-report/
+.git/
+Dockerfile*
+.dockerignore
+*.log*
+.env*
+public/mockServiceWorker.js
