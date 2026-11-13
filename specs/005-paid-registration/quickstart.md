@@ -100,3 +100,5 @@ Referências: [data-model.md](data-model.md), [contracts/README.md](contracts/RE
 - Migrações: `registrations` V1 a V4 (`paid registration`) e `payments` V1 (`schema`), todas `success = t`.
 - `scripts/s4-smoke.sh`: os 13 passos da S4 e as regressões `s2-smoke.sh` e `s3-smoke.sh` passaram (145 verificações, "TUDO OK").
 - `scripts/check-secrets.sh`: gitleaks sem vazamentos no histórico e nenhuma ocorrência de dado pessoal ou segredo nos logs do Compose.
+- Convergência (T084–T090): `s4-smoke.sh` passou a conferir o `dueDate` em São Paulo (146 verificações, "TUDO OK"); `payments` com 75 testes (broker fora durante a aprovação e Keycloak travado, agora com timeouts no token e na Admin API); `asaas-stub` com 8 (identificadores únicos entre reinícios).
+- O `s2-smoke.sh` deixou de tratar qualquer 200 em `/actuator/health` como vazamento: desde a S12, rotas desconhecidas caem no app web (HTML); a verificação agora é que o JSON do actuator não sai pelo Nginx.

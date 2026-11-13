@@ -153,6 +153,17 @@ class AsaasStubTest {
     }
 
     @Test
+    void idsAreNotReusedAfterARestart() throws Exception {
+        var first = json(post("/payments", paymentBody("r-6"))).path("id").asString();
+        stub.stop();
+        stub = AsaasStub.start(0, KEY, "http://localhost:" + receiver.getAddress().getPort() + "/hook", TOKEN);
+
+        var second = json(post("/payments", paymentBody("r-6"))).path("id").asString();
+
+        assertThat(second).startsWith("pay_").isNotEqualTo(first);
+    }
+
+    @Test
     void chargeCanBeChangedForProviderCheckScenarios() throws Exception {
         var id = json(post("/payments", paymentBody("r-5"))).path("id").asString();
         stub.setCharge(id, "RECEIVED", new java.math.BigDecimal("49.00"));

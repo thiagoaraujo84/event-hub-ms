@@ -125,6 +125,11 @@ core/, registrations/ (messaging) # usuário restrito; retry por exchange própr
 scripts/s4-smoke.sh, scripts/check-secrets.sh (nomes novos)
 ```
 
+**Desvios registrados na implementação:**
+- Não há `RabbitConfig` por serviço: o bean da exchange de eventos vem de `common/.../outbox/OutboxConfig`, a partir de `eventhub.outbox.exchange` (o mesmo valor que o publicador usa), junto do callback de returns e do agendamento.
+- `OutboxWriterTest` continua em `core/` e `registrations/`: é teste de integração e precisa do banco e do contexto do serviço; só os testes unitários (`CorrelationIdFilterTest`, `ProblemDetailHandlerTest`) foram para `common/`.
+- Pagamentos escuta 8080 no contêiner, como os demais serviços; o Compose publica `PAYMENTS_PORT` (8083) só em 127.0.0.1. Não há `server.port` no `application.yml`.
+
 **Structure Decision**: Pagamentos replica a organização de Inscrições (pacote por agregado e por mecanismo). O stub é um módulo Maven separado porque é usado em dois lugares: como dependência de teste de `payments` e como imagem no Compose. Nginx e `infra/postgres` não mudam; o realm do Keycloak já tem a service account `payments-service` e os atributos de cadastro.
 
 ## Ordem de implementação (test-first, constituição V)

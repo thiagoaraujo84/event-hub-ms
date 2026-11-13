@@ -339,3 +339,13 @@ Depois da Fase 2: uma trilha em `registrations/` (T037–T041, T052–T053, T056
 - A extração de `common/` (2A) é refatoração pura dentro de uma `feature/`, decisão da equipe contra a separação `chore/*` sugerida no R1; os commits dela devem ser `refactor:`/`chore:` separados dos `feat:` para manter o histórico legível.
 - Migrações roll-forward: não editar `V1`–`V3` de Inscrições; `V1` de Pagamentos é nova.
 - Commit por tarefa ou grupo lógico; commits convencionais.
+
+## Phase 11: Convergence
+
+- [X] T084 Atualizar `README.md` para a S4: status (S4 implementada), serviços do Compose (Pagamentos, stub do Asaas, `rabbitmq-init`), `scripts/s4-smoke.sh`, portas `PAYMENTS_PORT` e `ASAAS_STUB_PORT`, e o `docker compose down -v` obrigatório vindo da S3 per Constitution (Restrições: reprodutibilidade) e FR-033 (partial)
+- [X] T085 Escrever em `payments/src/test/java/eventhub/payments/webhook/WebhookApprovalIT.java` o caso do broker indisponível: webhook de aprovação com o RabbitMQ pausado → 200, pagamento `APPROVED` e `payment.approved.v1` pendente na outbox, publicado depois de o broker voltar per US7/AC5 (partial)
+- [X] T086 Escrever em `payments/src/test/java/eventhub/payments/payment/` um IT com `eventhub.keycloak.admin-url` apontando para uma porta fechada: o pedido de cobrança segue retry e DLQ, sem pagamento gravado nem chamada ao provedor per FR-019 (partial)
+- [X] T087 Conferir em `scripts/s4-smoke.sh` (passo 3) que o `dueDate` da cobrança no stub é a data de `expiresAt` em `America/Sao_Paulo` per T077 (partial)
+- [X] T088 Registrar em `specs/005-paid-registration/plan.md` e `research.md` (R1) que a exchange de eventos vem de `common/.../OutboxConfig` por `eventhub.outbox.exchange`, sem `RabbitConfig` por serviço, ou voltar ao bean por serviço per plan: estrutura, T010 e T026 (contradicts)
+- [X] T089 Registrar no research R1 que `OutboxWriterTest` fica em `core/` e `registrations/` por precisar do banco do serviço, em vez de ir para `common/` per T009 (contradicts)
+- [X] T090 Registrar no plan que Pagamentos escuta 8080 no contêiner, como os demais serviços, e o Compose publica `PAYMENTS_PORT`, ou aplicar `server.port: ${PAYMENTS_PORT:8083}` per T007 (contradicts)

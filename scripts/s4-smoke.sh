@@ -111,6 +111,9 @@ wait_for "pagamento CHARGE_CREATED em até 30 s" CHARGE_CREATED payment_status "
 check "invoiceUrl presente" yes "$(payment "$P1" "$R1" | jq -r 'if .invoiceUrl then "yes" else "no" end')"
 check "inscrição continua PENDING_PAYMENT" PENDING_PAYMENT "$(state "$P1" "$R1")"
 check "cobrança UNDEFINED com a inscrição como referência" UNDEFINED "$(charge_of "$R1" | jq -r '.[0].billingType')"
+# vencimento = data de expiresAt em America/Sao_Paulo (UTC-3, sem horário de verão desde 2019; RN08)
+due=$(json_of "$r1" | jq -r '.expiresAt | sub("\\.[0-9]+Z$"; "Z") | fromdateiso8601 - 10800 | strftime("%Y-%m-%d")')
+check "dueDate = data de expiresAt em São Paulo" "$due" "$(charge_of "$R1" | jq -r '.[0].dueDate')"
 check "um cliente de P1 no stub" 1 "$(stub_state | jq --arg p "$P1_ID" '[.customers[]|select(.externalReference==$p)]|length')"
 ASAAS1=$(charge_of "$R1" | jq -r '.[0].id')
 
