@@ -21,7 +21,8 @@ import eventhub.payments.payment.PaymentStatus;
  * Um evento do webhook, numa transação (R9; R4 da S5): deduplica pelo `id` do evento e, sempre depois de consultar a
  * cobrança no provedor (o corpo do webhook nunca basta):
  * <ul>
- * <li>aprovação (estado e valor conferidos, FR-023) leva CHARGE_CREATED a APPROVED e grava `payment.approved.v1`;</li>
+ * <li>aprovação (estado e valor conferidos, FR-023) leva CHARGE_CREATED a APPROVED e grava `payment.approved.v1`; de
+ * CANCELLED, REJECTED ou EXPIRED é a aprovação tardia, registrada para tratamento manual;</li>
  * <li>vencimento e recusa, se a cobrança não está paga, removem a cobrança e levam CHARGE_CREATED a EXPIRED ou REJECTED,
  * gravando `payment.rejected.v1`;</li>
  * <li>remoção da cobrança não tem efeito; os demais tipos são ignorados.</li>
@@ -45,6 +46,8 @@ class WebhookProcessing {
     static final Set<String> CHARGE_EVENTS = Set.of("PAYMENT_CONFIRMED", "PAYMENT_RECEIVED", "PAYMENT_OVERDUE",
             "PAYMENT_CREDIT_CARD_CAPTURE_REFUSED");
     private static final String DELETED_EVENT = "PAYMENT_DELETED";
+    private static final Set<PaymentStatus> APPROVABLE = Set.of(PaymentStatus.CHARGE_CREATED, PaymentStatus.CANCELLED,
+            PaymentStatus.REJECTED, PaymentStatus.EXPIRED);
     private static final Set<String> PAID = Set.of("CONFIRMED", "RECEIVED");
     private static final Logger log = LoggerFactory.getLogger(WebhookProcessing.class);
 
@@ -145,8 +148,9 @@ class WebhookProcessing {
         return failure.status() == PaymentStatus.EXPIRED ? Result.EXPIRED : Result.REJECTED;
     }
 
+    /** Aprovação normal (CHARGE_CREATED) ou tardia (CANCELLED, REJECTED, EXPIRED; FR-010 da S5), sempre conferida. */
     private Result approve(PaymentRepository.Payment payment, String asaasPaymentId) {
-        if (payment.status() != PaymentStatus.CHARGE_CREATED) {
+        if (!APPROVABLE.contains(payment.status())) {
             log.info("Aprovação sem efeito: status={}", payment.status());
             return Result.NO_EFFECT;
         }
@@ -158,6 +162,10 @@ class WebhookProcessing {
                     payment.registrationId(), charge.map(AsaasClient.Charge::status).orElse("NOT_FOUND"),
                     charge.map(AsaasClient.Charge::value).orElse(null));
             return Result.NOT_CONFIRMED;
+        }
+        if (payment.status() != PaymentStatus.CHARGE_CREATED) {
+            log.warn("late_payment_recorded: aprovação tardia, para tratamento manual registrationId={} paymentId={} status={}",
+                    payment.registrationId(), payment.id(), payment.status());
         }
         var version = payments.markApproved(payment.id());
         var event = new LinkedHashMap<String, Object>();

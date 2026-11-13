@@ -178,14 +178,14 @@ Maven multimódulo na raiz: `common/`, `registrations/`, `payments/`, `asaas-stu
 
 ### Tests for User Story 4 ⚠️
 
-- [ ] T040 [P] [US4] `PAYT/webhook/WebhookLateApprovalIT.java`: a partir de `CANCELLED`, `REJECTED` e `EXPIRED`, com o stub informando `RECEIVED` e o valor certo → `APPROVED`, `payment.approved.v1` (schema, versão maior que a do `payment.rejected.v1` anterior), WARN `late_payment_recorded` com `registrationId` e `paymentId`; com valor diferente ou não paga → 200, `NOT_CONFIRMED`; `APPROVED` não muda com novo webhook; `PAYMENT_DELETED` em `CANCELLED` → nada (US4 cenário 4); `registration.expired.v1`/`registration.cancelled.v1` em `APPROVED` → continua `APPROVED`
-- [ ] T041 [P] [US4] `PAYT/payment/PaymentQueryIT.java` (acrescentar casos, validando contra `contracts/http/payments.openapi.yaml` v0.2.0): `REJECTED`, `EXPIRED`, `FAILED` → `reason` presente, sem `invoiceUrl`; `APPROVED` com `charge_removed_at` preenchido → sem `invoiceUrl` e sem `reason`; `APPROVED` normal e `CHARGE_CREATED` → com `invoiceUrl`; `CANCELLED` → sem link nem `reason`; autorização e 404 como na S4
-- [ ] T042 [P] [US4] Em `REGT/registration/PaymentApprovalIT.java`: `payment.approved.v1` para inscrição `EXPIRED` e `PAYMENT_REJECTED` → nada, WARN `late_payment_ignored` (a regra da S4 já cobre; o teste prova os estados novos)
+- [X] T040 [P] [US4] `PAYT/webhook/WebhookLateApprovalIT.java`: a partir de `CANCELLED`, `REJECTED` e `EXPIRED`, com o stub informando `RECEIVED` e o valor certo → `APPROVED`, `payment.approved.v1` (schema, versão maior que a do `payment.rejected.v1` anterior), WARN `late_payment_recorded` com `registrationId` e `paymentId`; com valor diferente ou não paga → 200, `NOT_CONFIRMED`; `APPROVED` não muda com novo webhook; `PAYMENT_DELETED` em `CANCELLED` → nada (US4 cenário 4); `registration.expired.v1`/`registration.cancelled.v1` em `APPROVED` → continua `APPROVED`
+- [X] T041 [P] [US4] `PAYT/payment/PaymentQueryIT.java` (acrescentar casos, validando contra `contracts/http/payments.openapi.yaml` v0.2.0): `REJECTED`, `EXPIRED`, `FAILED` → `reason` presente, sem `invoiceUrl`; `APPROVED` com `charge_removed_at` preenchido → sem `invoiceUrl` e sem `reason`; `APPROVED` normal e `CHARGE_CREATED` → com `invoiceUrl`; `CANCELLED` → sem link nem `reason`; autorização e 404 como na S4
+- [X] T042 [P] [US4] Em `REGT/registration/PaymentApprovalIT.java`: `payment.approved.v1` para inscrição `EXPIRED` e `PAYMENT_REJECTED` → nada, WARN `late_payment_ignored` (a regra da S4 já cobre; o teste prova os estados novos)
 
 ### Implementation for User Story 4
 
-- [ ] T043 [US4] Em `PAY/webhook/WebhookProcessing.java`, na aprovação: aceitar `CHARGE_CREATED`, `CANCELLED`, `REJECTED` e `EXPIRED` (demais → `NO_EFFECT`); nos três últimos, depois da confirmação no provedor, WARN `late_payment_recorded: aprovação tardia registrationId={} paymentId={}` antes de `markApproved` (T040 verde)
-- [ ] T044 [US4] Em `PAY/payment/PaymentController.java`: `PaymentView` ganha `reason`; `invoiceUrl` só em `CHARGE_CREATED`/`APPROVED` com `chargeRemovedAt` nulo; `reason` só em `REJECTED`, `EXPIRED`, `FAILED` (T041 verde)
+- [X] T043 [US4] Em `PAY/webhook/WebhookProcessing.java`, na aprovação: aceitar `CHARGE_CREATED`, `CANCELLED`, `REJECTED` e `EXPIRED` (demais → `NO_EFFECT`); nos três últimos, depois da confirmação no provedor, WARN `late_payment_recorded: aprovação tardia registrationId={} paymentId={}` antes de `markApproved` (T040 verde)
+- [X] T044 [US4] Em `PAY/payment/PaymentController.java`: `PaymentView` ganha `reason`; `invoiceUrl` só em `CHARGE_CREATED`/`APPROVED` com `chargeRemovedAt` nulo; `reason` só em `REJECTED`, `EXPIRED`, `FAILED` (T041 verde)
 
 **Checkpoint**: todas as histórias P1 completas.
 
