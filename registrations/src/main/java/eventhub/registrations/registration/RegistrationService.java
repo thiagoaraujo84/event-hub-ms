@@ -126,6 +126,11 @@ public class RegistrationService {
                 log.info("Cancelamento repetido: nada a fazer");
                 return current;
             }
+            if (current.status() == RegistrationStatus.EXPIRED || current.status() == RegistrationStatus.PAYMENT_REJECTED) {
+                // estados terminais (PRD §8.1, FR-023 da S5)
+                throw refuse(HttpStatus.CONFLICT, "registration-not-cancellable",
+                        "A inscrição já expirou ou teve o pagamento recusado e não pode ser cancelada");
+            }
             if (!clock.instant().isBefore(activity.startsAt())) {
                 throw new ProblemException(HttpStatus.UNPROCESSABLE_CONTENT, "cancellation-closed",
                         "A atividade já começou; o cancelamento não é mais permitido");

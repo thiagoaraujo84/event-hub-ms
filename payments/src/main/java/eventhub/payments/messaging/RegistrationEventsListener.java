@@ -20,7 +20,8 @@ import eventhub.payments.payment.ChargeCreation;
 import eventhub.payments.payment.PaymentCancellation;
 
 /**
- * Consome os eventos de Inscrições (`payments.registrations`): `payment.requested.v1` e `registration.cancelled.v1`.
+ * Consome os eventos de Inscrições (`payments.registrations`): `payment.requested.v1`, `registration.cancelled.v1` e
+ * `registration.expired.v1` (este com o mesmo efeito do cancelamento, research R7 da S5).
  * Cada mensagem roda numa transação com a deduplicação por `messageId`; qualquer falha desfaz tudo e entra no retry
  * com DLQ. Campos desconhecidos são ignorados; tipo desconhecido é confirmado sem efeito.
  * ponytail: consumidor único serializa a criação de clientes do mesmo participante; bloqueio consultivo por
@@ -76,7 +77,7 @@ class RegistrationEventsListener {
         switch (type) {
             case "payment.requested.v1" -> charges.handle(registrationId, uuid(payload, "participantId"),
                     new BigDecimal(text(payload, "amount")), Instant.parse(text(payload, "expiresAt")), correlationId);
-            case "registration.cancelled.v1" -> cancellations.handle(registrationId, uuid(payload, "participantId"),
+            case "registration.cancelled.v1", "registration.expired.v1" -> cancellations.handle(registrationId, uuid(payload, "participantId"),
                     correlationId);
             default -> {
                 log.info("Tipo de evento ignorado: type={} messageId={}", type, messageId);

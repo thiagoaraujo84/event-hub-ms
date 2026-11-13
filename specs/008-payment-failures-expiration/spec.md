@@ -19,6 +19,7 @@
 - Q: A consulta do pagamento informa o motivo quando ele termina em `REJECTED`, `EXPIRED` ou `FAILED`? → A: Opção A: sim, campo `reason` (`REFUSED`, `EXPIRED`, `PROVIDER_UNAVAILABLE`, `PROFILE_INCOMPLETE`), presente só nesses três estados.
 - Q: Ao expirar ou cancelar, se o provedor recusa remover a cobrança porque ela já foi paga, o que Pagamentos faz? → A: Opção A: consulta a cobrança; se paga (`CONFIRMED`/`RECEIVED`), o pagamento fica `CHARGE_CREATED`, log WARN `charge_already_paid` e a mensagem é concluída (sem retry nem DLQ); a aprovação vem pelo webhook (`CHARGE_CREATED` → `APPROVED`) e Inscrições descarta com `late_payment_ignored`.
 - Q: Na aprovação tardia de um pagamento cuja cobrança foi removida no provedor, a consulta mostra o link da fatura? → A: Opção A: não; Pagamentos registra que a cobrança foi removida, e a consulta só mostra o link em `CHARGE_CREATED` e `APPROVED` com a cobrança não removida.
+- Q: O que o cancelamento pelo participante responde para uma inscrição já `EXPIRED` ou `PAYMENT_REJECTED`? → A: 409 `registration-not-cancellable`, nada muda (os dois estados são terminais, PRD §8.1); decidido na implementação, quando o caso apareceu.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -159,6 +160,8 @@ Quem investiga um incidente segue a inscrição paga do pedido HTTP até o desfe
 - **FR-004**: Cada inscrição MUST expirar na própria transação, para que uma falha não desfaça as expirações já feitas; cada expiração MUST gerar log INFO com `registrationId` e o `correlationId` da inscrição.
 
 **Recusa em Inscrições (RN03)**
+
+- **FR-023**: O cancelamento pelo participante de uma inscrição `EXPIRED` ou `PAYMENT_REJECTED` MUST responder 409 `registration-not-cancellable`, sem mudar nada (estados terminais, PRD §8.1); a ordem das decisões do cancelamento fica 401, 403, 400, 404, 200 (já `CANCELLED`), 409, 422 (`cancellation-closed`).
 
 - **FR-005**: Ao consumir `payment.rejected.v1` de uma inscrição `PENDING_PAYMENT`, Inscrições MUST levá-la a `PAYMENT_REJECTED`, seja qual for o `reason` e mesmo depois de `expiresAt`, liberando a vaga e promovendo a fila na mesma transação (FR-002). `PAYMENT_REJECTED` não tem evento próprio no catálogo (PRD §9): consumidores acompanham pelo `payment.rejected.v1`; a `aggregateVersion` da inscrição cresce.
 - **FR-006**: `payment.rejected.v1` de inscrição em outro estado MUST NOT ter efeito, com log INFO `payment_rejected_ignored` (`registrationId`, `paymentId`, estado). Inscrição desconhecida MUST ser falha de consumo (retry e DLQ). O consumo MUST ser idempotente por `messageId`.

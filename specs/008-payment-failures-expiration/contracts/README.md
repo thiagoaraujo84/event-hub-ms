@@ -21,6 +21,6 @@ Mudança compatível (sobe o minor).
 | `getRegistrationPayment` | `Payment.reason` (opcional), só em `REJECTED`, `EXPIRED` e `FAILED`; sem `invoiceUrl` nesses estados nem em `APPROVED` com a cobrança removida (aprovação tardia) |
 | `receiveAsaasWebhook` | `PAYMENT_OVERDUE` e `PAYMENT_CREDIT_CARD_CAPTURE_REFUSED` tratados (consulta, remoção da cobrança, `payment.rejected.v1`); aprovação aceita também `CANCELLED`, `REJECTED` e `EXPIRED` (tardia); `PAYMENT_DELETED` sempre 200 sem efeito; 400 também para vencimento e recusa sem `payment.id`; 502 também quando a remoção falha |
 
-## HTTP: `contracts/http/registrations.openapi.yaml` (v0.3.0, sem mudança)
+## HTTP: `contracts/http/registrations.openapi.yaml` (v0.3.0 → v0.4.0)
 
-`PAYMENT_REJECTED` e `EXPIRED` já estão no enum de `Registration.status`, e `expiresAt` já é mostrado só em `PENDING_PAYMENT`. A S5 só passa a produzi-los; o teste de contrato da consulta cobre os dois estados.
+`PAYMENT_REJECTED` e `EXPIRED` já estavam no enum de `Registration.status`, e `expiresAt` já é mostrado só em `PENDING_PAYMENT`. A S5 passa a produzi-los e acrescenta ao `cancelRegistration` o 409 `registration-not-cancellable` para esses dois estados terminais (FR-023, decidido na implementação).
