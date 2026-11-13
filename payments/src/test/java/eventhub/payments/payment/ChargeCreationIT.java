@@ -106,30 +106,31 @@ class ChargeCreationIT extends IntegrationTestBase {
     }
 
     @Test
-    void aProviderThatKeepsFailingSendsTheMessageToTheDlqWithNothingHalfDone(CapturedOutput output) {
+    void aProviderThatKeepsFailingEndsFailedWithNothingHalfDone(CapturedOutput output) {
+        // S5 (FR-013): o esgotamento por indisponibilidade vira FAILED + payment.rejected.v1, não DLQ
         var registration = UUID.randomUUID();
         for (int i = 0; i < 4; i++) {
             STUB.failNext("GET /v3/customers", 500);
         }
         requestPayment(registration, "50.00", inMinutes(15), UUID.randomUUID());
 
-        var dead = awaitDlq();
+        awaitPaymentStatus(registration, "FAILED");
 
-        assertThat(payment(registration)).as("a falha desfaz a transação inteira").isEmpty();
-        assertThat(STUB.requests("POST /v3")).isZero();
+        assertThat(STUB.requests("POST /v3")).as("nada pela metade: nenhum cliente nem cobrança").isZero();
+        assertThat(rabbit.receive(dlq(), 1000)).isNull();
         assertThat(output.getAll()).doesNotContain("stub_failure");
-        assertThat(dead.getMessageProperties().getHeaders().toString()).doesNotContain("stub_failure");
+        assertThat(outboxEnvelopes("payment.rejected.v1").toString()).doesNotContain("stub_failure");
     }
 
     @Test
-    void aKeycloakFailureAlsoGoesThroughRetryAndDlqWithoutCallingTheProvider(CapturedOutput output) {
+    void anUnknownParticipantInKeycloakFailsAtOnceWithoutCallingTheProvider(CapturedOutput output) {
+        // S5 (FR-014): usuário inexistente é cadastro incompleto, sem retry
         var registration = UUID.randomUUID();
         var unknownParticipant = UUID.randomUUID();
         requestPayment(UUID.randomUUID(), registration, unknownParticipant, "50.00", inMinutes(15), UUID.randomUUID());
 
-        awaitDlq();
+        awaitPaymentStatus(registration, "FAILED");
 
-        assertThat(payment(registration)).isEmpty();
         assertThat(STUB.requests("POST /v3")).isZero();
         assertThat(output.getAll()).doesNotContain("User not found");
     }

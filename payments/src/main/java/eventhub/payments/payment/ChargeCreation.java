@@ -17,7 +17,8 @@ import eventhub.payments.asaas.AsaasClient;
 /**
  * Consumo de `payment.requested.v1` (R7): registra o pagamento, bloqueia a linha e cria a cobrança no provedor na mesma
  * transação. Repetir é seguro: um pagamento por inscrição, e a cobrança é procurada pela referência externa antes de
- * ser criada. Qualquer falha desfaz tudo e a mensagem vai ao retry (FR-019).
+ * ser criada. Qualquer falha desfaz tudo e a mensagem vai ao retry (FR-019); o destino final da falha que não pode dar
+ * certo é FAILED (`ChargeFailure`, S5).
  * ponytail: bloqueio da linha durante a chamada ao provedor; trocar por estado de remoção pendente se o provedor lento
  * travar webhook e cancelamento.
  */
