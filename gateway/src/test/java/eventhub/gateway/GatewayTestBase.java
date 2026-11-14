@@ -44,6 +44,9 @@ abstract class GatewayTestBase {
     static final AtomicReference<Headers> PAYMENTS_HEADERS = new AtomicReference<>();
     static final AtomicReference<String> PAYMENTS_PATH = new AtomicReference<>();
     static HttpServer paymentsUpstream;
+    static final AtomicReference<Headers> REPORTS_HEADERS = new AtomicReference<>();
+    static final AtomicReference<String> REPORTS_PATH = new AtomicReference<>();
+    static HttpServer reportsUpstream;
 
     static {
         KEYCLOAK.start();
@@ -51,6 +54,7 @@ abstract class GatewayTestBase {
             upstream = startUpstream(UPSTREAM_HEADERS, UPSTREAM_PATH);
             registrationsUpstream = startUpstream(REGISTRATIONS_HEADERS, REGISTRATIONS_PATH);
             paymentsUpstream = startUpstream(PAYMENTS_HEADERS, PAYMENTS_PATH);
+            reportsUpstream = startUpstream(REPORTS_HEADERS, REPORTS_PATH);
             adminPost("/admin/realms/eventhub/clients",
                     "{\"clientId\":\"it-client\",\"publicClient\":true,\"directAccessGrantsEnabled\":true}");
             adminPost("/admin/realms", """
@@ -69,6 +73,7 @@ abstract class GatewayTestBase {
         registry.add("CORE_URL", () -> "http://127.0.0.1:" + upstream.getAddress().getPort());
         registry.add("REGISTRATIONS_URL", () -> "http://127.0.0.1:" + registrationsUpstream.getAddress().getPort());
         registry.add("PAYMENTS_URL", () -> "http://127.0.0.1:" + paymentsUpstream.getAddress().getPort());
+        registry.add("REPORTS_URL", () -> "http://127.0.0.1:" + reportsUpstream.getAddress().getPort());
         registry.add("spring.security.oauth2.resourceserver.jwt.jwk-set-uri", () -> realm("eventhub") + "/protocol/openid-connect/certs");
         registry.add("spring.security.oauth2.resourceserver.jwt.issuer-uri", () -> realm("eventhub"));
     }

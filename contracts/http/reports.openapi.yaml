@@ -25,12 +25,19 @@ paths:
         Vínculo removido revoga consultas iniciadas após o commit de remoção.
         Os dados são eventualmente consistentes. lastUpdatedAt informa a última
         atualização persistida relevante ao evento e não certifica ausência de backlog.
+        Autenticação e role precedem a validação de parâmetros. As respostas incluem
+        X-Correlation-Id (UUID recebido, ou gerado quando ausente/inválido) e
+        Cache-Control: no-store. Falhas de autenticação incluem WWW-Authenticate: Bearer.
         Pagamento anterior à inscrição é relacionado quando a projeção da inscrição chega.
         O primeiro incremento fornece inscrições WAITLISTED/PENDING_PAYMENT/CONFIRMED/
         CANCELLED, ocupação e pagamentos aprovados. As contagens dependentes de S5/S8
         são null, com coverage=false. totalObserved conta inscrições observadas,
         incluindo reinscrições com outro registrationId, sem contar participantes únicos.
       parameters:
+        - name: X-Correlation-Id
+          in: header
+          description: UUID de correlação; entrada ausente ou inválida gera novo UUID.
+          schema: { type: string }
         - name: eventId
           in: path
           required: true
