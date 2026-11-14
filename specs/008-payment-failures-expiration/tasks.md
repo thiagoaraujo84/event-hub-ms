@@ -304,3 +304,7 @@ Task: "PaymentRejectionIT em registrations/src/test/java/eventhub/registrations/
 - Commits convencionais por tarefa ou grupo lógico (`test:`, `feat:`, `docs:`).
 - Teste da S4 que mude de expectativa é atualizado, nunca apagado sem substituto (T002, T024, T033).
 - Migrações aplicadas são imutáveis: correção é nova migração.
+
+## Phase 10: Convergence
+
+- [x] T057 Provar em `PAYT/payment/KeycloakTokenUnavailableIT.java` (contexto próprio, com o endpoint de token apontado para o stub do Asaas com `failNext` 503 e para uma porta fechada; a base registra `spring.security.oauth2.client.provider.keycloak.token-uri` e prevalece sobre a subclasse, como visto em `KeycloakCredentialIT`, então usar um provider próprio na registration `payments-service` — `spring.security.oauth2.client.registration.payments-service.provider` — que a base não registra) que falha de conexão e 5xx no endpoint de token da service account terminam em `FAILED` com `PROVIDER_UNAVAILABLE` depois das tentativas, sem DLQ; se o código de erro do Spring para 5xx não for `server_error`/`temporarily_unavailable`, ajustar a classificação em `PAY/profile/PayerProfiles.java` per FR-012 (partial)

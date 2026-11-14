@@ -9,6 +9,8 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.client.HttpClientErrorException;
+import org.springframework.web.client.HttpServerErrorException;
 import org.springframework.web.client.ResourceAccessException;
 
 import eventhub.common.messaging.ProcessedEvents;
@@ -35,10 +37,14 @@ public class ChargeFailure {
         this.outbox = outbox;
     }
 
-    /** Indisponibilidade do Asaas ou do Keycloak, que vale nova tentativa: conexão, tempo esgotado, 5xx ou 429. */
+    /**
+     * Indisponibilidade do Asaas ou do Keycloak, que vale nova tentativa: conexão, tempo esgotado, 5xx ou 429. O
+     * endpoint de token do Keycloak chega aqui como a causa de uma `OAuth2AuthorizationException`.
+     */
     public static boolean unavailable(Throwable failure) {
         for (var t = failure; t != null; t = t.getCause()) {
-            if (t instanceof ProviderUnavailableException || t instanceof ResourceAccessException) {
+            if (t instanceof ProviderUnavailableException || t instanceof ResourceAccessException
+                    || t instanceof HttpServerErrorException || t instanceof HttpClientErrorException.TooManyRequests) {
                 return true;
             }
             if (t instanceof AsaasException e && (e.status() >= 500 || e.status() == 429)) {
