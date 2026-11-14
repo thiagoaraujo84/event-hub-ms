@@ -117,13 +117,13 @@ description: "Tarefas da S13 — Interface web B: jornada do participante"
 
 ### Testes primeiro
 
-- [ ] T029 [P] [US4] Criar `frontend/tests/unit/my-registrations.test.tsx` (falha antes de T031) com MSW: título "Minhas inscrições"; linhas em ordem de `createdAt` decrescente com título da atividade, evento, início e `RegistrationStatusChip`; inscrição cuja atividade não está em `GET /activities` mostra "Atividade não disponível" e o estado (FR-016); lista vazia mostra "Você ainda não tem inscrições" e o link "Ver programação"; erro mostra "Tentar de novo".
-- [ ] T030 [P] [US4] Estender `frontend/tests/unit/header.test.tsx`: link "Minhas inscrições" visível com `PARTICIPANT` (inclusive junto de `ORGANIZER`) e ausente para `ORGANIZER` só e `ADMIN`; e `frontend/tests/unit/require-role.test.tsx`: `/registrations` sem `PARTICIPANT` mostra "Acesso negado" e não chama a API.
+- [X] T029 [P] [US4] Criar `frontend/tests/unit/my-registrations.test.tsx` (falha antes de T031) com MSW: título "Minhas inscrições"; linhas em ordem de `createdAt` decrescente com título da atividade, evento, início e `RegistrationStatusChip`; inscrição cuja atividade não está em `GET /activities` mostra "Atividade não disponível" e o estado (FR-016); lista vazia mostra "Você ainda não tem inscrições" e o link "Ver programação"; erro mostra "Tentar de novo".
+- [X] T030 [P] [US4] Estender `frontend/tests/unit/header.test.tsx`: link "Minhas inscrições" visível com `PARTICIPANT` (inclusive junto de `ORGANIZER`) e ausente para `ORGANIZER` só e `ADMIN`; e `frontend/tests/unit/require-role.test.tsx`: `/registrations` sem `PARTICIPANT` mostra "Acesso negado" e não chama a API.
 
 ### Implementação
 
-- [ ] T031 [US4] Criar `frontend/src/components/MyRegistrations.tsx` e `frontend/src/app/registrations/page.tsx` (envolvida em `RequireRole role="PARTICIPANT"`): carrega em paralelo `registrations.listMyRegistrations()`, `core.listPublishedActivities()` e `core.listPublishedEvents()` e junta por `activityId`/`eventId` (R8); mantém a ordem do contrato. Faz T029 passar.
-- [ ] T032 [US4] Em `frontend/src/components/Header.tsx`, acrescentar o link "Minhas inscrições" (`/registrations`) quando `hasRole(token, "PARTICIPANT")` (FR-014). Faz T030 passar.
+- [X] T031 [US4] Criar `frontend/src/components/MyRegistrations.tsx` e `frontend/src/app/registrations/page.tsx` (envolvida em `RequireRole role="PARTICIPANT"`): carrega em paralelo `registrations.listMyRegistrations()`, `core.listPublishedActivities()` e `core.listPublishedEvents()` e junta por `activityId`/`eventId` (R8); mantém a ordem do contrato. Faz T029 passar.
+- [X] T032 [US4] Em `frontend/src/components/Header.tsx`, acrescentar o link "Minhas inscrições" (`/registrations`) quando `hasRole(token, "PARTICIPANT")` (FR-014). Faz T030 passar.
 - [ ] T033 [US4] Estender `frontend/tests/e2e/t34.spec.ts`: como `participant@`, "Minhas inscrições" mostra A "Confirmada" e não mostra B; como `participant2@`, mostra B "Confirmada" e não mostra A (SC-006); como `organizer@`, o cabeçalho não tem "Minhas inscrições".
 
 **Checkpoint**: T34 com US1, US2 e US4 verde no stack real; isso já cumpre o aceite do PRD para T34.

@@ -57,7 +57,8 @@ export function addRegistration(
     activityId: activity.activityId,
     participantId,
     status,
-    createdAt: iso(-db.registrations.length * 1000 - 1000),
+    // a inserida por último é a mais recente (contrato: mais recente primeiro)
+    createdAt: iso(-60_000 + db.registrations.length * 1000),
     idempotencyKey: crypto.randomUUID(),
   };
   db.registrations.push(registration);

@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { Header } from "@/components/Header";
 import { renderWithAuth } from "../auth";
-import { organizerToken } from "../helpers";
+import { makeToken, organizerToken, participantToken } from "../helpers";
 
 vi.mock("next/navigation", () => ({
   usePathname: () => "/",
@@ -40,5 +40,17 @@ describe("Header", () => {
       profile: { email: "organizer@eventhub.local" },
     });
     expect(screen.getByText("organizer@eventhub.local")).toBeInTheDocument();
+  });
+
+  it.each([
+    ["PARTICIPANT", true, participantToken()],
+    ["PARTICIPANT e ORGANIZER", true, makeToken("x", ["PARTICIPANT", "ORGANIZER"])],
+    ["só ORGANIZER", false, organizerToken()],
+    ["ADMIN", false, makeToken("a", ["ADMIN"])],
+  ])("S13: atalho Minhas inscrições com %s -> visível %s (FR-014)", (_, visible, token) => {
+    renderWithAuth(<Header />, { token });
+    const link = screen.queryByRole("link", { name: "Minhas inscrições" });
+    if (visible) expect(link).toHaveAttribute("href", "/registrations");
+    else expect(link).not.toBeInTheDocument();
   });
 });

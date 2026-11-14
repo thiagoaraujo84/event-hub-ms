@@ -81,4 +81,23 @@ describe("ApiErrorView", () => {
     );
     expect(screen.queryByText("evento")).not.toBeInTheDocument();
   });
+
+  it("S13: /registrations sem PARTICIPANT mostra Acesso negado e não chama a API", () => {
+    const calls = vi.fn();
+    server.use(
+      http.all("*/api/*", () => {
+        calls();
+        return HttpResponse.json([]);
+      }),
+    );
+    renderWithAuth(
+      <RequireRole role="PARTICIPANT">
+        <p>minhas</p>
+      </RequireRole>,
+      { token: organizerToken() },
+    );
+    expect(screen.getByRole("heading", { name: "Acesso negado" })).toBeInTheDocument();
+    expect(screen.queryByText("minhas")).not.toBeInTheDocument();
+    expect(calls).not.toHaveBeenCalled();
+  });
 });
