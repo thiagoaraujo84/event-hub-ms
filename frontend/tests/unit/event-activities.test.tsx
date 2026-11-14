@@ -7,7 +7,7 @@ import { db } from "../../mocks/db";
 import { server } from "../../mocks/node";
 import { renderWithAuth } from "../auth";
 import { addActivity, addEvent, addRegistration, hours, iso } from "../fixtures";
-import { participantToken, SEED } from "../helpers";
+import { organizerToken, participantToken, SEED } from "../helpers";
 
 const card = (title: string) => screen.findByRole("article", { name: title });
 
@@ -123,5 +123,52 @@ describe("EventActivities — consulta (US1)", () => {
     });
     expect(await screen.findByText("Evento não encontrado.")).toBeInTheDocument();
     expect(db.registrations).toHaveLength(0);
+  });
+});
+
+describe("EventActivities — inscrição gratuita (US2)", () => {
+  it("participante inscreve-se: vê Confirmada e uma vaga a menos (FR-010)", async () => {
+    const event = addEvent();
+    addActivity(event, { title: "Oficina", capacity: 5 });
+    renderWithAuth(<EventActivities eventId={event.eventId} />, { token: participantToken() });
+    const c = within(await card("Oficina"));
+    expect(await c.findByText("5 de 5 vagas livres")).toBeInTheDocument();
+    await userEvent.click(c.getByRole("button", { name: "Inscrever-se" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Confirmar inscrição" }));
+    expect(await c.findByText("Confirmada")).toBeInTheDocument();
+    expect(await c.findByText("4 de 5 vagas livres")).toBeInTheDocument();
+    expect(c.queryByRole("button", { name: "Inscrever-se" })).not.toBeInTheDocument();
+  });
+
+  it("inscrição ativa existente aparece no lugar da ação (FR-013)", async () => {
+    const event = addEvent();
+    const a = addActivity(event, { title: "Oficina" });
+    addRegistration(a, SEED.participant, "WAITLISTED");
+    renderWithAuth(<EventActivities eventId={event.eventId} />, { token: participantToken() });
+    const c = within(await card("Oficina"));
+    expect(await c.findByText("Na lista de espera")).toBeInTheDocument();
+    expect(c.queryByRole("button", { name: "Inscrever-se" })).not.toBeInTheDocument();
+  });
+
+  it("recusa por lotação recarrega a disponibilidade (FR-011)", async () => {
+    const event = addEvent();
+    const a = addActivity(event, { title: "Oficina", capacity: 1 });
+    renderWithAuth(<EventActivities eventId={event.eventId} />, { token: participantToken() });
+    const c = within(await card("Oficina"));
+    await userEvent.click(await c.findByRole("button", { name: "Inscrever-se" }));
+    addRegistration(a, SEED.participant2); // outra pessoa ocupou a vaga enquanto decidia
+    await userEvent.click(await screen.findByRole("button", { name: "Confirmar inscrição" }));
+    expect(await c.findByText("Esta atividade lotou.")).toBeInTheDocument();
+    expect(await c.findByText("Lotada", { exact: true })).toBeInTheDocument();
+    expect(c.getByText("0 de 1 vagas livres")).toBeInTheDocument();
+  });
+
+  it("sem o papel PARTICIPANT não há ação, e a situação aparece igual (FR-007)", async () => {
+    const event = addEvent();
+    addActivity(event, { title: "Oficina" });
+    renderWithAuth(<EventActivities eventId={event.eventId} />, { token: organizerToken() });
+    const c = within(await card("Oficina"));
+    expect(await c.findByText("5 de 5 vagas livres")).toBeInTheDocument();
+    expect(c.queryByRole("button")).not.toBeInTheDocument();
   });
 });

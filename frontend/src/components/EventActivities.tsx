@@ -72,6 +72,16 @@ export function EventActivities({ eventId }: { eventId: string }) {
     [isParticipant, loadAvailability, registrations, setState],
   );
 
+  /** A inscrição devolvida passa a ser o estado da pessoa na atividade (FR-010). */
+  const registered = (registration: Registration) => {
+    setState((s) =>
+      s.status === "ready"
+        ? { status: "ready", data: { ...s.data, mine: [registration, ...s.data.mine] } }
+        : s,
+    );
+    loadAvailability(registration.activityId);
+  };
+
   if (state.status === "loading") return <LoadingState />;
   if (state.status === "error")
     return (
@@ -96,7 +106,9 @@ export function EventActivities({ eventId }: { eventId: string }) {
       myRegistration={myActive(a)}
       isParticipant={isParticipant}
       now={now}
-      onReloadAvailability={() => refresh(a.activityId)}
+      onReloadAvailability={() => loadAvailability(a.activityId)}
+      onRegistered={(registration) => registered(registration)}
+      onRefused={() => refresh(a.activityId)}
     />
   );
   const list = state.data.activities;

@@ -1,10 +1,12 @@
 "use client";
 
 import { Button } from "@heroui/react";
+import { useState } from "react";
 import type { Activity, Registration } from "@/api/types";
 import { formatDateTime, formatPeriod } from "@/lib/datetime";
 import { freeSeats, participationView, type AvailabilityState } from "@/lib/participation";
 import { formatPrice, isFree } from "@/lib/price";
+import { RegisterDialog } from "./RegisterDialog";
 import { RegistrationStatusChip } from "./RegistrationStatusChip";
 
 export interface ActivityCardProps {
@@ -15,6 +17,10 @@ export interface ActivityCardProps {
   isParticipant: boolean;
   now: number;
   onReloadAvailability: () => void;
+  /** Inscrição criada (FR-010): a página guarda o estado e recarrega a disponibilidade. */
+  onRegistered: (registration: Registration) => void;
+  /** Recusa do backend (FR-011): a página recarrega a disponibilidade e as inscrições. */
+  onRefused: () => void;
 }
 
 /**
@@ -28,7 +34,10 @@ export function ActivityCard({
   isParticipant,
   now,
   onReloadAvailability,
+  onRegistered,
+  onRefused,
 }: ActivityCardProps) {
+  const [notice, setNotice] = useState<string | null>(null);
   const view = participationView(activity, availability, myRegistration, isParticipant, now);
   const window_ =
     availability.status === "ready"
@@ -63,7 +72,27 @@ export function ActivityCard({
       )}
       <div className="flex flex-wrap items-center gap-2">
         <Situation view={view} onReloadAvailability={onReloadAvailability} />
+        {"action" in view && view.action && (
+          <RegisterDialog
+            activityId={activity.activityId}
+            title={activity.title}
+            mode={view.action}
+            onRegistered={(registration) => {
+              setNotice(null);
+              onRegistered(registration);
+            }}
+            onRefused={(message) => {
+              setNotice(message);
+              onRefused();
+            }}
+          />
+        )}
       </div>
+      {notice && (
+        <p className="text-sm text-danger" role="alert">
+          {notice}
+        </p>
+      )}
     </article>
   );
 }
