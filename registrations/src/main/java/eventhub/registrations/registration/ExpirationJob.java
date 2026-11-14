@@ -1,7 +1,9 @@
 package eventhub.registrations.registration;
 
 import java.time.Clock;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.UUID;
 
 import org.slf4j.Logger;
@@ -44,21 +46,30 @@ public class ExpirationJob {
         this.batch = batch;
     }
 
-    /** Expira um lote; devolve quantas expiraram. Uma falha numa inscrição não para as demais. */
+    /**
+     * Expira as vencidas, em lotes; devolve quantas expiraram. Uma falha numa inscrição não para as demais, e as que
+     * falharam saem das buscas seguintes da execução, para não ocupar o lote.
+     */
     @Scheduled(initialDelayString = "${eventhub.registration.expiration-interval:10s}",
             fixedDelayString = "${eventhub.registration.expiration-interval:10s}")
     public int expireDue() {
         var expired = 0;
-        for (var id : repository.findExpired(clock.instant(), batch)) {
-            try {
-                if (expire(id)) {
-                    expired++;
+        var failed = new HashSet<UUID>();
+        List<UUID> due;
+        do {
+            due = repository.findExpired(clock.instant(), batch, failed);
+            for (var id : due) {
+                try {
+                    if (expire(id)) {
+                        expired++;
+                    }
+                } catch (RuntimeException e) {
+                    failed.add(id);
+                    log.error("expiration_failed: expiração falhou, tenta de novo na próxima execução registrationId={} causa={}",
+                            id, e.getClass().getName());
                 }
-            } catch (RuntimeException e) {
-                log.error("expiration_failed: expiração falhou, tenta de novo na próxima execução registrationId={} causa={}",
-                        id, e.getClass().getName());
             }
-        }
+        } while (due.size() == batch);
         return expired;
     }
 

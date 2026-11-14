@@ -3,6 +3,7 @@ package eventhub.registrations.registration;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.OffsetDateTime;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -144,13 +145,17 @@ class RegistrationRepository {
                 .param("status", status.name()).param("id", id).query(Long.class).single();
     }
 
-    /** Inscrições pagas com o prazo vencido, as mais antigas primeiro; sem bloqueio (o job relê cada uma bloqueada). */
-    List<UUID> findExpired(Instant now, int limit) {
+    /**
+     * Inscrições pagas com o prazo vencido, as mais antigas primeiro, sem as `excluded`; sem bloqueio (o job relê cada
+     * uma bloqueada).
+     */
+    List<UUID> findExpired(Instant now, int limit, Collection<UUID> excluded) {
         return jdbc.sql("""
                 SELECT id FROM registration WHERE status = 'PENDING_PAYMENT' AND expires_at <= :now
-                ORDER BY expires_at LIMIT :limit
+                AND id <> ALL(:excluded) ORDER BY expires_at, id LIMIT :limit
                 """)
-                .param("now", java.sql.Timestamp.from(now)).param("limit", limit).query(UUID.class).list();
+                .param("now", java.sql.Timestamp.from(now)).param("excluded", excluded.toArray(UUID[]::new))
+                .param("limit", limit).query(UUID.class).list();
     }
 
     /** A atividade da inscrição, lida sem bloqueio só para bloquear a atividade primeiro (research R1 da S3). */
