@@ -221,6 +221,13 @@ Emitir certificados, após a atividade, para participantes elegíveis.
 ### RF11 — Relatórios · P2 · Planejado
 Disponibilizar aos organizadores indicadores de inscrições, pagamentos, ocupação e comparecimento.
 
+Planejamento iniciado em 2026-11-14 na spec `009-organizer-reports` (S10, issue #17).
+O primeiro incremento proposto cobre inscrições, ocupação e pagamentos aprovados,
+com tela do organizador. O contrato `contracts/http/reports.openapi.yaml` informa
+o início da coleta, a atualização das projeções e a cobertura de cada métrica.
+Recusas e expirações dependem da integração da S5, e comparecimento depende da S8.
+RF11 permanece planejado até a implementação e o aceite das integrações.
+
 **Critérios de aceite**
 - Organizador autorizado consulta indicadores apenas dos eventos de suas organizações.
 - Os indicadores incluem total de inscrições por estado, pagamentos aprovados/recusados/expirados, ocupação por atividade e comparecimento.
@@ -546,7 +553,7 @@ Os testes automatizados de pagamento usam um **stub do Asaas** que dispara o web
 | RF08 | Notificações, Keycloak | 003, 004, 008 | T09, T10, T24 | S6 (parcial: specs 006 e 007; pagamentos e demais avisos pendentes) |
 | RF09 | Inscrições | 009 | T19 | S8 |
 | RF10 | Certificados | 009 | T20 | S9 |
-| RF11 | Relatórios | 003, 008 | T09 (isolamento), T13 | S10 |
+| RF11 | Relatórios | 003, 004, 008, 009 | T09 (isolamento), T10, T11, T12, T13, T28 | S10 (spec 009, planejada) |
 | RI01 | Frontend | 004, 008, 010 | T33, T34, T35 (e os fluxos via API, T13) | S12, S13, S14 |
 | RN01 | Inscrições | 007 | T08 | S2 |
 | RN02, RN03 | Inscrições, Pagamentos | 005 | T04, T06, T07 | S4, S5 |

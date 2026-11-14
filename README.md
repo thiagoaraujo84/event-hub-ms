@@ -17,6 +17,12 @@ Em caso de divergência entre documentos, o PRD define *o quê* o sistema faz e 
 
 ## Serviços
 
+**S10 em preparação:** a spec de indicadores do organizador está em
+[specs/009-organizer-reports/spec.md](specs/009-organizer-reports/spec.md), com plano,
+modelo de projeções e tarefas. O contrato proposto é
+[contracts/http/reports.openapi.yaml](contracts/http/reports.openapi.yaml).
+O serviço, a API e a tela de Relatórios serão implementados a partir desse plano.
+
 **Segundo incremento da S6 em desenvolvimento:** na branch
 `feature/007-waitlist-cancellation-notifications`, os avisos simulados abrangem
 também entrada na lista de espera (`created` com `WAITLISTED`) e cancelamento.

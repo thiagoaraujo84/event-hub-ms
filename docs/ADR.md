@@ -354,6 +354,12 @@ Todo evento usa um **envelope JSON**:
 | Pagamento | `paymentId` | Pagamentos |
 
 Relatórios guarda o **último estado por inscrição** e calcula os indicadores por agregação em consulta, sem contadores incrementais, que seriam corrompidos por eventos fora de ordem.
+
+O planejamento da S10 em `specs/009-organizer-reports/` propõe uma projeção de
+pagamento separada por paymentId e versão própria, relacionada à inscrição por
+registrationId. Propõe também informar o início da coleta e a cobertura dos
+indicadores no contrato HTTP, com valores null para integrações ainda pendentes.
+Essas definições estão em preparação para o primeiro código de Relatórios.
 - O catálogo de eventos e seus payloads é mantido no PRD §9.
 - O contrato executável de cada tipo de evento é um **JSON Schema** em `contracts/events/<type>.json` (por exemplo, `registration.confirmed.v1.json`). Produtores e consumidores, em Java e em Python, DEVEM validar seus payloads contra o mesmo arquivo nos testes. Não há geração de código a partir dos schemas.
 - **Contratos HTTP.** As APIs expostas pelo Gateway são descritas em OpenAPI 3.1 em `contracts/http/<serviço>.openapi.yaml` (primeiro: `core.openapi.yaml`, do Núcleo), com erros RFC 9457 (Problem Details) e `errors[{field, message}]` em validação. O produtor valida suas respostas e o consumidor valida o que recebe contra o mesmo arquivo nos testes. O frontend gera seus tipos TypeScript a partir do contrato (`openapi-typescript`) e confere no CI que estão atualizados.
