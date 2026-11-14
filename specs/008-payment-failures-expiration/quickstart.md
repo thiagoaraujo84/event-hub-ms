@@ -45,6 +45,8 @@ Resultado esperado: `V5` (`expiration`) em `registrations` e `V2` (`failures`) e
 2. **Recusa e vencimento (T06):** C se inscreve em outra atividade paga; com `CHARGE_CREATED`, `POST /__stub/payments/{id}/events/PAYMENT_CREDIT_CARD_CAPTURE_REFUSED` → em até 30 s pagamento `REJECTED` com `reason = REFUSED` e sem link, inscrição `PAYMENT_REJECTED`, vaga de volta, cobrança removida. Com D e `PAYMENT_OVERDUE` → `EXPIRED`/`EXPIRED`.
 3. **Provedor fora (T17):** `docker compose stop asaas-stub`; E se inscreve → `PENDING_PAYMENT`; em até 3 min (tentativas de 5 s, 30 s e 2 min) pagamento `FAILED` com `reason = PROVIDER_UNAVAILABLE`, inscrição `PAYMENT_REJECTED`, vaga liberada, `payments.registrations.dlq` vazia. `docker compose start asaas-stub` no fim.
 
+Ao religar o stub, o roteiro apaga `asaas_customer` no banco de Pagamentos: o stub perdeu os clientes em memória e, sem isso, Pagamentos reaproveitaria os do banco e a rodada seguinte não os acharia no stub. Vindo de um `.env` apontado ao Sandbox, apague a tabela antes da primeira rodada (os ids do Sandbox não existem no stub).
+
 A aprovação tardia não entra no roteiro: o stub, como o Asaas, não deixa pagar uma cobrança removida. Ela fica provada nos testes de integração (`WebhookLateApprovalIT`, `PaymentApprovalIT`), com o estado da cobrança ajustado no stub.
 
 A recuperação antes do fim das tentativas, o Keycloak fora, o cadastro incompleto, a corrida entre os desfechos, a remoção recusada de cobrança paga e o prazo em São Paulo ficam nos testes de integração, com relógio e stub controlados.

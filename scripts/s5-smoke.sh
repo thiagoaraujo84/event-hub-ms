@@ -96,9 +96,9 @@ check "cobrança de A removida no stub" true "$(charge_of "$RA" | jq -r '.[0].de
 check "cancelar EXPIRED: 409" 409 "$(code -X POST "$BASE/api/registrations/$RA/cancel" -H "$(auth "$PA")")"
 logs=$(docker compose logs --no-color registrations payments 2>/dev/null)
 check "correlationId na expiração (Inscrições)" yes \
-  "$(grep -F "$CORR" <<<"$logs" | grep -F 'Inscrição expirada' | grep -q '"service":"registrations"' && echo yes || echo no)"
+  "$(grep -F "$CORR" <<<"$logs" | grep -F 'Inscrição expirada' | grep '"service":"registrations"' >/dev/null && echo yes || echo no)"
 check "correlationId no cancelamento da cobrança (Pagamentos)" yes \
-  "$(grep -F "$CORR" <<<"$logs" | grep -F 'Pagamento cancelado' | grep -q '"service":"payments"' && echo yes || echo no)"
+  "$(grep -F "$CORR" <<<"$logs" | grep -F 'Pagamento cancelado' | grep '"service":"payments"' >/dev/null && echo yes || echo no)"
 
 echo "2) recusa e vencimento pelo webhook (T06)"
 RC=$(reg "$PC" "$D")
@@ -132,6 +132,8 @@ check "vaga liberada" 0 "$(reserved "$D")"
 check "DLQ de Pagamentos vazia" 0 "$(dlq_size)"
 docker compose start asaas-stub >/dev/null 2>&1
 wait_for "stub de volta" 60 200 code "$STUB/__stub/state"
+# o stub perdeu os clientes (estado em memória); Pagamentos os reaproveitaria do banco e o roteiro da S4 não os acharia
+docker compose exec -T postgres psql -U payments -d payments -q -c "delete from asaas_customer"
 
 [ "$fails" -eq 0 ] || { echo "$fails falha(s)"; exit 1; }
 echo "S5 OK"
