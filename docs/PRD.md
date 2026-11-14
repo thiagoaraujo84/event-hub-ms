@@ -70,7 +70,7 @@ Os papéis são realm roles do Keycloak (ADR-004).
 - O Gateway valida o JWT; cada serviço DEVE validá-lo novamente e aplicar a autorização de negócio. Cabeçalhos de identidade enviados pelo cliente NÃO DEVEM ser confiados.
 - O identificador do usuário é o claim `sub`. Papéis gerais vêm do token; o vínculo organizador↔organização é dado do **Núcleo** (`organization_member`) e é replicado por evento para os serviços que precisam autorizar organizadores (Inscrições e Relatórios; §9).
 - A rota do webhook do Asaas é a única rota pública que **não** exige JWT; ela é autenticada pelo token de webhook (§16).
-- O realm do Keycloak é versionado como JSON, com usuários de seed para cada papel, sem credenciais reais, e configurado para usar o **e-mail como login** (username). Os usuários de seed têm `id` (o `sub`) fixo, para que o seed do Núcleo vincule o organizador a uma organização: `participant@eventhub.local` = `00000000-0000-4000-8000-000000000001`, `organizer@eventhub.local` = `00000000-0000-4000-8000-000000000002`, `admin@eventhub.local` = `00000000-0000-4000-8000-000000000003`. Um segundo organizador, `organizer2@eventhub.local` = `00000000-0000-4000-8000-000000000004`, é membro da organização "Outra Organização" (`10000000-0000-4000-8000-000000000002`), para provar o isolamento entre organizações (T12). O seed do Núcleo cria a organização "Organização Demo" (`10000000-0000-4000-8000-000000000001`) com o organizador de seed como membro.
+- O realm do Keycloak é versionado como JSON, com usuários de seed para cada papel, sem credenciais reais, e configurado para usar o **e-mail como login** (username). Os usuários de seed têm `id` (o `sub`) fixo, para que o seed do Núcleo vincule o organizador a uma organização: `participant@eventhub.local` = `00000000-0000-4000-8000-000000000001`, `organizer@eventhub.local` = `00000000-0000-4000-8000-000000000002`, `admin@eventhub.local` = `00000000-0000-4000-8000-000000000003`. Um segundo organizador, `organizer2@eventhub.local` = `00000000-0000-4000-8000-000000000004`, é membro da organização "Outra Organização" (`10000000-0000-4000-8000-000000000002`), para provar o isolamento entre organizações (T12). Um segundo participante, `participant2@eventhub.local` = `00000000-0000-4000-8000-000000000005`, permite ao T34 lotar uma atividade e provar o isolamento entre participantes (S13). O seed do Núcleo cria a organização "Organização Demo" (`10000000-0000-4000-8000-000000000001`) com o organizador de seed como membro.
 - Notificações usa um cliente confidencial com service account (client credentials) e a role `view-users`, para resolver o e-mail por `sub`. O segredo vem de variável de ambiente.
 - O perfil do usuário no Keycloak (User Profile) tem como atributos obrigatórios no cadastro: nome, CPF/CNPJ e endereço. Pagamentos usa um cliente confidencial próprio, também com service account e role `view-users`, para ler esses dados por `sub` no momento de criar a cobrança. O segredo vem de variável de ambiente. Cada serviço usa credenciais distintas, e a role NÃO DEVE conceder escrita.
 - Pagamentos NÃO DEVE persistir nome, CPF/CNPJ nem endereço: guarda somente o vínculo `participantId` → identificador do cliente no Asaas.
@@ -369,7 +369,7 @@ Inscrições e Certificados mantêm réplicas locais construídas por estes even
 
 ### 9.1 Contratos HTTP
 
-As operações HTTP expostas pelo Gateway são descritas em OpenAPI 3.1 em `contracts/http/` (ADR-008), com erros no formato RFC 9457 (Problem Details, `application/problem+json`) e, em erros de validação, a lista `errors[{field, message}]`. Os nomes de campos seguem o catálogo acima. O primeiro contrato é `contracts/http/core.openapi.yaml` (Núcleo: organizações do usuário, eventos e atividades do organizador), validado nos testes do consumidor (UI, S12) e do produtor (Núcleo, S1).
+As operações HTTP expostas pelo Gateway são descritas em OpenAPI 3.1 em `contracts/http/` (ADR-008), com erros no formato RFC 9457 (Problem Details, `application/problem+json`) e, em erros de validação, a lista `errors[{field, message}]`. Os nomes de campos seguem o catálogo acima. O primeiro contrato é `contracts/http/core.openapi.yaml` (Núcleo: organizações do usuário, eventos e atividades do organizador), validado nos testes do consumidor (UI, S12) e do produtor (Núcleo, S1). A UI consome também `contracts/http/registrations.openapi.yaml` (Inscrições: disponibilidade, inscrição e consulta das próprias inscrições), validado nos testes do consumidor (UI, S13) e do produtor (Inscrições, S2 a S4).
 
 ## 10. Requisitos de qualidade
 
@@ -539,9 +539,9 @@ Os testes automatizados de pagamento usam um **stub do Asaas** que dispara o web
 | RF01 | Keycloak, Gateway, todos | 004 | T11, T12, T25 | S1, S11 |
 | RF02 | Núcleo | 001, 004, 008 | T12, T33 | S1, S7, S12 |
 | RF03 | Núcleo, Inscrições (capacidade) | 001, 007, 008, 009 | T01, T27, T30, T33 | S1, S2, S7, S12 |
-| RF04 | Núcleo, Inscrições (disponibilidade) | 001, 009 | T01 | S1, S2 |
-| RF05 | Inscrições | 005, 007 | T02, T16 | S2, S3 |
-| RF06 | Inscrições | 007, 009 | T08, T18, T27 | S2, S3, S4 |
+| RF04 | Núcleo, Inscrições (disponibilidade) | 001, 009 | T01, T34 | S1, S2, S13 |
+| RF05 | Inscrições | 005, 007 | T02, T16, T34 | S2, S3, S13 |
+| RF06 | Inscrições | 007, 009 | T08, T18, T27, T34 | S2, S3, S4, S13 |
 | RF07 | Inscrições, Pagamentos, Keycloak | 004, 005, 006 | T03–T07, T15, T17, T22, T23, T25, T26, T31 | S4, S5 |
 | RF08 | Notificações, Keycloak | 003, 004, 008 | T09, T10, T24 | S6 (parcial: specs 006 e 007; pagamentos e demais avisos pendentes) |
 | RF09 | Inscrições | 009 | T19 | S8 |

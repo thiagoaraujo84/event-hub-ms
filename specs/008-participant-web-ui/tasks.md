@@ -151,10 +151,10 @@ description: "Tarefas da S13 — Interface web B: jornada do participante"
 
 ## Phase 7: Polish & Cross-Cutting Concerns
 
-- [ ] T037 [P] Atualizar `docs/PRD.md`: §5.2, com `participant2@eventhub.local` = `00000000-0000-4000-8000-000000000005` na lista de usuários de seed; §9.1, dizendo que a UI consome também `contracts/http/registrations.openapi.yaml`, validado no teste do consumidor (S13); §15, acrescentando T34 e S13 às linhas RF04, RF05 e RF06 (constituição, Fluxo de Desenvolvimento).
-- [ ] T038 [P] Atualizar `README.md`: incluir `participant2@eventhub.local` na lista de usuários de seed e mencionar o T34 junto do T33 no parágrafo dos testes de ponta a ponta, com o lembrete de `docker compose down -v` para reimportar o realm.
-- [ ] T039 [P] Atualizar `CLAUDE.md` ("Estado do repositório"): a S13 também está implementada no `frontend/` (jornada do participante); `npm run gen:types` gera os tipos dos dois contratos.
-- [ ] T040 Rodar em `frontend/`: `npm run check:types`, `npm run lint`, `npm test`, `npm run build && npm run check:no-mock`; corrigir na causa raiz o que falhar.
+- [X] T037 [P] Atualizar `docs/PRD.md`: §5.2, com `participant2@eventhub.local` = `00000000-0000-4000-8000-000000000005` na lista de usuários de seed; §9.1, dizendo que a UI consome também `contracts/http/registrations.openapi.yaml`, validado no teste do consumidor (S13); §15, acrescentando T34 e S13 às linhas RF04, RF05 e RF06 (constituição, Fluxo de Desenvolvimento).
+- [X] T038 [P] Atualizar `README.md`: incluir `participant2@eventhub.local` na lista de usuários de seed e mencionar o T34 junto do T33 no parágrafo dos testes de ponta a ponta, com o lembrete de `docker compose down -v` para reimportar o realm.
+- [X] T039 [P] Atualizar `CLAUDE.md` ("Estado do repositório"): a S13 também está implementada no `frontend/` (jornada do participante); `npm run gen:types` gera os tipos dos dois contratos.
+- [X] T040 Rodar em `frontend/`: `npm run check:types`, `npm run lint`, `npm test`, `npm run build && npm run check:no-mock`; corrigir na causa raiz o que falhar.
 - [ ] T041 Rodar o aceite do quickstart §3: `docker compose down -v && docker compose up -d --build --wait` e `npm run test:e2e:integrated` (T33, T34 e os demais E2E da S12) três vezes seguidas, todas verdes (SC-001); registrar o resultado no PR.
 - [ ] T042 Rodar `scripts/check-secrets.sh` e conferir que nenhum segredo nem dado pessoal foi adicionado (o realm usa `${SEED_USER_PASSWORD}`, SC-006 da S12); checar manualmente a tela em 360 px de largura.
 
