@@ -25,7 +25,7 @@ body() { curl -s "$@"; }
 iso() { jq -nr "now+$1|todate"; }
 wait_for() { # descrição segundos esperado comando...: repete o comando até obter o esperado
   local desc="$1" secs="$2" want="$3" got=""; shift 3
-  for _ in $(seq 1 "$secs"); do got=$("$@"); [ "$got" = "$want" ] && break; sleep 1; done
+  for _ in $(seq 1 "$secs"); do got=$("$@" || true); [ "$got" = "$want" ] && break; sleep 1; done
   check "$desc" "$want" "$got"
 }
 
