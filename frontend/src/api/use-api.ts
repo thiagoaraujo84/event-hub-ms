@@ -6,11 +6,12 @@ import { currentLocation } from "@/auth/oidc-config";
 import { createApiFetch, type ApiFetch } from "./api-fetch";
 import { createCoreApi, type CoreApi } from "./core";
 import { UnauthorizedError } from "./errors";
+import { createReportsApi, type ReportsApi } from "./reports";
 
 type AuthRef = { readonly current: AuthContextProps };
 
 /** Cliente estável: a sessão é lida da ref só quando uma chamada acontece, nunca no render. */
-function createSessionApi(authRef: AuthRef): CoreApi {
+function createSessionApi(authRef: AuthRef): CoreApi & ReportsApi {
   // Token renovado vale até o contexto refletir a nova sessão.
   const renewed: { from?: string; to?: string } = {};
   const fetcher = createApiFetch({
@@ -35,7 +36,7 @@ function createSessionApi(authRef: AuthRef): CoreApi {
       throw error;
     }
   };
-  return createCoreApi(withLogin);
+  return { ...createCoreApi(withLogin), ...createReportsApi(withLogin) };
 }
 
 /**
@@ -43,7 +44,7 @@ function createSessionApi(authRef: AuthRef): CoreApi {
  * se ela falhar, login de novo voltando à mesma rota (FR-005). Os formulários
  * não perdem dados porque o rascunho já está salvo (useFormDraft).
  */
-export function useApi(): CoreApi {
+export function useApi(): CoreApi & ReportsApi {
   const auth = useAuth();
   const authRef = useRef(auth);
   useLayoutEffect(() => {

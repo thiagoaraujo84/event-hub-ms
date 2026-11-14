@@ -1,4 +1,5 @@
 import type { paths } from "./core.schema";
+import type { paths as ReportPaths } from "./reports.schema";
 import {
   ForbiddenError,
   NetworkError,
@@ -24,20 +25,27 @@ export interface ApiFetchOptions {
 export interface RequestOptions {
   params?: Record<string, string>;
   body?: unknown;
+  query?: Record<string, string | number>;
 }
 
 export type ApiFetch = <T>(
   method: Method,
-  path: keyof paths,
+  path: keyof paths | keyof ReportPaths,
   options?: RequestOptions,
 ) => Promise<T>;
 
-function buildUrl(path: string, params: Record<string, string> = {}): string {
+function buildUrl(
+  path: string,
+  params: Record<string, string> = {},
+  query: Record<string, string | number> = {},
+): string {
   const filled = path.replace(/\{(\w+)\}/g, (_, name: string) => {
     if (!(name in params)) throw new Error(`Parâmetro ausente: ${name}`);
     return encodeURIComponent(params[name]);
   });
-  return new URL(`/api${filled}`, window.location.origin).toString();
+  const url = new URL(`/api${filled}`, window.location.origin);
+  for (const [key, value] of Object.entries(query)) url.searchParams.set(key, String(value));
+  return url.toString();
 }
 
 async function readProblem(response: Response): Promise<Partial<Problem> | undefined> {
@@ -85,10 +93,10 @@ export function createApiFetch({ getAccessToken, renew }: ApiFetchOptions): ApiF
 
   return async function apiFetch<T>(
     method: Method,
-    path: keyof paths,
+    path: keyof paths | keyof ReportPaths,
     options: RequestOptions = {},
   ) {
-    const url = buildUrl(path, options.params);
+    const url = buildUrl(path, options.params, options.query);
     let response = await send(url, method, options.body, getAccessToken());
 
     if (response.status === 401) {
