@@ -1,5 +1,5 @@
 import { expect, type Page } from "@playwright/test";
-import { matchPath, validateResponse } from "../contract/validator";
+import { matchPath, validateResponse, validateStatus } from "../contract/validator";
 
 export const USERS = {
   organizer: "organizer@eventhub.local",
@@ -11,6 +11,8 @@ export const USERS = {
 /**
  * Valida toda resposta /api/* da página contra o contrato do serviço que a serve (roteamento do
  * Gateway: Inscrições ou Núcleo). Os erros vão para `errors`; o teste os confere no fim.
+ * Se a página navegou antes de o corpo ser lido (o navegador o descarta), confere só a operação
+ * e o status: não há corpo a validar, e isso não é divergência de contrato.
  */
 export function watchContract(page: Page, errors: string[]) {
   page.on("response", async (response) => {
@@ -21,7 +23,14 @@ export function watchContract(page: Page, errors: string[]) {
     const method = response.request().method();
     try {
       if (!match) throw new Error(`${method} ${url.pathname} não existe nos contratos`);
-      const text = await response.text();
+      let text: string;
+      try {
+        text = await response.text();
+      } catch (e) {
+        if (!/navigated away|No resource with given identifier/.test((e as Error).message)) throw e;
+        validateStatus(method, match.template, response.status(), match.contract);
+        return;
+      }
       validateResponse(
         method,
         match.template,
@@ -87,7 +96,8 @@ function password(): string {
 
 /** Preenche a tela de login do Keycloak (realm eventhub). */
 export async function keycloakLogin(page: Page, username: string, pass = password()) {
-  await expect(page).toHaveURL(/\/auth\/realms\/eventhub\//);
+  // Com o stack recém-criado, a primeira página do Keycloak pode levar mais de 5 s (aquecimento).
+  await expect(page).toHaveURL(/\/auth\/realms\/eventhub\//, { timeout: 20_000 });
   await page.locator("#username").fill(username);
   await page.locator("#password").fill(pass);
   await page.locator("#kc-login").click();

@@ -70,6 +70,23 @@ export function hasOperation(
 }
 
 /**
+ * Só o status: para respostas cujo corpo o navegador já descartou (a página navegou antes de o
+ * teste lê-lo). Lança se a operação não existir ou se o status não for declarado.
+ */
+export function validateStatus(
+  method: string,
+  template: string,
+  status: number,
+  name: ContractName = "core",
+): void {
+  const operation = contracts[name].paths[template]?.[method.toLowerCase()];
+  if (!operation)
+    throw new Error(`${method.toUpperCase()} ${template} não existe no contrato ${name}`);
+  if (!operation.responses[String(status)])
+    throw new Error(`${method.toUpperCase()} ${template} não declara o status ${status}`);
+}
+
+/**
  * Lança se o status não for declarado para a operação ou se o corpo não seguir o schema.
  * `template` é o caminho do contrato (ex. "/events/{eventId}"), sem o prefixo /api.
  */

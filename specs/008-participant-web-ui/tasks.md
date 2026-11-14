@@ -103,7 +103,7 @@ description: "Tarefas da S13 — Interface web B: jornada do participante"
 
 ### Aceite (T34, parte 1)
 
-- [ ] T028 [US2] Criar `frontend/tests/e2e/t34.spec.ts` (só `integrated`: `test.skip(info.project.name !== "integrated")`), usando `watchContract` em todas as páginas e falhando no fim se houver erro de contrato. Preparação pela API como `organizer@` (`apiAs`, R11): criar e publicar um evento futuro na "Organização Demo" (`10000000-0000-4000-8000-000000000001`) e as atividades A "Gratuita" (`price "0.00"`, `capacity 5`, `waitlistEnabled false`), B "Lotada" (`"0.00"`, `1`, `false`), C "Com fila" (`"0.00"`, `1`, `true`) e D "Paga" (`"25.00"`, `5`, `false`), todas com `registrationOpensAt` no passado e `registrationClosesAt` antes de `startsAt`, títulos com `Date.now()`; publicar as quatro; `waitAvailability` nas quatro. Como `participant2@` pela UI: inscrever-se em B → "Confirmada". Como `participant@` pela UI: a programação lista o evento; em `/event`, A mostra "5 de 5 vagas livres", "Inscrever-se" → "Confirmar inscrição" → "Confirmada" e "4 de 5 vagas livres"; B mostra "Lotada" sem botão; D mostra "R$ 25,00" sem botão. Como `organizer@`: `/event` sem nenhum botão "Inscrever-se". Ver falhar antes de T020–T026 e passar depois.
+- [X] T028 [US2] Criar `frontend/tests/e2e/t34.spec.ts` (só `integrated`: `test.skip(info.project.name !== "integrated")`), usando `watchContract` em todas as páginas e falhando no fim se houver erro de contrato. Preparação pela API como `organizer@` (`apiAs`, R11): criar e publicar um evento futuro na "Organização Demo" (`10000000-0000-4000-8000-000000000001`) e as atividades A "Gratuita" (`price "0.00"`, `capacity 5`, `waitlistEnabled false`), B "Lotada" (`"0.00"`, `1`, `false`), C "Com fila" (`"0.00"`, `1`, `true`) e D "Paga" (`"25.00"`, `5`, `false`), todas com `registrationOpensAt` no passado e `registrationClosesAt` antes de `startsAt`, títulos com `Date.now()`; publicar as quatro; `waitAvailability` nas quatro. Como `participant2@` pela UI: inscrever-se em B → "Confirmada". Como `participant@` pela UI: a programação lista o evento; em `/event`, A mostra "5 de 5 vagas livres", "Inscrever-se" → "Confirmar inscrição" → "Confirmada" e "4 de 5 vagas livres"; B mostra "Lotada" sem botão; D mostra "R$ 25,00" sem botão. Como `organizer@`: `/event` sem nenhum botão "Inscrever-se". Ver falhar antes de T020–T026 e passar depois.
 
 **Checkpoint**: T34 parte 1 verde no stack real.
 
@@ -124,7 +124,7 @@ description: "Tarefas da S13 — Interface web B: jornada do participante"
 
 - [X] T031 [US4] Criar `frontend/src/components/MyRegistrations.tsx` e `frontend/src/app/registrations/page.tsx` (envolvida em `RequireRole role="PARTICIPANT"`): carrega em paralelo `registrations.listMyRegistrations()`, `core.listPublishedActivities()` e `core.listPublishedEvents()` e junta por `activityId`/`eventId` (R8); mantém a ordem do contrato. Faz T029 passar.
 - [X] T032 [US4] Em `frontend/src/components/Header.tsx`, acrescentar o link "Minhas inscrições" (`/registrations`) quando `hasRole(token, "PARTICIPANT")` (FR-014). Faz T030 passar.
-- [ ] T033 [US4] Estender `frontend/tests/e2e/t34.spec.ts`: como `participant@`, "Minhas inscrições" mostra A "Confirmada" e não mostra B; como `participant2@`, mostra B "Confirmada" e não mostra A (SC-006); como `organizer@`, o cabeçalho não tem "Minhas inscrições".
+- [X] T033 [US4] Estender `frontend/tests/e2e/t34.spec.ts`: como `participant@`, "Minhas inscrições" mostra A "Confirmada" e não mostra B; como `participant2@`, mostra B "Confirmada" e não mostra A (SC-006); como `organizer@`, o cabeçalho não tem "Minhas inscrições".
 
 **Checkpoint**: T34 com US1, US2 e US4 verde no stack real; isso já cumpre o aceite do PRD para T34.
 
@@ -143,7 +143,7 @@ description: "Tarefas da S13 — Interface web B: jornada do participante"
 ### Implementação
 
 - [X] T035 [US3] Em `frontend/src/components/ActivityCard.tsx`, quando `participationView.action === "waitlist"`, renderizar `RegisterDialog mode="waitlist"` com o mesmo fluxo de `onRegistered`/`onRefresh` da US2. Faz T034 passar.
-- [ ] T036 [US3] Estender `frontend/tests/e2e/t34.spec.ts`: `participant2@` inscreve-se em C pela UI; `participant@` vê C "Lotada — lista de espera aberta", entra na fila → "Na lista de espera", e "Minhas inscrições" lista C "Na lista de espera"; em seguida, `participant2@` cancela a inscrição de C pela API (`POST /api/registrations/{id}/cancel` via `apiAs`) e `participant@`, ao recarregar `/event`, vê C "Confirmada".
+- [X] T036 [US3] Estender `frontend/tests/e2e/t34.spec.ts`: `participant2@` inscreve-se em C pela UI; `participant@` vê C "Lotada — lista de espera aberta", entra na fila → "Na lista de espera", e "Minhas inscrições" lista C "Na lista de espera"; em seguida, `participant2@` cancela a inscrição de C pela API (`POST /api/registrations/{id}/cancel` via `apiAs`) e `participant@`, ao recarregar `/event`, vê C "Confirmada".
 
 **Checkpoint**: T34 completo verde no stack real.
 
@@ -155,8 +155,8 @@ description: "Tarefas da S13 — Interface web B: jornada do participante"
 - [X] T038 [P] Atualizar `README.md`: incluir `participant2@eventhub.local` na lista de usuários de seed e mencionar o T34 junto do T33 no parágrafo dos testes de ponta a ponta, com o lembrete de `docker compose down -v` para reimportar o realm.
 - [X] T039 [P] Atualizar `CLAUDE.md` ("Estado do repositório"): a S13 também está implementada no `frontend/` (jornada do participante); `npm run gen:types` gera os tipos dos dois contratos.
 - [X] T040 Rodar em `frontend/`: `npm run check:types`, `npm run lint`, `npm test`, `npm run build && npm run check:no-mock`; corrigir na causa raiz o que falhar.
-- [ ] T041 Rodar o aceite do quickstart §3: `docker compose down -v && docker compose up -d --build --wait` e `npm run test:e2e:integrated` (T33, T34 e os demais E2E da S12) três vezes seguidas, todas verdes (SC-001); registrar o resultado no PR.
-- [ ] T042 Rodar `scripts/check-secrets.sh` e conferir que nenhum segredo nem dado pessoal foi adicionado (o realm usa `${SEED_USER_PASSWORD}`, SC-006 da S12); checar manualmente a tela em 360 px de largura.
+- [X] T041 Rodar o aceite do quickstart §3: `docker compose down -v && docker compose up -d --build --wait` e `npm run test:e2e:integrated` (T33, T34 e os demais E2E da S12) três vezes seguidas, todas verdes (SC-001); registrar o resultado no PR.
+- [X] T042 Rodar `scripts/check-secrets.sh` e conferir que nenhum segredo nem dado pessoal foi adicionado (o realm usa `${SEED_USER_PASSWORD}`, SC-006 da S12); checar manualmente a tela em 360 px de largura.
 
 ---
 
