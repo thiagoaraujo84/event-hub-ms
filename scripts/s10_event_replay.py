@@ -9,9 +9,10 @@ from uuid import uuid4
 
 import aio_pika
 import httpx
-from eventhub_reports.messaging import QUEUE, RETRY_EXCHANGE, Worker
 from sqlalchemy import URL, text
 from sqlalchemy.ext.asyncio import create_async_engine
+
+from eventhub_reports.messaging import QUEUE, RETRY_EXCHANGE, Worker
 
 
 async def connect(env):
@@ -54,9 +55,7 @@ async def replay_payment_first(env, env_file, compose, registration, on_orphan):
     records = []
     try:
         async with await connect(env) as connection:
-            channel = await connection.channel(
-                publisher_confirms=True, on_return_raises=True
-            )
+            channel = await connection.channel(publisher_confirms=True, on_return_raises=True)
             source = await channel.get_queue(QUEUE)
             stage = await channel.declare_queue(stage_name, durable=True)
             await stage.bind(RETRY_EXCHANGE, stage_name)
@@ -112,8 +111,7 @@ async def replay_payment_first(env, env_file, compose, registration, on_orphan):
                     message
                     for message in records
                     if json.loads(message.body)["type"] == "payment.approved.v1"
-                    and json.loads(message.body)["payload"]["registrationId"]
-                    == registration["id"]
+                    and json.loads(message.body)["payload"]["registrationId"] == registration["id"]
                 )
                 await transfer(channel, approved, QUEUE, 0)
                 await approved.ack()
@@ -159,15 +157,13 @@ async def replay_payment_first(env, env_file, compose, registration, on_orphan):
                 }
                 for incoming in sorted(
                     records,
-                    key=lambda message: priority.get(
-                        json.loads(message.body)["type"], 3
-                    ),
+                    key=lambda message: priority.get(json.loads(message.body)["type"], 3),
                 ):
                     if not incoming.processed:
                         await transfer(channel, incoming, QUEUE, 0)
                         await incoming.ack()
             finally:
-                # On failure, restore held deliveries after confirmed publication. The durable stage is retained.
+                # Restore held deliveries after confirmed publication, retaining the durable stage.
                 for incoming in records:
                     if not incoming.processed:
                         await transfer(channel, incoming, QUEUE, 0)
@@ -188,9 +184,7 @@ async def replay_duplicates(env, records):
     expected_acks = before.get("message_stats", {}).get("ack", 0) + 2 * len(records)
     transfer = Worker(SimpleNamespace(publish_timeout=5), None, None).transfer
     async with await connect(env) as connection:
-        channel = await connection.channel(
-            publisher_confirms=True, on_return_raises=True
-        )
+        channel = await connection.channel(publisher_confirms=True, on_return_raises=True)
         for incoming in records:
             for _ in range(2):
                 await transfer(channel, incoming, QUEUE, 0)

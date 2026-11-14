@@ -15,9 +15,7 @@ import httpx
 
 
 def run(env_file: Path, recovery_project=None, reorder=False):
-    loop_factory = (
-        asyncio.SelectorEventLoop if sys.platform == "win32" else asyncio.new_event_loop
-    )
+    loop_factory = asyncio.SelectorEventLoop if sys.platform == "win32" else asyncio.new_event_loop
     if reorder and not recovery_project:
         raise ValueError("Reordering requires the isolated recovery project")
     if recovery_project and recovery_project != "eventhub-reports-acceptance":
@@ -42,9 +40,7 @@ def run(env_file: Path, recovery_project=None, reorder=False):
                 **kwargs,
             )
             if response.status_code != expected:
-                raise RuntimeError(
-                    f"HTTP_{response.status_code}: {method} {path.split('?')[0]}"
-                )
+                raise RuntimeError(f"HTTP_{response.status_code}: {method} {path.split('?')[0]}")
             return response.json() if response.content else None
 
         admin = request(
@@ -132,7 +128,10 @@ def run(env_file: Path, recovery_project=None, reorder=False):
         participant = token("participant@eventhub.local")
         second = token(second_user)
         now = datetime.now(UTC)
-        instant = lambda seconds: (now + timedelta(seconds=seconds)).isoformat()
+
+        def instant(seconds):
+            return (now + timedelta(seconds=seconds)).isoformat()
+
         organization = "10000000-0000-4000-8000-000000000001"
         event = request(
             "POST",
@@ -223,9 +222,7 @@ def run(env_file: Path, recovery_project=None, reorder=False):
         poll(
             "confirmação e fila no relatório",
             report,
-            lambda value: (
-                value and value["registrations"]["byStatus"]["WAITLISTED"] == 1
-            ),
+            lambda value: value and value["registrations"]["byStatus"]["WAITLISTED"] == 1,
         )
         request("POST", f"/api/registrations/{first['id']}/cancel", participant)
         poll(
@@ -242,9 +239,7 @@ def run(env_file: Path, recovery_project=None, reorder=False):
         poll(
             "reserva paga no relatório",
             report,
-            lambda value: (
-                value and value["registrations"]["byStatus"]["PENDING_PAYMENT"] == 1
-            ),
+            lambda value: value and value["registrations"]["byStatus"]["PENDING_PAYMENT"] == 1,
         )
 
         def settle_payment(registration):
@@ -269,9 +264,7 @@ def run(env_file: Path, recovery_project=None, reorder=False):
             stub = "http://localhost:" + env["ASAAS_STUB_PORT"]
             state = request("GET", stub + "/__stub/state")
             charge = next(
-                item
-                for item in state["payments"]
-                if item["externalReference"] == registration["id"]
+                item for item in state["payments"] if item["externalReference"] == registration["id"]
             )
             payment = request("POST", stub + f"/__stub/payments/{charge['id']}/pay")
             assert payment["webhookStatus"] == 200
@@ -340,17 +333,13 @@ def run(env_file: Path, recovery_project=None, reorder=False):
                 stderr=subprocess.DEVNULL,
             )
             try:
-                reordered_activity = activity(
-                    "Oficina com eventos reordenados", "10.00"
-                )
+                reordered_activity = activity("Oficina com eventos reordenados", "10.00")
                 reordered = register(reordered_activity, participant)
                 assert reordered["status"] == "PENDING_PAYMENT"
                 settle_payment(reordered)
                 poll(
                     "confirmação Java antes do replay",
-                    lambda: request(
-                        "GET", f"/api/registrations/{reordered['id']}", participant
-                    ),
+                    lambda: request("GET", f"/api/registrations/{reordered['id']}", participant),
                     lambda value: value["status"] == "CONFIRMED",
                 )
 
@@ -386,13 +375,11 @@ def run(env_file: Path, recovery_project=None, reorder=False):
             )
             asyncio.run(replay_duplicates(env, captured), loop_factory=loop_factory)
             repeated = report()
-            assert {
-                key: value for key, value in repeated.items() if key != "generatedAt"
-            } == {key: value for key, value in final.items() if key != "generatedAt"}
+            assert {key: value for key, value in repeated.items() if key != "generatedAt"} == {
+                key: value for key, value in final.items() if key != "generatedAt"
+            }
             final = repeated
-            print(
-                "OK duplicatas Java reconhecidas sem alterar métricas nem lastUpdatedAt"
-            )
+            print("OK duplicatas Java reconhecidas sem alterar métricas nem lastUpdatedAt")
         assert http.get(base + f"/api/reports/events/{event_id}").status_code == 401
         assert (
             http.get(
@@ -411,9 +398,7 @@ def run(env_file: Path, recovery_project=None, reorder=False):
             ],
             "report": final,
         }
-        output = env_file.parent / (
-            "s10-result-" + datetime.now().strftime("%Y%m%d-%H%M%S") + ".json"
-        )
+        output = env_file.parent / ("s10-result-" + datetime.now().strftime("%Y%m%d-%H%M%S") + ".json")
         output.write_text(json.dumps(result, indent=2), encoding="utf-8")
         print("OK relatório público, autenticação e totais")
         print("Resultado sanitizado: " + str(output))
