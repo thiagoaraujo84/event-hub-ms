@@ -13,7 +13,7 @@ function setup(auth: ReturnType<typeof fakeAuth>) {
   const wrapper = ({ children }: { children: ReactNode }) => (
     <AuthContext.Provider value={auth}>{children}</AuthContext.Provider>
   );
-  return renderHook(() => useApi(), { wrapper }).result.current;
+  return renderHook(() => useApi(), { wrapper }).result.current.core;
 }
 
 describe("useApi", () => {

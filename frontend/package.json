@@ -13,7 +13,7 @@
     "test:watch": "vitest",
     "test:e2e:mocked": "playwright test -c tests/e2e/playwright.config.ts --project=mocked",
     "test:e2e:integrated": "playwright test -c tests/e2e/playwright.config.ts --project=integrated",
-    "gen:types": "openapi-typescript ../contracts/http/core.openapi.yaml -o src/api/core.schema.d.ts",
+    "gen:types": "openapi-typescript ../contracts/http/core.openapi.yaml -o src/api/core.schema.d.ts && openapi-typescript ../contracts/http/registrations.openapi.yaml -o src/api/registrations.schema.d.ts",
     "check:types": "node scripts/check-types.mjs",
     "check:no-mock": "node scripts/check-no-mock.mjs"
   },

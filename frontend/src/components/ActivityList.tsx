@@ -14,7 +14,7 @@ import { StatusChip } from "./StatusChip";
 
 /** Atividades de um evento, com publicação por linha (FR-012, FR-014). */
 export function ActivityList({ event }: { event: Event }) {
-  const api = useApi();
+  const api = useApi().core;
   const { state, setState, reload } = useLoad(
     () => api.listEventActivities(event.eventId),
     [api, event.eventId],

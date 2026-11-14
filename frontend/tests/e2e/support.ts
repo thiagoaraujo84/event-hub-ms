@@ -1,10 +1,83 @@
 import { expect, type Page } from "@playwright/test";
+import { matchPath, validateResponse } from "../contract/validator";
 
 export const USERS = {
   organizer: "organizer@eventhub.local",
   participant: "participant@eventhub.local",
+  participant2: "participant2@eventhub.local",
   admin: "admin@eventhub.local",
 } as const;
+
+/**
+ * Valida toda resposta /api/* da página contra o contrato do serviço que a serve (roteamento do
+ * Gateway: Inscrições ou Núcleo). Os erros vão para `errors`; o teste os confere no fim.
+ */
+export function watchContract(page: Page, errors: string[]) {
+  page.on("response", async (response) => {
+    const url = new URL(response.url());
+    if (!url.pathname.startsWith("/api/")) return;
+    const concrete = url.pathname.slice(4);
+    const match = matchPath(concrete);
+    const method = response.request().method();
+    try {
+      if (!match) throw new Error(`${method} ${url.pathname} não existe nos contratos`);
+      const text = await response.text();
+      validateResponse(
+        method,
+        match.template,
+        response.status(),
+        text ? JSON.parse(text) : undefined,
+        match.contract,
+      );
+    } catch (e) {
+      errors.push((e as Error).message);
+    }
+  });
+}
+
+/**
+ * Chama a API pública de dentro da página, com o access token da sessão OIDC da pessoa logada
+ * (sessionStorage `oidc.user:*`). Prova que o fluxo é exercitável pela API (RI01) sem
+ * credencial administrativa nem cliente com direct grant (S13 research R11).
+ */
+export async function apiAs<T = unknown>(
+  page: Page,
+  method: "GET" | "POST" | "PUT",
+  path: string,
+  body?: unknown,
+  headers: Record<string, string> = {},
+): Promise<{ status: number; json: T }> {
+  return page.evaluate(
+    async ({ method, path, body, headers }) => {
+      const key = Object.keys(sessionStorage).find((k) => k.startsWith("oidc.user:"));
+      const token = key ? JSON.parse(sessionStorage.getItem(key)!).access_token : undefined;
+      if (!token) throw new Error("Sem sessão OIDC na página.");
+      const response = await fetch(`/api${path}`, {
+        method,
+        headers: {
+          Authorization: `Bearer ${token}`,
+          Accept: "application/json",
+          ...(body !== undefined && { "Content-Type": "application/json" }),
+          ...headers,
+        },
+        body: body === undefined ? undefined : JSON.stringify(body),
+      });
+      const text = await response.text();
+      return { status: response.status, json: text ? JSON.parse(text) : undefined };
+    },
+    { method, path, body, headers },
+  );
+}
+
+/** Espera a réplica de Inscrições conhecer a atividade (até 30 s, contrato de Inscrições). */
+export async function waitAvailability(page: Page, activityId: string, timeoutMs = 30_000) {
+  await expect
+    .poll(async () => (await apiAs(page, "GET", `/activities/${activityId}/availability`)).status, {
+      timeout: timeoutMs,
+      intervals: [500, 1000],
+    })
+    .toBe(200);
+}
 
 function password(): string {
   const value = process.env.SEED_USER_PASSWORD;

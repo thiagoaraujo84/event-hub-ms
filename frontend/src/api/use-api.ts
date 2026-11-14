@@ -5,12 +5,19 @@ import { useAuth, type AuthContextProps } from "react-oidc-context";
 import { currentLocation } from "@/auth/oidc-config";
 import { createApiFetch, type ApiFetch } from "./api-fetch";
 import { createCoreApi, type CoreApi } from "./core";
+import { createRegistrationsApi, type RegistrationsApi } from "./registrations";
 import { UnauthorizedError } from "./errors";
 
 type AuthRef = { readonly current: AuthContextProps };
 
+/** Clientes do Núcleo e de Inscrições sobre a mesma sessão (S13 research R2). */
+export interface SessionApi {
+  core: CoreApi;
+  registrations: RegistrationsApi;
+}
+
 /** Cliente estável: a sessão é lida da ref só quando uma chamada acontece, nunca no render. */
-function createSessionApi(authRef: AuthRef): CoreApi {
+function createSessionApi(authRef: AuthRef): SessionApi {
   // Token renovado vale até o contexto refletir a nova sessão.
   const renewed: { from?: string; to?: string } = {};
   const fetcher = createApiFetch({
@@ -35,15 +42,15 @@ function createSessionApi(authRef: AuthRef): CoreApi {
       throw error;
     }
   };
-  return createCoreApi(withLogin);
+  return { core: createCoreApi(withLogin), registrations: createRegistrationsApi(withLogin) };
 }
 
 /**
- * API do Núcleo ligada à sessão: token atual, renovação silenciosa em 401 e,
+ * APIs do Núcleo e de Inscrições ligadas à sessão: token atual, renovação silenciosa em 401 e,
  * se ela falhar, login de novo voltando à mesma rota (FR-005). Os formulários
  * não perdem dados porque o rascunho já está salvo (useFormDraft).
  */
-export function useApi(): CoreApi {
+export function useApi(): SessionApi {
   const auth = useAuth();
   const authRef = useRef(auth);
   useLayoutEffect(() => {

@@ -1,31 +1,36 @@
-// Falha se src/api/core.schema.d.ts não corresponder ao contrato atual (research R5, tasks T016).
+// Falha se os tipos gerados em src/api/ não corresponderem aos contratos atuais
+// (S12 research R5; S13 research R1): core.schema.d.ts e registrations.schema.d.ts.
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
+const PAIRS = [
+  ["../contracts/http/core.openapi.yaml", "src/api/core.schema.d.ts"],
+  ["../contracts/http/registrations.openapi.yaml", "src/api/registrations.schema.d.ts"],
+];
+
+const normalize = (s) => s.replace(/\r\n/g, "\n");
 const dir = mkdtempSync(join(tmpdir(), "eventhub-types-"));
-const out = join(dir, "core.schema.d.ts");
+let stale = false;
 try {
-  execFileSync(
-    process.execPath,
-    [
-      "node_modules/openapi-typescript/bin/cli.js",
-      "../contracts/http/core.openapi.yaml",
-      "-o",
-      out,
-    ],
-    { stdio: "ignore" },
-  );
-  const normalize = (s) => s.replace(/\r\n/g, "\n");
-  if (
-    normalize(readFileSync(out, "utf8")) !==
-    normalize(readFileSync("src/api/core.schema.d.ts", "utf8"))
-  ) {
-    console.error("src/api/core.schema.d.ts está desatualizado. Rode `npm run gen:types`.");
-    process.exit(1);
+  for (const [contract, generated] of PAIRS) {
+    const out = join(dir, "out.d.ts");
+    execFileSync(
+      process.execPath,
+      ["node_modules/openapi-typescript/bin/cli.js", contract, "-o", out],
+      { stdio: "ignore" },
+    );
+    if (normalize(readFileSync(out, "utf8")) !== normalize(readFileSync(generated, "utf8"))) {
+      console.error(
+        `${generated} está desatualizado em relação a ${contract}. Rode \`npm run gen:types\`.`,
+      );
+      stale = true;
+    } else {
+      console.log(`${generated} confere com ${contract}.`);
+    }
   }
-  console.log("Tipos do cliente conferem com contracts/http/core.openapi.yaml.");
 } finally {
   rmSync(dir, { recursive: true, force: true });
 }
+if (stale) process.exit(1);
