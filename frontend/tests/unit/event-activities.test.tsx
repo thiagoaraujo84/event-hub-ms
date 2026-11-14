@@ -172,3 +172,42 @@ describe("EventActivities — inscrição gratuita (US2)", () => {
     expect(c.queryByRole("button")).not.toBeInTheDocument();
   });
 });
+
+describe("EventActivities — lista de espera (US3)", () => {
+  it("gratuita lotada com fila oferece Entrar na lista de espera e mostra Na lista de espera", async () => {
+    const event = addEvent();
+    const a = addActivity(event, { title: "Minicurso", capacity: 1, waitlistEnabled: true });
+    addRegistration(a, SEED.participant2);
+    renderWithAuth(<EventActivities eventId={event.eventId} />, { token: participantToken() });
+    const c = within(await card("Minicurso"));
+    expect(await c.findByText("Lotada — lista de espera aberta")).toBeInTheDocument();
+    expect(c.queryByRole("button", { name: "Inscrever-se" })).not.toBeInTheDocument();
+    await userEvent.click(c.getByRole("button", { name: "Entrar na lista de espera" }));
+    expect(
+      await screen.findByRole("alertdialog", { name: /lista de espera de “Minicurso”/ }),
+    ).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Confirmar inscrição" }));
+    expect(await c.findByText("Na lista de espera")).toBeInTheDocument();
+    expect(db.registrations.find((r) => r.participantId === SEED.participant)?.status).toBe(
+      "WAITLISTED",
+    );
+  });
+
+  it("promovido aparece Confirmada ao recarregar a tela (FR-017)", async () => {
+    const event = addEvent();
+    const a = addActivity(event, { title: "Minicurso", capacity: 1, waitlistEnabled: true });
+    addRegistration(a, SEED.participant, "WAITLISTED");
+    const first = renderWithAuth(<EventActivities eventId={event.eventId} />, {
+      token: participantToken(),
+    });
+    expect(
+      await within(await card("Minicurso")).findByText("Na lista de espera"),
+    ).toBeInTheDocument();
+    first.unmount();
+
+    // A promoção é regra do backend (S3); o dublê não a implementa, então o teste a simula.
+    db.registrations.find((r) => r.participantId === SEED.participant)!.status = "CONFIRMED";
+    renderWithAuth(<EventActivities eventId={event.eventId} />, { token: participantToken() });
+    expect(await within(await card("Minicurso")).findByText("Confirmada")).toBeInTheDocument();
+  });
+});

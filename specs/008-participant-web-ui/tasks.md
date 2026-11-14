@@ -138,11 +138,11 @@ description: "Tarefas da S13 — Interface web B: jornada do participante"
 
 ### Testes primeiro
 
-- [ ] T034 [P] [US3] Estender `frontend/tests/unit/event-activities.test.tsx`: gratuita lotada com `waitlistEnabled` mostra "Lotada — lista de espera aberta" e o botão "Entrar na lista de espera" (não "Inscrever-se"); após confirmar, mostra "Na lista de espera"; inscrição `WAITLISTED` existente aparece "Confirmada" depois que o próprio teste muda o `status` dela para `CONFIRMED` diretamente em `db.registrations` (simulando a promoção, que é regra do backend; o dublê não ganha cancelamento nem promoção) e recarrega a tela (remonta o componente ou aciona o recarregamento).
+- [X] T034 [P] [US3] Estender `frontend/tests/unit/event-activities.test.tsx`: gratuita lotada com `waitlistEnabled` mostra "Lotada — lista de espera aberta" e o botão "Entrar na lista de espera" (não "Inscrever-se"); após confirmar, mostra "Na lista de espera"; inscrição `WAITLISTED` existente aparece "Confirmada" depois que o próprio teste muda o `status` dela para `CONFIRMED` diretamente em `db.registrations` (simulando a promoção, que é regra do backend; o dublê não ganha cancelamento nem promoção) e recarrega a tela (remonta o componente ou aciona o recarregamento).
 
 ### Implementação
 
-- [ ] T035 [US3] Em `frontend/src/components/ActivityCard.tsx`, quando `participationView.action === "waitlist"`, renderizar `RegisterDialog mode="waitlist"` com o mesmo fluxo de `onRegistered`/`onRefresh` da US2. Faz T034 passar.
+- [X] T035 [US3] Em `frontend/src/components/ActivityCard.tsx`, quando `participationView.action === "waitlist"`, renderizar `RegisterDialog mode="waitlist"` com o mesmo fluxo de `onRegistered`/`onRefresh` da US2. Faz T034 passar.
 - [ ] T036 [US3] Estender `frontend/tests/e2e/t34.spec.ts`: `participant2@` inscreve-se em C pela UI; `participant@` vê C "Lotada — lista de espera aberta", entra na fila → "Na lista de espera", e "Minhas inscrições" lista C "Na lista de espera"; em seguida, `participant2@` cancela a inscrição de C pela API (`POST /api/registrations/{id}/cancel` via `apiAs`) e `participant@`, ao recarregar `/event`, vê C "Confirmada".
 
 **Checkpoint**: T34 completo verde no stack real.
