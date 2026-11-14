@@ -1,7 +1,7 @@
 # Projeções de leitura de Relatórios
 
-Modelo proposto. Banco exclusivo reports, tabelas criadas por Alembic quando a
-implementação começar. Os nomes abaixo são locais ao serviço.
+Modelo inicial implementado em reports/, com tabelas criadas pela migração
+Alembic 001_reports. Banco exclusivo reports. Os nomes abaixo são locais ao serviço.
 
 | Tabela | Chave | Dados principais |
 |---|---|---|
@@ -39,8 +39,9 @@ persistência é dispensável para estes indicadores agregados.
   pode estabelecer essa associação por eventId/organizationId. Versões de
   atividade nunca são comparadas com a versão do agregado evento.
 - Metadados e projeções entram no mesmo commit. Duplicata não altera o
-  lastUpdatedAt dos dados de negócio. O momento do commit da projeção é separado
-  do occurredAt emitido pelo produtor.
+  lastUpdatedAt dos dados de negócio. updated_at é registrado pelo PostgreSQL
+  durante a gravação e fica visível após o commit, separado do occurredAt do
+  produtor. Ele não representa o timestamp físico exato do commit.
 
 ## Semântica das consultas
 

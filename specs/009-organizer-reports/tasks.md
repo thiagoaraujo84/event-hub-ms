@@ -1,35 +1,55 @@
 # Tarefas da S10 — indicadores do organizador
 
-Status planejado. Esta lista cobre a preparação e o primeiro incremento, com
+Implementação iniciada em 2026-11-14. Esta lista cobre a preparação e o primeiro incremento, com
 dependências para completar RF11. Tarefas abertas não representam implementação.
 
 - [x] P01 Conferir develop, contratos existentes, PRs #34/#35 e issue #17.
 - [x] P02 Preservar backup e criar branch própria de develop 54b127d.
 - [x] P03 Definir spec, plano, modelo de dados e contrato HTTP proposto.
 - [x] P05 Validar OpenAPI 3.1, referências, schemas, exemplos e limites do contrato.
+- [x] P06 Criar os checklists de requisitos, API e segurança seguindo a organização das specs anteriores.
+- [x] P07 Revisar e preencher os checklists com referências aos requisitos, registrando lacunas e correções.
 - [ ] P04 Revisar com a equipe as propostas de rota, cobertura de métricas e
   alcance histórico registradas neste planejamento.
-- [ ] I01 Escrever testes de projeção antes do código e observar falha para
+- [x] I01 Escrever testes de projeção antes do código e observar falha para
   duplicata, ordem trocada, tombstone de vínculo e versões independentes.
-- [ ] I02 Criar reports com stack ADR-012, lockfile e migração Alembic inicial.
-- [ ] I03 Implementar consumo transacional e deduplicação dos eventos previstos.
-- [ ] I04 Testar e implementar retry, DLQ, ACLs do broker e recuperação após queda
+- [x] I02 Criar reports com stack ADR-012, lockfile e migração Alembic inicial.
+
+Evidências em quickstart.md. Projeções e consumo já passaram em PostgreSQL e
+RabbitMQ reais. Os checklists registram revisão técnica local dos requisitos.
+O acompanhamento da equipe permanece em P04.
+
+- [x] I03 Implementar consumo transacional e deduplicação dos eventos previstos.
+- [x] I04 Testar e implementar retry, DLQ, ACLs do broker e recuperação após queda
   antes/depois do commit e antes do ACK, com broker e banco reais.
-- [ ] I05 Testar JWT e isolamento por organização com Keycloak real, incluindo
+- [x] I05 Testar JWT e isolamento por organização com Keycloak real, incluindo
   token inválido, role insuficiente, headers forjados e vínculo removido (T11/12/28).
-- [ ] I06 Implementar API conforme reports.openapi.yaml, snapshot consistente,
+- [x] I06 Implementar API conforme reports.openapi.yaml, snapshot consistente,
   paginação, metadados, métricas indisponíveis e RFC 9457.
-- [ ] I07 Implementar saúde, logs JSON e configuração por ambiente sem segredos.
-- [ ] I08 Integrar reports, usuário do broker, ambiente e Gateway ao Compose.
+- [x] I07 Implementar saúde, logs JSON e configuração por ambiente sem segredos.
+- [x] I08 Integrar reports, usuário do broker, ambiente e Gateway ao Compose.
   Conferir migração local sem excluir os dados existentes.
-- [ ] I09 Escrever testes da UI e criar a tela do organizador com tipos gerados,
+  - [x] I08a Criar imagem não-root com contratos e inicialização por migração.
+  - [x] I08b Configurar serviço, ambiente, usuário do broker e rota pública.
+  - [x] I08c Validar Compose e inicialização da imagem contra banco/broker reais.
+  - [x] I08e Validar rota e regressões com a suíte do Gateway, 18 testes passando.
+  - [x] I08d Preparar e validar a stack isolada integrada preservando os dados locais.
+- [x] I09 Escrever testes da UI e criar a tela do organizador com tipos gerados,
   atualização, estados vazios, erro, paginação e cobertura parcial.
-- [ ] I10 Validar ponta a ponta usando produtores Java e dependências reais,
+  Evidência local e visual em quickstart.md. Complementos Java–Python permanecem em I10d.
+- [x] I10 Validar ponta a ponta usando produtores Java e dependências reais,
   inscrição gratuita e paga, promoção, cancelamento e pagamento anterior à inscrição.
-- [ ] I11 Demonstrar que parar Relatórios preserva inscrições e que retomar
+  - [x] I10a Validar criação/publicação Java, inscrição gratuita, fila, promoção e cancelamento pelo Gateway.
+  - [x] I10b Validar reserva paga, cobrança no stub, webhook e confirmação refletidos no relatório.
+  - [x] I10c Conferir a tela com login real por PKCE e dados reais da stack isolada.
+  - [x] I10d Completar o cenário reordenado de pagamento anterior à inscrição no fluxo integrado.
+- [x] I11 Demonstrar que parar Relatórios preserva inscrições e que retomar
   processa backlog sem alterar contagens por duplicata (T09/10/13).
-- [ ] I12 Acrescentar CI de Relatórios e conferir contratos, estilo e segredos.
-- [ ] I13 Registrar no quickstart resultados executados, comandos, limites,
+  - [x] I11a Confirmar inscrição real durante parada e convergência do backlog após retomada.
+  - [x] I11b Completar injeção de duplicatas no roteiro da stack integrada; deduplicação já coberta em banco/broker reais.
+- [x] I12 Acrescentar CI de Relatórios e conferir contratos, estilo e segredos.
+  Workflow validado localmente. Execução no GitHub aguarda publicação da branch.
+- [x] I13 Registrar no quickstart resultados executados, comandos, limites,
   recursos de demonstração criados e cobertura de RF11/RI01.
 - [ ] F01 Após integração da S5, definir recusa/expiração/falha de pagamento,
   estados finais de inscrição e corrida de aprovação tardia com as versões

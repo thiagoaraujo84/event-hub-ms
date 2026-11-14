@@ -17,11 +17,17 @@ Em caso de divergência entre documentos, o PRD define *o quê* o sistema faz e 
 
 ## Serviços
 
-**S10 em preparação:** a spec de indicadores do organizador está em
+**S10 em implementação:** a spec de indicadores do organizador está em
 [specs/009-organizer-reports/spec.md](specs/009-organizer-reports/spec.md), com plano,
-modelo de projeções e tarefas. O contrato proposto é
+modelo de projeções e tarefas. O contrato HTTP é
 [contracts/http/reports.openapi.yaml](contracts/http/reports.openapi.yaml).
-O serviço, a API e a tela de Relatórios serão implementados a partir desse plano.
+O serviço Python em `reports/` já possui projeções, consumidor RabbitMQ e API
+com JWT e autorização por organização, validados com dependências reais.
+Compose e rota do Gateway estão configurados. A imagem foi validada com banco
+e broker reais. A tela de relatórios possui tipos gerados e testes locais.
+O fluxo Java–Python com inscrição, fila, promoção, pagamento e interface foi
+validado em stack isolada. O CI está preparado e validado localmente. Cenários
+complementares e execução no GitHub seguem nas tarefas.
 
 **Segundo incremento da S6 em desenvolvimento:** na branch
 `feature/007-waitlist-cancellation-notifications`, os avisos simulados abrangem

@@ -1,6 +1,6 @@
 # Indicadores de inscrições e ocupação para o organizador — S10
 
-Status planejado, preparado em 2026-11-14. A implementação e seus testes de
+Implementação iniciada, preparação de 2026-11-14. A implementação e seus testes de
 aceite serão feitos na branch `feature/009-organizer-reports`, criada de
 `origin/develop` em `54b127d`. Issue de referência [#17](https://github.com/thiagoaraujo84/event-hub-ms/issues/17).
 O número 009 identifica esta pasta, e S10 identifica a entrega funcional do PRD.
@@ -66,7 +66,7 @@ explícitas de integração, e a interface apresentará a indisponibilidade.
   Inscrições. Em consistência eventual, a ocupação observada pode ultrapassar
   a capacidade declarada, o que deve ser sinalizado sem truncar os números.
 - FR-008 Incluir collectionStartedAt (início da coleta persistido),
-  lastUpdatedAt (último commit relevante ao evento, ou null), generatedAt
+  lastUpdatedAt (instante registrado na última atualização persistida relevante ao evento, ou null), generatedAt
   (snapshot da consulta) e coverage. lastUpdatedAt não comprova ausência de
   backlog, nem garante que todos os produtores estejam sincronizados.
 - FR-009 O serviço representa os eventos recebidos desde sua entrada em
@@ -77,6 +77,9 @@ explícitas de integração, e a interface apresentará a indisponibilidade.
   códigos de erro controlados e ausência de dados pessoais ou segredos.
 - FR-011 API OpenAPI com erros RFC 9457 e paginação das atividades. Os totais
   do evento usam todas as atividades conhecidas, independentemente da página.
+  Autenticação e role são verificadas antes da validação dos parâmetros. O
+  cabeçalho X-Correlation-Id aceita UUID, gera UUID quando ausente/inválido e
+  retorna o valor nas respostas. As respostas usam Cache-Control: no-store.
 - FR-012 Tela de indicadores na área do organizador, acessível pelo evento
   selecionado, com estados de carregamento, vazio, falha e dados parciais,
   instante de atualização e paginação. Tipos derivam do contrato HTTP.
@@ -102,9 +105,17 @@ explícitas de integração, e a interface apresentará a indisponibilidade.
    backlog depois. Contratos HTTP, JWT real, PostgreSQL/RabbitMQ/Keycloak reais
    e a tela integrada compõem a evidência do aceite.
 
-## Situação desta preparação
+## Situação da implementação
 
-Foram definidos escopo, contrato HTTP proposto, dados, plano e tarefas. A API,
-o serviço reports, a tela e as migrações ainda serão implementados. A preparação
-preserva as configurações de execução existentes, e a migração segura do ambiente
-local para a S4 será conferida antes de iniciar os contêineres atualizados.
+Foram definidos escopo, contrato HTTP proposto, dados, plano e tarefas. O pacote
+reports, a migração inicial, as projeções, o consumidor RabbitMQ e a API protegida
+estão implementados, com 101 testes passando, incluindo PostgreSQL, RabbitMQ e
+Keycloak reais. Compose e rota do Gateway estão configurados, com imagem Python
+validada e 18 testes do Gateway passando. A tela foi implementada com seis testes
+locais, dentro de uma suíte frontend com 99 testes passando. O fluxo principal
+Java–Python, a tela com login real e a recuperação de backlog foram validados
+em stack isolada, preservando os volumes do ambiente anterior. As janelas de
+queda foram verificadas com processos reais no Windows e Linux. O workflow
+está preparado e validado localmente, aguardando publicação para execução no
+GitHub. Reordenação de eventos Java e duplicatas foram validadas na stack
+integrada. Permanecem a revisão da equipe e as dependências futuras F01–F04.

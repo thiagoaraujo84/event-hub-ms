@@ -1,6 +1,7 @@
 # Plano de implementação dos indicadores do organizador
 
-Preparação de 2026-11-14, sobre develop 54b127d. Status planejado.
+Preparação de 2026-11-14, sobre develop 54b127d. Backend implementado e validado
+com dependências reais. Integração pública, tela e aceite completo pendentes.
 
 ## Stack e limites
 
@@ -47,6 +48,16 @@ transitória segue retry com confirms/mandatory antes do ACK. Fechar canal após
 falha deixa a original recuperável. Testar crash antes/depois do commit e antes
 do ACK, reaproveitando a estratégia dos testes Python existentes.
 
+O orçamento é uma tentativa inicial e três retries. x-attempt ausente vale 0;
+aceitam-se somente inteiros de 0 a 3. Corpo, identificadores, origem/routing key
+incompatíveis ou índice inválido vão diretamente à DLQ. Falhas SQL seguem as
+filas de retry e a quarta falha segue à DLQ. Falha de transferência mantém a
+original sem ACK, fecha a conexão e reconecta com espera exponencial de 1 a 30 s.
+Os dados de negócio e processed_events são confirmados antes do ACK de sucesso.
+Logs usam códigos controlados, IDs e contexto, preservando o corpo da mensagem
+somente na fila de destino. A API retorna correlationId em X-Correlation-Id,
+gera UUID para entrada ausente/inválida e envia Cache-Control: no-store.
+
 ## Consulta e segurança
 
 Rota proposta GET /api/reports/events/{eventId}, com limit e offset para a lista
@@ -61,6 +72,9 @@ Validar assinatura, expiração, emissor e sub, extrair realm_access.roles e exi
 ORGANIZER. Seguir a política de aud do ADR-004. Cache de JWKS evita dependência
 de uma chamada a cada consulta. Falha de atualização das chaves deve falhar
 fechada, com resposta sanitizada. Não consultar a Admin API nem perfis pessoais.
+O algoritmo permitido é RS256. São obrigatórios exp, iss e sub UUID. O cache de
+JWKS dura 300 s e a busca tem timeout de 3 s, fora do loop assíncrono da API.
+Token inválido recebe 401 e falha de conexão ao buscar chaves recebe 503.
 
 GET /health é interno, com 200/503 conforme banco, migrações e consumidor.
 Quando broker desconecta, consultas às projeções já armazenadas podem continuar,
