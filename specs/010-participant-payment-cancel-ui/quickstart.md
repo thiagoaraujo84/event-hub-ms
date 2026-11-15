@@ -99,3 +99,14 @@ scripts/check-secrets.sh
 ```
 
 Resultado esperado: nenhum segredo no repositório nem no bundle. `STUB_PUBLIC_URL` não é segredo.
+
+## 7. Evidências (2026-11-14)
+
+- `./mvnw -pl asaas-stub verify`: 14 testes verdes (página de fatura, pagamento pelo formulário com um único webhook, fatura removida, `STUB_PUBLIC_URL`, escape de HTML).
+- `npm run check:types`, `npm run lint`, `npm test` (29 arquivos, 291 testes), `npm run build && npm run check:no-mock`: verdes.
+- Aceite (SC-001): `docker compose down -v && docker compose up -d --build --wait` seguido de 3 execuções seguidas de `npm run test:e2e:integrated`, com 19/19 verdes em cada uma (T33, T34 ajustado, T35, `cancel-waitlist`, layout em 360 px e os demais). O T35 levou de 15 a 19 s por execução, e o `cancel-waitlist` cerca de 10 s (SC-003, SC-004).
+- `scripts/check-secrets.sh`: nenhum vazamento no histórico, nos arquivos atuais nem nos logs do Compose.
+- Fluxos pela API (§5): exercitados nos próprios E2E por `apiAs`, com o token da sessão: inscrição paga, `GET /registrations/{id}/payment`, cancelamento, e 404 para pagamento e cancelamento alheios.
+- Observação de ambiente: na primeira subida após `down -v`, o `rabbitmq-init` falhou uma vez (`exit 65`, API de gerenciamento ainda indisponível); um segundo `docker compose up -d --wait` concluiu. A falha é anterior à S14.
+- Observação de ambiente: o `.env` local tinha `ASAAS_BASE_URL` apontando para o Sandbox com a chave do stub, e as cobranças falhavam. Voltou ao padrão do `.env.example` (`http://asaas-stub:8090/v3`).
+

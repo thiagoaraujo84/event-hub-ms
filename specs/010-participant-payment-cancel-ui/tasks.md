@@ -369,7 +369,7 @@ description: "Tarefas da S14 — Interface web C: pagamento e cancelamento pelo 
   Nomes de serviços, estados e eventos idênticos aos do ADR e do C4; ADR e C4 não mudam (research R9).
 - [X] T043 [P] Em `README.md` (seção de testes de ponta a ponta), acrescentar o aceite do T35 e o `cancel-waitlist`, a página de fatura do stub em `http://localhost:${ASAAS_STUB_PORT:-8090}/i/{id}` e `STUB_PUBLIC_URL`. Em `CLAUDE.md`, em "Estado do repositório", acrescentar a S14 (pagamento e cancelamento pelo participante) e, no comando do frontend, a menção ao T35.
 - [X] T044 [P] Verificar a tela em 360 px: estender `frontend/tests/e2e/layout.spec.ts` para `/registrations` com uma inscrição `PENDING_PAYMENT` (link e prazo) e uma `CONFIRMED` com "Cancelar inscrição", sem rolagem horizontal.
-- [ ] T045 Rodar o quickstart inteiro:
+- [X] T045 Rodar o quickstart inteiro:
   - §1: `./mvnw -pl asaas-stub verify`, `npm run check:types`, `npm run lint`, `npm test`, `npm run build && npm run check:no-mock`;
   - §2: roteiro manual do stub;
   - §4: suíte `integrated` inteira 3 vezes seguidas a partir de `down -v`;
@@ -377,7 +377,7 @@ description: "Tarefas da S14 — Interface web C: pagamento e cancelamento pelo 
   - §6: `scripts/check-secrets.sh`.
 
   Registrar as evidências (contagem de execuções verdes) no corpo do PR.
-- [ ] T046 Se a S5 (PR #35) já tiver entrado em `develop`: rebase, `npm run gen:types`, conferir `npm run check:types` e repetir T045 §4 (research R1, risco do plan).
+- [X] T046 Se a S5 (PR #35) já tiver entrado em `develop`: rebase, `npm run gen:types`, conferir `npm run check:types` e repetir T045 §4 (research R1, risco do plan). **Resultado:** não se aplica nesta entrega; o PR #35 (S5) continua aberto, e a `develop` não mudou desde o merge da S13.
 
 ---
 
