@@ -369,7 +369,7 @@ Inscrições e Certificados mantêm réplicas locais construídas por estes even
 
 ### 9.1 Contratos HTTP
 
-As operações HTTP expostas pelo Gateway são descritas em OpenAPI 3.1 em `contracts/http/` (ADR-008), com erros no formato RFC 9457 (Problem Details, `application/problem+json`) e, em erros de validação, a lista `errors[{field, message}]`. Os nomes de campos seguem o catálogo acima. O primeiro contrato é `contracts/http/core.openapi.yaml` (Núcleo: organizações do usuário, eventos e atividades do organizador), validado nos testes do consumidor (UI, S12) e do produtor (Núcleo, S1). A UI consome também `contracts/http/registrations.openapi.yaml` (Inscrições: disponibilidade, inscrição e consulta das próprias inscrições), validado nos testes do consumidor (UI, S13) e do produtor (Inscrições, S2 a S4).
+As operações HTTP expostas pelo Gateway são descritas em OpenAPI 3.1 em `contracts/http/` (ADR-008), com erros no formato RFC 9457 (Problem Details, `application/problem+json`) e, em erros de validação, a lista `errors[{field, message}]`. Os nomes de campos seguem o catálogo acima. O primeiro contrato é `contracts/http/core.openapi.yaml` (Núcleo: organizações do usuário, eventos e atividades do organizador), validado nos testes do consumidor (UI, S12) e do produtor (Núcleo, S1). A UI consome também `contracts/http/registrations.openapi.yaml` (Inscrições: disponibilidade, inscrição e consulta das próprias inscrições), validado nos testes do consumidor (UI, S13 e S14; na S14 também o cancelamento) e do produtor (Inscrições, S2 a S4), e `contracts/http/payments.openapi.yaml` (Pagamentos: estado da cobrança e link da fatura da própria inscrição), validado nos testes do consumidor (UI, S14) e do produtor (Pagamentos, S4).
 
 ## 10. Requisitos de qualidade
 
@@ -540,17 +540,17 @@ Os testes automatizados de pagamento usam um **stub do Asaas** que dispara o web
 | RF02 | Núcleo | 001, 004, 008 | T12, T33 | S1, S7, S12 |
 | RF03 | Núcleo, Inscrições (capacidade) | 001, 007, 008, 009 | T01, T27, T30, T33 | S1, S2, S7, S12 |
 | RF04 | Núcleo, Inscrições (disponibilidade) | 001, 009 | T01, T34 | S1, S2, S13 |
-| RF05 | Inscrições | 005, 007 | T02, T16, T34 | S2, S3, S13 |
-| RF06 | Inscrições | 007, 009 | T08, T18, T27, T34 | S2, S3, S4, S13 |
-| RF07 | Inscrições, Pagamentos, Keycloak | 004, 005, 006 | T03–T07, T15, T17, T22, T23, T25, T26, T31 | S4, S5 |
+| RF05 | Inscrições | 005, 007 | T02, T16, T34, T35 | S2, S3, S13, S14 |
+| RF06 | Inscrições | 007, 009 | T08, T18, T27, T34, T35 | S2, S3, S4, S13, S14 |
+| RF07 | Inscrições, Pagamentos, Keycloak | 004, 005, 006 | T03–T07, T15, T17, T22, T23, T25, T26, T31, T35 | S4, S5, S14 |
 | RF08 | Notificações, Keycloak | 003, 004, 008 | T09, T10, T24 | S6 (parcial: specs 006 e 007; pagamentos e demais avisos pendentes) |
 | RF09 | Inscrições | 009 | T19 | S8 |
 | RF10 | Certificados | 009 | T20 | S9 |
 | RF11 | Relatórios | 003, 008 | T09 (isolamento), T13 | S10 |
 | RI01 | Frontend | 004, 008, 010 | T33, T34, T35 (e os fluxos via API, T13) | S12, S13, S14 |
 | RN01 | Inscrições | 007 | T08 | S2 |
-| RN02, RN03 | Inscrições, Pagamentos | 005 | T04, T06, T07 | S4, S5 |
-| RN04 | Inscrições | 007, 009 | T18 | S3 |
+| RN02, RN03 | Inscrições, Pagamentos | 005 | T04, T06, T07, T35 (RN02 pela interface) | S4, S5, S14 |
+| RN04 | Inscrições | 007, 009 | T18, T35 | S3, S14 |
 | RN05 | Inscrições, Notificações | 003, 005 | T09 | S6 |
 | RN06 | Certificados | 009 | T20 | S9 |
 | RN07 | Todos | 004 | T11, T12 | S1, S8, S10 |
@@ -590,7 +590,7 @@ O serviço Pagamentos DEVE usar:
 A confirmação NUNCA ocorre por criar a cobrança ou por receber resposta de criação bem-sucedida. Em timeout ou indisponibilidade, a tentativa é refeita com backoff limitado; como o Asaas não documenta chave de idempotência para cobranças, antes de recriar Pagamentos consulta por `externalReference = registrationId`. Ao esgotar as tentativas, o pagamento vai a `FAILED` (§8.2).
 
 ### 16.3 Modos de execução
-- **Testes automatizados:** stub do Asaas, que simula criação de cobrança e dispara webhooks (aprovação, recusa, expiração, repetição, token inválido, timeout, indisponibilidade).
+- **Testes automatizados:** stub do Asaas, que simula criação de cobrança e dispara webhooks (aprovação, recusa, expiração, repetição, token inválido, timeout, indisponibilidade). No Compose local, o `invoiceUrl` do stub abre uma página de fatura (`{STUB_PUBLIC_URL}/i/{id}`, com valor, vencimento e o botão "Pagar"), que dispara o mesmo `PAYMENT_CONFIRMED` do webhook; o T35 paga por ela no navegador (S14). É infraestrutura de teste, não contrato.
 - **Demonstração:** Asaas Sandbox real com túnel público apontando para `/api/webhooks/asaas`.
 
 ### 16.4 Testes mínimos específicos

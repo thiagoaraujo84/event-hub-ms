@@ -361,14 +361,14 @@ description: "Tarefas da S14 — Interface web C: pagamento e cancelamento pelo 
 
 ## Phase 7: Polish & Cross-Cutting Concerns
 
-- [ ] T042 [P] Em `docs/PRD.md`:
+- [X] T042 [P] Em `docs/PRD.md`:
   - §9.1: a UI consome também `payments.openapi.yaml`;
   - §15, matriz: RI01 com T35 e S14 (já listada); RF05, RF06 e RF07, RN02 e RN04 com T35 e S14 onde a coluna "Spec" e os testes se aplicam;
   - §16.3: no Compose, o `invoiceUrl` do stub abre uma página de fatura local com "Pagar", que dispara o webhook; com o Sandbox, a página é a do Asaas.
 
   Nomes de serviços, estados e eventos idênticos aos do ADR e do C4; ADR e C4 não mudam (research R9).
-- [ ] T043 [P] Em `README.md` (seção de testes de ponta a ponta), acrescentar o aceite do T35 e o `cancel-waitlist`, a página de fatura do stub em `http://localhost:${ASAAS_STUB_PORT:-8090}/i/{id}` e `STUB_PUBLIC_URL`. Em `CLAUDE.md`, em "Estado do repositório", acrescentar a S14 (pagamento e cancelamento pelo participante) e, no comando do frontend, a menção ao T35.
-- [ ] T044 [P] Verificar a tela em 360 px: estender `frontend/tests/e2e/layout.spec.ts` para `/registrations` com uma inscrição `PENDING_PAYMENT` (link e prazo) e uma `CONFIRMED` com "Cancelar inscrição", sem rolagem horizontal.
+- [X] T043 [P] Em `README.md` (seção de testes de ponta a ponta), acrescentar o aceite do T35 e o `cancel-waitlist`, a página de fatura do stub em `http://localhost:${ASAAS_STUB_PORT:-8090}/i/{id}` e `STUB_PUBLIC_URL`. Em `CLAUDE.md`, em "Estado do repositório", acrescentar a S14 (pagamento e cancelamento pelo participante) e, no comando do frontend, a menção ao T35.
+- [X] T044 [P] Verificar a tela em 360 px: estender `frontend/tests/e2e/layout.spec.ts` para `/registrations` com uma inscrição `PENDING_PAYMENT` (link e prazo) e uma `CONFIRMED` com "Cancelar inscrição", sem rolagem horizontal.
 - [ ] T045 Rodar o quickstart inteiro:
   - §1: `./mvnw -pl asaas-stub verify`, `npm run check:types`, `npm run lint`, `npm test`, `npm run build && npm run check:no-mock`;
   - §2: roteiro manual do stub;

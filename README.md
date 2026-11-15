@@ -100,7 +100,7 @@ Mensagem sem fila ligada (por exemplo `event.published.v1`, sem consumidor até 
 | RabbitMQ (gerenciamento) | http://localhost:15672 |
 | PostgreSQL | `localhost:${POSTGRES_PORT:-5432}`; um banco e um usuário por serviço |
 | Pagamentos direto, sem Gateway | http://localhost:8083 (`PAYMENTS_PORT`) |
-| Stub do Asaas (controles `/__stub/state`, `/__stub/payments/{id}/pay`) | http://localhost:8090 (`ASAAS_STUB_PORT`) |
+| Stub do Asaas (controles `/__stub/state`, `/__stub/payments/{id}/pay`; página de fatura `/i/{id}`, S14) | http://localhost:8090 (`ASAAS_STUB_PORT`) |
 
 Usuários de seed do realm, todos com a senha `SEED_USER_PASSWORD` do `.env`: `participant@eventhub.local`, `participant2@eventhub.local` (segundo participante, usado no T34), `organizer@eventhub.local`, `organizer2@eventhub.local` (outra organização) e `admin@eventhub.local`. O administrador do Keycloak (realm `master`) usa `KEYCLOAK_ADMIN_USER` e `KEYCLOAK_ADMIN_PASSWORD`.
 
@@ -121,7 +121,7 @@ npm run lint
 npm run check:types            # tipos do cliente = contracts/http/core.openapi.yaml e registrations.openapi.yaml
 npx playwright install chromium
 npm run test:e2e:mocked        # E2E contra next dev + dublê (evidência de desenvolvimento)
-npm run test:e2e:integrated    # E2E (T33, T34) contra http://localhost:8080, stack real, sem dublê
+npm run test:e2e:integrated    # E2E (T33, T34, T35) contra http://localhost:8080, stack real, sem dublê
 ```
 
-Os testes de ponta a ponta usam os usuários de seed e leem `SEED_USER_PASSWORD` do ambiente ou do `.env` da raiz. O aceite do T33 (área do organizador) e do T34 (jornada do participante) é o projeto `integrated`; ele usa o Gateway, o Núcleo e Inscrições do Compose. O T34 precisa do `participant2@eventhub.local`: se o Compose já existia antes da S13, recrie com `docker compose down -v`. Roteiros completos em `specs/001-organizer-web-ui/quickstart.md` e `specs/008-participant-web-ui/quickstart.md`.
+Os testes de ponta a ponta usam os usuários de seed e leem `SEED_USER_PASSWORD` do ambiente ou do `.env` da raiz. O aceite do T33 (área do organizador) e do T34 (jornada do participante) é o projeto `integrated`; ele usa o Gateway, o Núcleo e Inscrições do Compose. O T34 precisa do `participant2@eventhub.local`: se o Compose já existia antes da S13, recrie com `docker compose down -v`. O aceite do T35 (pagamento e cancelamento pelo participante, S14) e o `cancel-waitlist.spec.ts` usam também Pagamentos e o stub do Asaas: o link "Pagar fatura" abre a página de fatura local do stub (`http://localhost:${ASAAS_STUB_PORT}/i/{id}`, formada a partir de `STUB_PUBLIC_URL` no Compose), e o botão "Pagar" dela dispara o webhook. Para isso, `ASAAS_BASE_URL` no `.env` precisa apontar para o stub, como no `.env.example`. Roteiros completos em `specs/001-organizer-web-ui/quickstart.md`, `specs/008-participant-web-ui/quickstart.md` e `specs/010-participant-payment-cancel-ui/quickstart.md`.
