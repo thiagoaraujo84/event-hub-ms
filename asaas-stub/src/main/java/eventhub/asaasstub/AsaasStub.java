@@ -344,6 +344,31 @@ public final class AsaasStub {
             sendHtml(exchange, 200, page("Fatura " + id, body.toString()));
             return;
         }
+        if (method.equals("POST") && id.endsWith("/pay") && id.indexOf('/') == id.length() - "/pay".length()) {
+            id = id.substring(0, id.length() - "/pay".length());
+            boolean alreadyPaid;
+            synchronized (this) {
+                var charge = charges.get(id);
+                if (charge == null || deleted.getOrDefault(id, false)) {
+                    sendHtml(exchange, 404, page("Fatura inexistente", "<p>Fatura inexistente.</p>"));
+                    return;
+                }
+                var status = chargeStatus.get(id);
+                alreadyPaid = "CONFIRMED".equals(status) || "RECEIVED".equals(status);
+            }
+            // o mesmo efeito de /__stub/payments/{id}/pay; um segundo envio do formulário não repete o aviso
+            if (!alreadyPaid) {
+                try {
+                    pay(id);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    return;
+                }
+            }
+            exchange.getResponseHeaders().set("Location", "/i/" + id);
+            exchange.sendResponseHeaders(303, -1);
+            return;
+        }
         sendHtml(exchange, 404, page("Fatura inexistente", "<p>Fatura inexistente.</p>"));
     }
 

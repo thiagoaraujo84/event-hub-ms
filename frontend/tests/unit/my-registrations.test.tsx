@@ -1,8 +1,10 @@
-import { screen, within } from "@testing-library/react";
+import { act, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { MyRegistrations } from "@/components/MyRegistrations";
+import { db } from "../../mocks/db";
+import { approvePayment } from "../../mocks/handlers";
 import { server } from "../../mocks/node";
 import { renderWithAuth } from "../auth";
 import { addActivity, addEvent, addPayment, addRegistration, invoiceUrlOf } from "../fixtures";
@@ -104,5 +106,108 @@ describe("MyRegistrations — pagamento (S14 US1, FR-004 a FR-007)", () => {
       await within(await screen.findByRole("article", { name: "Oficina" })).findByText("Confirmada"),
     ).toBeInTheDocument();
     expect(calls).toBe(0);
+  });
+});
+
+describe("MyRegistrations — confirmação pelo resultado (S14 US2, FR-008 a FR-010)", () => {
+  afterEach(() => vi.useRealTimers());
+  const tick = (ms = 3_100) => act(() => vi.advanceTimersByTimeAsync(ms));
+
+  function countListCalls() {
+    const calls = { n: 0 };
+    server.use(
+      http.get("*/api/registrations", () => {
+        calls.n++;
+      }),
+    );
+    return calls;
+  }
+
+  it("aprovação no backend vira Confirmada e Ver fatura sem recarregar; abrir o link não muda nada", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    const paid = addActivity(addEvent(), { title: "Workshop", price: "25.00" });
+    const reg = addRegistration(paid, SEED.participant, "PENDING_PAYMENT");
+    addPayment(reg, SEED.participant);
+    renderWithAuth(<MyRegistrations />, { token: participantToken() });
+    const item = within(await screen.findByRole("article", { name: "Workshop" }));
+    const link = await item.findByRole("link", { name: "Pagar fatura" });
+
+    await user.click(link);
+    await tick();
+    expect(item.getByText("Aguardando pagamento")).toBeInTheDocument();
+
+    approvePayment(reg.id);
+    await tick();
+    expect(await item.findByText("Confirmada")).toBeInTheDocument();
+    expect(await item.findByRole("link", { name: "Ver fatura" })).toBeInTheDocument();
+    expect(item.queryByText(/^Pagar até /)).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ["EXPIRED", "Expirada"],
+    ["PAYMENT_REJECTED", "Pagamento recusado"],
+  ] as const)("desfecho %s aparece com o rótulo, sem link", async (status, label) => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const paid = addActivity(addEvent(), { title: "Workshop", price: "25.00" });
+    const reg = addRegistration(paid, SEED.participant, "PENDING_PAYMENT");
+    addPayment(reg, SEED.participant);
+    renderWithAuth(<MyRegistrations />, { token: participantToken() });
+    const item = within(await screen.findByRole("article", { name: "Workshop" }));
+    await item.findByRole("link", { name: "Pagar fatura" });
+
+    db.registrations.find((r) => r.id === reg.id)!.status = status;
+    db.payments.find((p) => p.registrationId === reg.id)!.status = "CANCELLED";
+    await tick();
+    expect(await item.findByText(label)).toBeInTheDocument();
+    expect(item.queryByRole("link", { name: "Pagar fatura" })).not.toBeInTheDocument();
+  });
+
+  it("sem inscrição aguardando pagamento ou na fila, não consulta de novo", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const calls = countListCalls();
+    addRegistration(addActivity(addEvent(), { title: "Oficina" }), SEED.participant, "CONFIRMED");
+    renderWithAuth(<MyRegistrations />, { token: participantToken() });
+    await screen.findByRole("article", { name: "Oficina" });
+    await tick(10_000);
+    expect(calls.n).toBe(1);
+  });
+
+  it("WAITLISTED também é consultada: a promoção aparece sem recarregar", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const activity = addActivity(addEvent(), {
+      title: "Oficina",
+      capacity: 1,
+      waitlistEnabled: true,
+    });
+    const reg = addRegistration(activity, SEED.participant, "WAITLISTED");
+    renderWithAuth(<MyRegistrations />, { token: participantToken() });
+    const item = within(await screen.findByRole("article", { name: "Oficina" }));
+    expect(item.getByText("Na lista de espera")).toBeInTheDocument();
+    db.registrations.find((r) => r.id === reg.id)!.status = "CONFIRMED";
+    await tick();
+    expect(await item.findByText("Confirmada")).toBeInTheDocument();
+  });
+
+  it("três falhas seguidas mantêm o estado e mostram o aviso", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const paid = addActivity(addEvent(), { title: "Workshop", price: "25.00" });
+    const reg = addRegistration(paid, SEED.participant, "PENDING_PAYMENT");
+    addPayment(reg, SEED.participant);
+    renderWithAuth(<MyRegistrations />, { token: participantToken() });
+    const item = within(await screen.findByRole("article", { name: "Workshop" }));
+    await item.findByRole("link", { name: "Pagar fatura" });
+    server.use(http.get("*/api/registrations", () => HttpResponse.error()));
+    await tick();
+    await tick();
+    expect(
+      screen.queryByText("Não foi possível atualizar; tentando de novo"),
+    ).not.toBeInTheDocument();
+    await tick();
+    expect(
+      await screen.findByText("Não foi possível atualizar; tentando de novo"),
+    ).toBeInTheDocument();
+    expect(item.getByText("Aguardando pagamento")).toBeInTheDocument();
+    expect(item.getByRole("link", { name: "Pagar fatura" })).toBeInTheDocument();
   });
 });

@@ -217,17 +217,17 @@ description: "Tarefas da S14 — Interface web C: pagamento e cancelamento pelo 
 
 ### Testes da US2 (escrever antes, ver falhar) ⚠️
 
-- [ ] T025 [P] [US2] Em `asaas-stub/src/test/java/eventhub/asaasstub/AsaasStubTest.java`, casos que falham antes de T029:
+- [X] T025 [P] [US2] Em `asaas-stub/src/test/java/eventhub/asaasstub/AsaasStubTest.java`, casos que falham antes de T029:
   - `POST /i/{id}/pay` de cobrança pendente → 303 com `Location: /i/{id}`, o webhook recebe um `PAYMENT_CONFIRMED` com o token e `payment.id`, e o `GET /i/{id}` seguinte mostra "Fatura paga";
   - um segundo `POST /i/{id}/pay` → 303 sem novo webhook (o contador do servidor de webhook do teste continua 1);
   - `POST /i/{id}/pay` de cobrança removida → 404 sem webhook.
-- [ ] T026 [P] [US2] Em `frontend/tests/unit/event-activities.test.tsx` e `frontend/tests/unit/my-registrations.test.tsx`, casos com timers falsos que falham antes de T030:
+- [X] T026 [P] [US2] Em `frontend/tests/unit/event-activities.test.tsx` e `frontend/tests/unit/my-registrations.test.tsx`, casos com timers falsos que falham antes de T030:
   - com `PENDING_PAYMENT` na tela, o `approvePayment` do dublê seguido de 3 s faz a tela mostrar "Confirmada" e "Ver fatura" sem novo `render`;
   - sem `PENDING_PAYMENT` nem `WAITLISTED`, nenhum `GET /registrations` é feito depois do carregamento (contar no MSW);
   - uma inscrição que o dublê muda para `EXPIRED` ou `PAYMENT_REJECTED` aparece com o rótulo, sem link nem "Cancelar inscrição", e a disponibilidade da atividade é recarregada;
   - três falhas seguidas do `GET /registrations` mantêm o estado exibido e mostram "Não foi possível atualizar; tentando de novo";
   - abrir o link (clique em "Pagar fatura") não muda o estado exibido.
-- [ ] T027 [US2] Criar `frontend/tests/e2e/t35.spec.ts`, roteiro do quickstart §4, só no projeto `integrated` (`test.skip` no `mocked`, como o T34).
+- [X] T027 [US2] Criar `frontend/tests/e2e/t35.spec.ts`, roteiro do quickstart §4, só no projeto `integrated` (`test.skip` no `mocked`, como o T34).
   - **Preparação**, como `organizer@`, por `apiAs`: evento publicado com P (paga, `"25.00"`, 5 vagas) e Q (paga, `"30.00"`, 1 vaga), `registrationOpensAt` no passado e `startsAt` daqui a 3 dias, e `waitAvailability` das duas.
   - **Atividade P**, como `participant@`:
     1. "Inscrever-se"; o diálogo mostra "R$ 25,00" e o aviso; "Confirmar inscrição".
@@ -239,24 +239,24 @@ description: "Tarefas da S14 — Interface web C: pagamento e cancelamento pelo 
     7. Na aba da interface, **sem `reload`**, "Confirmada" (até 30 s) e o link "Ver fatura".
   - **Contrato:** `watchContract` ligado nas abas da interface, com zero violações ao final.
   - Cancelamento da Q: T034.
-- [ ] T028 [P] [US2] Em `frontend/tests/e2e/t34.spec.ts`, ajustar o passo da atividade D (research R2): conferir `R$ 25,00` e o botão "Inscrever-se" visível, **sem clicar**, no lugar de `toHaveCount(0)`. Atualizar o comentário FR-012.
+- [X] T028 [P] [US2] Em `frontend/tests/e2e/t34.spec.ts`, ajustar o passo da atividade D (research R2): conferir `R$ 25,00` e o botão "Inscrever-se" visível, **sem clicar**, no lugar de `toHaveCount(0)`. Atualizar o comentário FR-012.
 
 ### Implementação da US2
 
-- [ ] T029 [US2] Implementar `POST /i/{id}/pay` em `asaas-stub/src/main/java/eventhub/asaasstub/AsaasStub.java`, no mesmo desvio de `handle` de T019, sem `access_token` e fora de `requests` e `faults`:
+- [X] T029 [US2] Implementar `POST /i/{id}/pay` em `asaas-stub/src/main/java/eventhub/asaasstub/AsaasStub.java`, no mesmo desvio de `handle` de T019, sem `access_token` e fora de `requests` e `faults`:
   - cobrança desconhecida ou removida: 404 "Fatura inexistente", sem webhook;
   - cobrança já `CONFIRMED`: 303 com `Location: /i/{id}`, sem webhook;
   - senão, `pay(id)` e, depois da entrega do webhook, 303 com `Location: /i/{id}`.
 
   Faz T025 passar.
-- [ ] T030 [US2] Estender a consulta periódica de T024 em `frontend/src/components/EventActivities.tsx` e em `frontend/src/components/MyRegistrations.tsx`:
+- [X] T030 [US2] Estender a consulta periódica de T024 em `frontend/src/components/EventActivities.tsx` e em `frontend/src/components/MyRegistrations.tsx`:
   - `active` passa a ser alguma inscrição exibida em `PENDING_PAYMENT` **ou `WAITLISTED`**;
   - o ciclo continua chamando `getRegistrationPayment` só para as `PENDING_PAYMENT`;
   - em `EventActivities`, recarregar a disponibilidade das atividades cujo estado mudou desde o ciclo anterior;
   - erro do ciclo mantém o último dado, e com `failures >= 3` aparece "Não foi possível atualizar; tentando de novo".
 
   A UI não altera estado por conta própria (FR-008, FR-022). Faz T026 passar.
-- [ ] T031 [US2] Com o stub reconstruído (`docker compose up -d --build --wait`; o `STUB_PUBLIC_URL` entrou no Compose no T019), rodar três vezes seguidas o T35 até a parte do pagamento (T027) e o T34 ajustado (T028).
+- [X] T031 [US2] Com o stub reconstruído (`docker compose up -d --build --wait`; o `STUB_PUBLIC_URL` entrou no Compose no T019), rodar três vezes seguidas o T35 até a parte do pagamento (T027) e o T34 ajustado (T028).
 
 **Checkpoint**: T027 (parte de pagamento do T35) verde no `integrated`; T34 ajustado verde.
 

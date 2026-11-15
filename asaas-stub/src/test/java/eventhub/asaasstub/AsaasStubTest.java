@@ -229,6 +229,41 @@ class AsaasStubTest {
                 .doesNotContain("<b>", "<script", "alert(1)");
     }
 
+    @Test
+    void payingThroughTheInvoicePageDeliversTheWebhookOnceAndShowsItPaid() throws Exception {
+        var id = json(post("/payments", paymentBody("r-14"))).path("id").asString();
+
+        var pay = HTTP.send(HttpRequest.newBuilder(URI.create(stub.rootUrl() + "/i/" + id + "/pay"))
+                .POST(HttpRequest.BodyPublishers.noBody()).build(), HttpResponse.BodyHandlers.ofString());
+
+        assertThat(pay.statusCode()).isEqualTo(303);
+        assertThat(pay.headers().firstValue("Location")).hasValue("/i/" + id);
+        var delivery = deliveries.poll(5, TimeUnit.SECONDS);
+        assertThat(delivery).isNotNull();
+        assertThat(delivery.token()).isEqualTo(TOKEN);
+        assertThat(delivery.body().path("event").asString()).isEqualTo("PAYMENT_CONFIRMED");
+        assertThat(delivery.body().path("payment").path("id").asString()).isEqualTo(id);
+        assertThat(page("/i/" + id).body()).contains("Fatura paga").doesNotContain(">Pagar<");
+
+        var again = HTTP.send(HttpRequest.newBuilder(URI.create(stub.rootUrl() + "/i/" + id + "/pay"))
+                .POST(HttpRequest.BodyPublishers.noBody()).build(), HttpResponse.BodyHandlers.ofString());
+        assertThat(again.statusCode()).isEqualTo(303);
+        assertThat(deliveries.poll(500, TimeUnit.MILLISECONDS)).isNull();
+    }
+
+    @Test
+    void payingARemovedChargeThroughTheInvoicePageIsNotFoundWithoutWebhook() throws Exception {
+        var id = json(post("/payments", paymentBody("r-15"))).path("id").asString();
+        delete("/payments/" + id);
+
+        var pay = HTTP.send(HttpRequest.newBuilder(URI.create(stub.rootUrl() + "/i/" + id + "/pay"))
+                .POST(HttpRequest.BodyPublishers.noBody()).build(), HttpResponse.BodyHandlers.ofString());
+
+        assertThat(pay.statusCode()).isEqualTo(404);
+        assertThat(pay.body()).contains("Fatura inexistente");
+        assertThat(deliveries.poll(500, TimeUnit.MILLISECONDS)).isNull();
+    }
+
     private static String paymentBody(String externalReference) {
         return """
                 {"customer":"cus_1","billingType":"UNDEFINED","value":50.00,"dueDate":"2026-11-20",

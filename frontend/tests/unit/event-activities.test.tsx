@@ -4,9 +4,18 @@ import { http, HttpResponse } from "msw";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { EventActivities } from "@/components/EventActivities";
 import { db } from "../../mocks/db";
+import { approvePayment } from "../../mocks/handlers";
 import { server } from "../../mocks/node";
 import { renderWithAuth } from "../auth";
-import { addActivity, addEvent, addRegistration, hours, invoiceUrlOf, iso } from "../fixtures";
+import {
+  addActivity,
+  addEvent,
+  addPayment,
+  addRegistration,
+  hours,
+  invoiceUrlOf,
+  iso,
+} from "../fixtures";
 import { organizerToken, participantToken, SEED } from "../helpers";
 
 const card = (title: string) => screen.findByRole("article", { name: title });
@@ -237,5 +246,54 @@ describe("EventActivities — inscrição paga (S14 US1)", () => {
       "href",
       invoiceUrlOf(reg.id),
     );
+  });
+});
+
+describe("EventActivities — confirmação pelo resultado (S14 US2)", () => {
+  afterEach(() => vi.useRealTimers());
+  const tick = (ms = 3_100) => act(() => vi.advanceTimersByTimeAsync(ms));
+
+  it("aprovação vira Confirmada e Ver fatura sem recarregar", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const event = addEvent();
+    const paid = addActivity(event, { title: "Workshop", price: "25.00" });
+    const reg = addRegistration(paid, SEED.participant, "PENDING_PAYMENT");
+    addPayment(reg, SEED.participant);
+    renderWithAuth(<EventActivities eventId={event.eventId} />, { token: participantToken() });
+    const workshop = within(await card("Workshop"));
+    await workshop.findByRole("link", { name: "Pagar fatura" });
+    approvePayment(reg.id);
+    await tick();
+    expect(await workshop.findByText("Confirmada")).toBeInTheDocument();
+    expect(await workshop.findByRole("link", { name: "Ver fatura" })).toBeInTheDocument();
+  });
+
+  it("expiração libera a vaga: a disponibilidade é recarregada e a atividade volta a oferecer a inscrição", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const event = addEvent();
+    const paid = addActivity(event, { title: "Workshop", price: "25.00", capacity: 5 });
+    const reg = addRegistration(paid, SEED.participant, "PENDING_PAYMENT");
+    addPayment(reg, SEED.participant);
+    renderWithAuth(<EventActivities eventId={event.eventId} />, { token: participantToken() });
+    const workshop = within(await card("Workshop"));
+    expect(await workshop.findByText("4 de 5 vagas livres")).toBeInTheDocument();
+    db.registrations.find((r) => r.id === reg.id)!.status = "EXPIRED";
+    await tick();
+    expect(await workshop.findByText("5 de 5 vagas livres")).toBeInTheDocument();
+    expect(workshop.queryByRole("link", { name: "Pagar fatura" })).not.toBeInTheDocument();
+    expect(await workshop.findByRole("button", { name: "Inscrever-se" })).toBeInTheDocument();
+  });
+
+  it("promoção da fila aparece sem recarregar (WAITLISTED também é consultada)", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const event = addEvent();
+    const queue = addActivity(event, { title: "Oficina", capacity: 1, waitlistEnabled: true });
+    const reg = addRegistration(queue, SEED.participant, "WAITLISTED");
+    renderWithAuth(<EventActivities eventId={event.eventId} />, { token: participantToken() });
+    const oficina = within(await card("Oficina"));
+    expect(await oficina.findByText("Na lista de espera")).toBeInTheDocument();
+    db.registrations.find((r) => r.id === reg.id)!.status = "CONFIRMED";
+    await tick();
+    expect(await oficina.findByText("Confirmada")).toBeInTheDocument();
   });
 });

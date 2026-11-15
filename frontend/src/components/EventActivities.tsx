@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useAuth } from "react-oidc-context";
 import { NotFoundError } from "@/api/errors";
 import type { Activity, Registration } from "@/api/types";
@@ -10,6 +10,12 @@ import { formatPeriod } from "@/lib/datetime";
 import { isActive, type AvailabilityState } from "@/lib/participation";
 import { needsPayment, paymentView } from "@/lib/payment";
 import { isFree } from "@/lib/price";
+import {
+  changedStatus,
+  isTracked,
+  POLL_FAILURE_NOTICE,
+  POLL_FAILURES_BEFORE_NOTICE,
+} from "@/lib/registration-sync";
 import { useLoad } from "@/lib/use-load";
 import { usePayments } from "@/lib/use-payments";
 import { usePolling } from "@/lib/use-polling";
@@ -84,20 +90,32 @@ export function EventActivities({ eventId }: { eventId: string }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activities]);
 
-  // Consulta periódica enquanto houver inscrição aguardando pagamento (FR-005, FR-009).
-  const pending = activeMine.some((r) => r.status === "PENDING_PAYMENT");
-  usePolling(async () => {
+  // Consulta periódica enquanto houver inscrição aguardando pagamento ou na fila (FR-009):
+  // o estado vem de Inscrições, e a atividade cuja inscrição mudou recarrega a disponibilidade.
+  const mineRef = useRef<Registration[]>([]);
+  useEffect(() => {
+    mineRef.current = mine ?? [];
+  }, [mine]);
+  const tracking = activeMine.some(isTracked);
+  const { failures } = usePolling(async () => {
     const latest = await registrations.listMyRegistrations();
+    const changed = changedStatus(mineRef.current, latest);
+    mineRef.current = latest;
     setNow(Date.now());
     setState((s) =>
       s.status === "ready" ? { status: "ready", data: { ...s.data, mine: latest } } : s,
     );
+    new Set(changed.map((r) => r.activityId)).forEach((id) => loadAvailability(id));
     await Promise.all(
       latest
-        .filter((r) => r.status === "PENDING_PAYMENT")
+        .filter(
+          (r) =>
+            r.status === "PENDING_PAYMENT" ||
+            (changed.includes(r) && needsPayment(r, paidActivity(r.activityId))),
+        )
         .map((r) => loadPayment(r.id, { keepOnError: true })),
     );
-  }, pending);
+  }, tracking);
 
   /** Recarrega a pessoa e a disponibilidade de uma atividade (após recusa, FR-011). */
   const refresh = useCallback(
@@ -172,6 +190,11 @@ export function EventActivities({ eventId }: { eventId: string }) {
         <p>{event.description}</p>
       </header>
       <h2 className="text-xl font-semibold">Atividades</h2>
+      {failures >= POLL_FAILURES_BEFORE_NOTICE && (
+        <p className="text-sm text-warning" role="status">
+          {POLL_FAILURE_NOTICE}
+        </p>
+      )}
       {list.length === 0 && <p>Nenhuma atividade publicada neste evento.</p>}
       <div className="flex flex-col gap-3">{current.map(card)}</div>
       <EndedSection count={ended.length}>

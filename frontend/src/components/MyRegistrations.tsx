@@ -1,11 +1,18 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useApi } from "@/api/use-api";
 import { formatDateTime } from "@/lib/datetime";
 import { needsPayment, paymentView } from "@/lib/payment";
 import { isFree } from "@/lib/price";
+import {
+  changedStatus,
+  isTracked,
+  POLL_FAILURE_NOTICE,
+  POLL_FAILURES_BEFORE_NOTICE,
+} from "@/lib/registration-sync";
+import type { Registration } from "@/api/types";
 import { useLoad } from "@/lib/use-load";
 import { usePayments } from "@/lib/use-payments";
 import { usePolling } from "@/lib/use-polling";
@@ -51,24 +58,39 @@ export function MyRegistrations() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [data?.activities]);
 
-  // Consulta periódica enquanto houver inscrição aguardando pagamento (FR-005, FR-009).
-  const pending = data?.mine.some((r) => r.status === "PENDING_PAYMENT") ?? false;
-  usePolling(async () => {
+  // Consulta periódica enquanto houver inscrição aguardando pagamento ou na fila (FR-009).
+  const mineRef = useRef<Registration[]>([]);
+  useEffect(() => {
+    mineRef.current = data?.mine ?? [];
+  }, [data?.mine]);
+  const tracking = data?.mine.some(isTracked) ?? false;
+  const { failures } = usePolling(async () => {
     const latest = await registrations.listMyRegistrations();
+    const changed = changedStatus(mineRef.current, latest);
+    mineRef.current = latest;
     setNow(Date.now());
     setState((s) =>
       s.status === "ready" ? { status: "ready", data: { ...s.data, mine: latest } } : s,
     );
     await Promise.all(
       latest
-        .filter((r) => r.status === "PENDING_PAYMENT")
+        .filter(
+          (r) =>
+            r.status === "PENDING_PAYMENT" ||
+            (changed.includes(r) && needsPayment(r, paidActivity(r.activityId))),
+        )
         .map((r) => loadPayment(r.id, { keepOnError: true })),
     );
-  }, pending);
+  }, tracking);
 
   return (
     <section className="flex flex-col gap-4">
       <h1 className="text-2xl font-semibold">Minhas inscrições</h1>
+      {failures >= POLL_FAILURES_BEFORE_NOTICE && (
+        <p className="text-sm text-warning" role="status">
+          {POLL_FAILURE_NOTICE}
+        </p>
+      )}
       {state.status === "loading" && <LoadingState />}
       {state.status === "error" && <ApiErrorView error={state.error} onRetry={reload} />}
       {state.status === "ready" && state.data.mine.length === 0 && (
