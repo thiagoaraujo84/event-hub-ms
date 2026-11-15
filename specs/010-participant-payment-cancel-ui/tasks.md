@@ -334,8 +334,8 @@ description: "Tarefas da S14 — Interface web C: pagamento e cancelamento pelo 
 
 ### Testes da US4 (escrever antes, ver falhar) ⚠️
 
-- [ ] T039 [P] [US4] Em `frontend/tests/unit/my-registrations.test.tsx`, um caso com timers falsos: `WAITLISTED` em atividade paga; o dublê promove (cancelamento de `participant2` feito direto no `db`); em até 3 s a tela mostra "Aguardando pagamento" e "Gerando cobrança…", e depois "Pagar fatura". Ajustar o T030 se faltar algo.
-- [ ] T040 [US4] Criar `frontend/tests/e2e/cancel-waitlist.spec.ts`, só `integrated` (research R7).
+- [X] T039 [P] [US4] Em `frontend/tests/unit/my-registrations.test.tsx`, um caso com timers falsos: `WAITLISTED` em atividade paga; o dublê promove (cancelamento de `participant2` feito direto no `db`); em até 3 s a tela mostra "Aguardando pagamento" e "Gerando cobrança…", e depois "Pagar fatura". Ajustar o T030 se faltar algo.
+- [X] T040 [US4] Criar `frontend/tests/e2e/cancel-waitlist.spec.ts`, só `integrated` (research R7).
   - **Preparação** por `apiAs` como `organizer@`: evento com W (gratuita, 1 vaga, com fila) e X (paga, `"20.00"`, 1 vaga, com fila); `waitAvailability` das duas.
   - **Sair da fila (US3, `WAITLISTED`)**, na atividade W:
     1. `participant2@` inscreve-se pela UI → "Confirmada".
@@ -353,7 +353,7 @@ description: "Tarefas da S14 — Interface web C: pagamento e cancelamento pelo 
 
 ### Implementação da US4
 
-- [ ] T041 [US4] Ajustes necessários para T039 e T040, em `frontend/src/components/MyRegistrations.tsx` e `EventActivities.tsx`. O ciclo de T030 já cobre `WAITLISTED`; o ajuste esperado é a consulta de pagamento disparar no mesmo ciclo em que a inscrição passa a `PENDING_PAYMENT`, sem esperar o próximo. Faz T039 e T040 passarem.
+- [X] T041 [US4] Ajustes necessários para T039 e T040, em `frontend/src/components/MyRegistrations.tsx` e `EventActivities.tsx`. O ciclo de T030 já cobre `WAITLISTED`; o ajuste esperado é a consulta de pagamento disparar no mesmo ciclo em que a inscrição passa a `PENDING_PAYMENT`, sem esperar o próximo. Faz T039 e T040 passarem. **Resultado:** nenhuma mudança necessária; o ciclo do T030 já consulta o pagamento de toda `PENDING_PAYMENT`, inclusive a recém-promovida, no mesmo ciclo.
 
 **Checkpoint**: `cancel-waitlist.spec.ts` verde no `integrated`.
 

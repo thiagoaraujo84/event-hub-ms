@@ -16,7 +16,7 @@ import {
   invoiceUrlOf,
   iso,
 } from "../fixtures";
-import { participantToken, SEED } from "../helpers";
+import { participant2Token, participantToken, SEED } from "../helpers";
 
 describe("MyRegistrations (US4, FR-014–FR-016)", () => {
   it("lista as próprias inscrições, da mais recente para a mais antiga, com atividade, evento, início e estado", async () => {
@@ -276,5 +276,39 @@ describe("MyRegistrations — cancelamento (S14 US3, FR-011 a FR-015)", () => {
     await userEvent.click(await screen.findByRole("button", { name: "Confirmar cancelamento" }));
     expect(await item.findByText("Cancelada")).toBeInTheDocument();
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+});
+
+describe("MyRegistrations — promoção da fila (S14 US4)", () => {
+  afterEach(() => vi.useRealTimers());
+  const tick = (ms = 3_100) => act(() => vi.advanceTimersByTimeAsync(ms));
+
+  it("promovida em atividade paga: Aguardando pagamento com prazo e Pagar fatura, sem recarregar", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const paid = addActivity(addEvent(), {
+      title: "Imersão",
+      price: "40.00",
+      capacity: 1,
+      waitlistEnabled: true,
+    });
+    const held = addRegistration(paid, SEED.participant2, "PENDING_PAYMENT");
+    addRegistration(paid, SEED.participant, "WAITLISTED");
+    renderWithAuth(<MyRegistrations />, { token: participantToken() });
+    const item = within(await screen.findByRole("article", { name: "Imersão" }));
+    expect(item.getByText("Na lista de espera")).toBeInTheDocument();
+
+    // o outro participante cancela (pelo dublê, que promove o primeiro da fila)
+    const response = await fetch(`http://localhost/api/registrations/${held.id}/cancel`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${participant2Token()}` },
+    });
+    expect(response.status).toBe(200);
+
+    await tick();
+    expect(await item.findByText("Aguardando pagamento")).toBeInTheDocument();
+    expect(await item.findByText(/^Pagar até /)).toBeInTheDocument();
+    // a cobrança do dublê fica pronta em 2 s: no mesmo ciclo ou no seguinte, o link aparece
+    await tick();
+    expect(await item.findByRole("link", { name: "Pagar fatura" })).toBeInTheDocument();
   });
 });
