@@ -255,6 +255,8 @@ services:
       STUB_API_KEY: ${ASAAS_API_KEY:?defina no .env}
       STUB_WEBHOOK_URL: http://nginx/api/webhooks/asaas
       STUB_WEBHOOK_TOKEN: ${ASAAS_WEBHOOK_TOKEN:?defina no .env}
+      # link de fatura que o navegador abre (página local de fatura do stub, S14)
+      STUB_PUBLIC_URL: http://localhost:${ASAAS_STUB_PORT:-8090}
     ports:
       - "127.0.0.1:${ASAAS_STUB_PORT:-8090}:8090"
     healthcheck:

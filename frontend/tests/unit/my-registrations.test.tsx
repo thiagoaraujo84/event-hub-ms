@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 import { MyRegistrations } from "@/components/MyRegistrations";
 import { server } from "../../mocks/node";
 import { renderWithAuth } from "../auth";
-import { addActivity, addEvent, addRegistration } from "../fixtures";
+import { addActivity, addEvent, addPayment, addRegistration, invoiceUrlOf } from "../fixtures";
 import { participantToken, SEED } from "../helpers";
 
 describe("MyRegistrations (US4, FR-014–FR-016)", () => {
@@ -60,5 +60,49 @@ describe("MyRegistrations (US4, FR-014–FR-016)", () => {
     fail = false;
     await userEvent.click(retry);
     expect(await screen.findByText("Você ainda não tem inscrições.")).toBeInTheDocument();
+  });
+});
+
+describe("MyRegistrations — pagamento (S14 US1, FR-004 a FR-007)", () => {
+  it("PENDING_PAYMENT mostra o prazo e o link da fatura", async () => {
+    const paid = addActivity(addEvent(), { title: "Workshop", price: "25.00" });
+    const reg = addRegistration(paid, SEED.participant, "PENDING_PAYMENT");
+    addPayment(reg, SEED.participant);
+    renderWithAuth(<MyRegistrations />, { token: participantToken() });
+    const item = within(await screen.findByRole("article", { name: "Workshop" }));
+    expect(item.getByText("Aguardando pagamento")).toBeInTheDocument();
+    expect(await item.findByRole("link", { name: "Pagar fatura" })).toHaveAttribute(
+      "href",
+      invoiceUrlOf(reg.id),
+    );
+    expect(item.getByText(/^Pagar até /)).toBeInTheDocument();
+  });
+
+  it("CONFIRMED paga com APPROVED mostra Ver fatura", async () => {
+    const paid = addActivity(addEvent(), { title: "Workshop", price: "25.00" });
+    const reg = addRegistration(paid, SEED.participant, "CONFIRMED");
+    addPayment(reg, SEED.participant, "APPROVED");
+    renderWithAuth(<MyRegistrations />, { token: participantToken() });
+    const item = within(await screen.findByRole("article", { name: "Workshop" }));
+    expect(await item.findByRole("link", { name: "Ver fatura" })).toHaveAttribute(
+      "href",
+      invoiceUrlOf(reg.id),
+    );
+  });
+
+  it("CONFIRMED gratuita não consulta Pagamentos", async () => {
+    let calls = 0;
+    server.use(
+      http.get("*/api/registrations/:id/payment", () => {
+        calls++;
+      }),
+    );
+    const free = addActivity(addEvent(), { title: "Oficina" });
+    addRegistration(free, SEED.participant, "CONFIRMED");
+    renderWithAuth(<MyRegistrations />, { token: participantToken() });
+    expect(
+      await within(await screen.findByRole("article", { name: "Oficina" })).findByText("Confirmada"),
+    ).toBeInTheDocument();
+    expect(calls).toBe(0);
   });
 });

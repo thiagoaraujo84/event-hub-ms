@@ -1,12 +1,12 @@
-import { screen, within } from "@testing-library/react";
+import { act, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { EventActivities } from "@/components/EventActivities";
 import { db } from "../../mocks/db";
 import { server } from "../../mocks/node";
 import { renderWithAuth } from "../auth";
-import { addActivity, addEvent, addRegistration, hours, iso } from "../fixtures";
+import { addActivity, addEvent, addRegistration, hours, invoiceUrlOf, iso } from "../fixtures";
 import { organizerToken, participantToken, SEED } from "../helpers";
 
 const card = (title: string) => screen.findByRole("article", { name: title });
@@ -25,8 +25,8 @@ describe("EventActivities — consulta (US1)", () => {
     expect(oficina.getByText(/Inscrições de .+ até .+/)).toBeInTheDocument();
     const workshop = within(await card("Workshop"));
     expect(workshop.getByText("R$ 25,00")).toBeInTheDocument();
-    expect(await workshop.findByText("Inscrição paga em breve pela interface")).toBeInTheDocument();
-    expect(workshop.queryByRole("button", { name: "Inscrever-se" })).not.toBeInTheDocument();
+    // S14: atividade paga oferece a inscrição como a gratuita (research R2)
+    expect(await workshop.findByRole("button", { name: "Inscrever-se" })).toBeInTheDocument();
   });
 
   it("lotada sem lista de espera aparece como Lotada, sem ação", async () => {
@@ -209,5 +209,33 @@ describe("EventActivities — lista de espera (US3)", () => {
     db.registrations.find((r) => r.participantId === SEED.participant)!.status = "CONFIRMED";
     renderWithAuth(<EventActivities eventId={event.eventId} />, { token: participantToken() });
     expect(await within(await card("Minicurso")).findByText("Confirmada")).toBeInTheDocument();
+  });
+});
+
+describe("EventActivities — inscrição paga (S14 US1)", () => {
+  afterEach(() => vi.useRealTimers());
+
+  it("inscreve-se, vê Aguardando pagamento, Gerando cobrança e depois o link, sem recarregar", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    const event = addEvent();
+    addActivity(event, { title: "Workshop", price: "25.00", capacity: 5 });
+    renderWithAuth(<EventActivities eventId={event.eventId} />, { token: participantToken() });
+
+    const workshop = within(await card("Workshop"));
+    await user.click(await workshop.findByRole("button", { name: "Inscrever-se" }));
+    await user.click(await screen.findByRole("button", { name: "Confirmar inscrição" }));
+
+    expect(await workshop.findByText("Aguardando pagamento")).toBeInTheDocument();
+    expect(await workshop.findByText("Gerando cobrança…")).toBeInTheDocument();
+    expect(workshop.getByText(/^Pagar até /)).toBeInTheDocument();
+    expect(await workshop.findByText("4 de 5 vagas livres")).toBeInTheDocument();
+
+    await act(() => vi.advanceTimersByTimeAsync(3_500));
+    const reg = db.registrations.find((r) => r.participantId === SEED.participant)!;
+    expect(await workshop.findByRole("link", { name: "Pagar fatura" })).toHaveAttribute(
+      "href",
+      invoiceUrlOf(reg.id),
+    );
   });
 });

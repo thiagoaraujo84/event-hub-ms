@@ -129,20 +129,20 @@ description: "Tarefas da S14 — Interface web C: pagamento e cancelamento pelo 
 
 ### Testes da US1 (escrever antes, ver falhar) ⚠️
 
-- [ ] T013 [P] [US1] Em `asaas-stub/src/test/java/eventhub/asaasstub/AsaasStubTest.java`, casos novos (research R6, contracts/ui-routes §4) que falham antes de T019:
+- [X] T013 [P] [US1] Em `asaas-stub/src/test/java/eventhub/asaasstub/AsaasStubTest.java`, casos novos (research R6, contracts/ui-routes §4) que falham antes de T019:
   - `GET /i/{id}` de cobrança pendente → 200, `text/html; charset=utf-8`, com "Fatura {id}", o valor no formato "R$ 25,00", o `dueDate` e um formulário `method="post" action="/i/{id}/pay"` com botão "Pagar";
   - `GET /i/{id}` de cobrança desconhecida e de cobrança removida por `DELETE /v3/payments/{id}` → 404 com "Fatura inexistente";
   - `GET /i/{id}` não exige `access_token`;
   - um stub iniciado com URL pública `http://exemplo.test:9999` devolve `invoiceUrl = "http://exemplo.test:9999/i/{id}"` no `POST /v3/payments`, e sem ela continua `rootUrl() + "/i/" + id`;
   - o HTML escapa `<`, `>`, `&` e `"` (cobrança com `externalReference` hostil não injeta marcação; só `id`, valor, vencimento e estado aparecem).
-- [ ] T014 [P] [US1] Atualizar `frontend/tests/unit/participation.test.ts` (falha antes de T020): o caso "paid: atividade paga não tem ação na S13" sai e entram os seguintes:
+- [X] T014 [P] [US1] Atualizar `frontend/tests/unit/participation.test.ts` (falha antes de T020): o caso "paid: atividade paga não tem ação na S13" sai e entram os seguintes:
   - atividade paga com vaga → `{ kind: "register", action: "register", paid: true }`;
   - paga lotada com fila → `waitlist` com `paid: true`;
   - paga lotada sem fila → `full`;
   - paga fora da janela → `notOpen`/`closed`;
   - gratuita → `paid: false`;
   - sem `PARTICIPANT` → sem `action`.
-- [ ] T015 [P] [US1] Criar `frontend/tests/unit/payment.test.ts` para `paymentView` (falha antes de T021), com um caso por linha da tabela PaymentView do data-model:
+- [X] T015 [P] [US1] Criar `frontend/tests/unit/payment.test.ts` para `paymentView` (falha antes de T021), com um caso por linha da tabela PaymentView do data-model:
   - `creating`: `PENDING_PAYMENT` com 404, com `PENDING_CREATION` e com `FAILED`/`CANCELLED` sem link;
   - `payable`: `CHARGE_CREATED` com `invoiceUrl`;
   - `overdue`: `agora > expiresAt`, com precedência sobre `payable`, `creating` e `unavailable`;
@@ -150,18 +150,18 @@ description: "Tarefas da S14 — Interface web C: pagamento e cancelamento pelo 
   - `forbidden`: 403 de Pagamentos (`ForbiddenError`), em qualquer estado da inscrição, com precedência sobre todas as outras visões, inclusive `overdue` (FR-016);
   - `receipt`: `CONFIRMED` paga com `APPROVED` e `invoiceUrl`;
   - `none`: `CONFIRMED` paga sem link ou com erro, `CONFIRMED` gratuita, `WAITLISTED` e estados terminais.
-- [ ] T016 [P] [US1] Criar `frontend/tests/unit/payment-info.test.tsx` (falha antes de T022):
+- [X] T016 [P] [US1] Criar `frontend/tests/unit/payment-info.test.tsx` (falha antes de T022):
   - `creating` mostra "Gerando cobrança…" e "Pagar até {data e hora local}";
   - `payable` mostra o link "Pagar fatura" com `href` igual ao `invoiceUrl`, `target="_blank"` e `rel` contendo `noopener` e `noreferrer`;
   - `overdue` mostra "Prazo encerrado; aguardando o sistema" e nenhum link;
   - `unavailable` mostra "Link de pagamento indisponível no momento" e o botão "Tentar de novo", que chama `onRetry`;
   - `receipt` mostra o link "Ver fatura";
   - `forbidden` mostra "Acesso negado" (texto da S12), sem link e sem "Tentar de novo".
-- [ ] T017 [P] [US1] Atualizar `frontend/tests/unit/register-dialog.test.tsx` (falha antes de T023):
+- [X] T017 [P] [US1] Atualizar `frontend/tests/unit/register-dialog.test.tsx` (falha antes de T023):
   - com atividade paga, o diálogo mostra o preço ("R$ 25,00") e o texto "A vaga fica reservada até o prazo de pagamento e só é confirmada após o pagamento aprovado.";
   - com gratuita, não mostra esse texto;
   - a resposta `PENDING_PAYMENT` chega ao `onRegistered`.
-- [ ] T018 [P] [US1] Atualizar `frontend/tests/unit/event-activities.test.tsx` (falha antes de T024):
+- [X] T018 [P] [US1] Atualizar `frontend/tests/unit/event-activities.test.tsx` (falha antes de T024):
   - o caso "Inscrição paga em breve pela interface" sai;
   - atividade paga com vaga mostra "Inscrever-se";
   - depois de confirmar, o card mostra "Aguardando pagamento", "Gerando cobrança…" e, avançando os timers falsos além de 3 s, o link "Pagar fatura" (MSW com `readyAt`);
@@ -171,7 +171,7 @@ description: "Tarefas da S14 — Interface web C: pagamento e cancelamento pelo 
 
 ### Implementação da US1
 
-- [ ] T019 [US1] Em `asaas-stub/src/main/java/eventhub/asaasstub/AsaasStub.java` (research R6):
+- [X] T019 [US1] Em `asaas-stub/src/main/java/eventhub/asaasstub/AsaasStub.java` (research R6):
   - **URL pública:** acrescentar o parâmetro `publicUrl` (sobrecarga de `start(port, apiKey, webhookUrl, webhookToken, publicUrl)`; o `start` atual delega com `null`). O `invoiceUrl` usa `(publicUrl != null ? publicUrl : rootUrl()) + "/i/" + id`.
   - **Roteamento em `handle`:** antes da checagem de `/v3/`, tratar `GET /i/{id}` e `POST /i/{id}/pay`, sem `access_token` e sem entrar em `requests` nem em `faults`.
   - **`GET /i/{id}`** devolve HTML escapado (método `html(String)` local), `Content-Type: text/html; charset=utf-8`, com estilo inline e sem script:
@@ -181,19 +181,19 @@ description: "Tarefas da S14 — Interface web C: pagamento e cancelamento pelo 
   - O formulário "Pagar" já aponta para `POST /i/{id}/pay`, mas essa rota **só é implementada no T029**, depois dos testes do T025 (test-first). Até lá, o `POST` cai no 404 genérico.
 
   Em `asaas-stub/src/main/java/eventhub/asaasstub/Main.java`, ler a variável opcional `STUB_PUBLIC_URL` e atualizar o Javadoc. Em `docker-compose.yml`, no serviço `asaas-stub`, acrescentar `STUB_PUBLIC_URL: http://localhost:${ASAAS_STUB_PORT:-8090}` (research R6), para que o link abra no navegador mesmo com a porta publicada trocada. Faz T013 passar (`./mvnw -pl asaas-stub verify`).
-- [ ] T020 [US1] Em `frontend/src/lib/participation.ts` (research R2):
+- [X] T020 [US1] Em `frontend/src/lib/participation.ts` (research R2):
   - remover `{ kind: "paid" }` do tipo e o ramo `if (!isFree(activity.price)) return { kind: "paid" }`;
   - acrescentar `paid: boolean` às variantes `register` e `waitlist` (`paid = !isFree(activity.price)`).
 
   Faz T014 passar.
-- [ ] T021 [P] [US1] Criar `frontend/src/lib/payment.ts` com o tipo `PaymentResult = { status: "ok"; data: Payment } | { status: "notFound" } | { status: "forbidden" } | { status: "error"; error: unknown } | { status: "skipped" }` e `paymentView(registration, paid: boolean, result, now): PaymentView`. Os valores são `none`, `creating(expiresAt)`, `payable(url, expiresAt)`, `overdue`, `unavailable(expiresAt)`, `forbidden` e `receipt(url)`, nas regras e na precedência do data-model. Um 401 não chega aqui: o `useApi` renova a sessão ou leva ao login, como na S12. Exportar também `needsPayment(registration, paid)`, verdadeiro para `PENDING_PAYMENT` e para `CONFIRMED` paga. Faz T015 passar.
-- [ ] T022 [P] [US1] Criar `frontend/src/components/PaymentInfo.tsx`. Recebe `view: PaymentView` e `onRetry`, e renderiza os textos estáveis de contracts/ui-routes §3:
+- [X] T021 [P] [US1] Criar `frontend/src/lib/payment.ts` com o tipo `PaymentResult = { status: "ok"; data: Payment } | { status: "notFound" } | { status: "forbidden" } | { status: "error"; error: unknown } | { status: "skipped" }` e `paymentView(registration, paid: boolean, result, now): PaymentView`. Os valores são `none`, `creating(expiresAt)`, `payable(url, expiresAt)`, `overdue`, `unavailable(expiresAt)`, `forbidden` e `receipt(url)`, nas regras e na precedência do data-model. Um 401 não chega aqui: o `useApi` renova a sessão ou leva ao login, como na S12. Exportar também `needsPayment(registration, paid)`, verdadeiro para `PENDING_PAYMENT` e para `CONFIRMED` paga. Faz T015 passar.
+- [X] T022 [P] [US1] Criar `frontend/src/components/PaymentInfo.tsx`. Recebe `view: PaymentView` e `onRetry`, e renderiza os textos estáveis de contracts/ui-routes §3:
   - o link é o `Link` do HeroUI v3, com `href`, `target="_blank"` e `rel="noopener noreferrer"`;
   - as datas são formatadas pelo helper de data existente em `frontend/src/lib/`, no fuso do navegador.
 
   Faz T016 passar.
-- [ ] T023 [US1] Em `frontend/src/components/RegisterDialog.tsx`, com `paid`, mostrar o preço formatado (helper de `frontend/src/lib/price.ts`) e o aviso de reserva (FR-002). A chave por intenção e as recusas da S13 continuam como estão (FR-003). Faz T017 passar.
-- [ ] T024 [US1] Em `frontend/src/components/ActivityCard.tsx`:
+- [X] T023 [US1] Em `frontend/src/components/RegisterDialog.tsx`, com `paid`, mostrar o preço formatado (helper de `frontend/src/lib/price.ts`) e o aviso de reserva (FR-002). A chave por intenção e as recusas da S13 continuam como estão (FR-003). Faz T017 passar.
+- [X] T024 [US1] Em `frontend/src/components/ActivityCard.tsx`:
   - remover o `case "paid"`;
   - passar `paid` ao `RegisterDialog`;
   - na variante `registered`, mostrar `RegistrationStatusChip` e `PaymentInfo`.

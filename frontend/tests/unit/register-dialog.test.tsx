@@ -124,3 +124,48 @@ describe("RegisterDialog (US2, FR-008, FR-009, FR-011)", () => {
     expect(screen.getByRole("button", { name: "Entrar na lista de espera" })).toBeInTheDocument();
   });
 });
+
+describe("RegisterDialog em atividade paga (S14 US1, FR-002, FR-003)", () => {
+  const NOTICE =
+    "A vaga fica reservada até o prazo de pagamento e só é confirmada após o pagamento aprovado.";
+
+  function setupPaid(price: string) {
+    const activity = addActivity(addEvent(), { title: "Workshop pago", price });
+    const onRegistered = vi.fn();
+    renderWithAuth(
+      <RegisterDialog
+        activityId={activity.activityId}
+        title={activity.title}
+        mode="register"
+        price={price}
+        onRegistered={onRegistered}
+        onRefused={vi.fn()}
+      />,
+      { token: participantToken() },
+    );
+    return { onRegistered };
+  }
+
+  it("mostra o preço e o aviso de reserva, e entrega PENDING_PAYMENT", async () => {
+    const keys = spyRegistrations();
+    const { onRegistered } = setupPaid("25.00");
+    await userEvent.click(screen.getByRole("button", { name: "Inscrever-se" }));
+    const dialog = await screen.findByRole("alertdialog", { name: /Workshop pago/ });
+    expect(dialog).toHaveTextContent(/R\$\s25,00/);
+    expect(dialog).toHaveTextContent(NOTICE);
+    await userEvent.click(await confirmButton());
+    await waitFor(() => expect(onRegistered).toHaveBeenCalledTimes(1));
+    expect(onRegistered.mock.calls[0][0]).toMatchObject({
+      status: "PENDING_PAYMENT",
+      expiresAt: expect.any(String),
+    });
+    expect(keys).toHaveLength(1);
+  });
+
+  it("gratuita não mostra o aviso de reserva", async () => {
+    setupPaid("0.00");
+    await userEvent.click(screen.getByRole("button", { name: "Inscrever-se" }));
+    const dialog = await screen.findByRole("alertdialog", { name: /Workshop pago/ });
+    expect(dialog).not.toHaveTextContent(NOTICE);
+  });
+});

@@ -1,4 +1,5 @@
-// Qual situação e qual ação mostrar para uma atividade (S13 research R4, data-model).
+// Qual situação e qual ação mostrar para uma atividade (S13 research R4, S14 research R2).
+// Atividade paga segue a mesma árvore da gratuita; `paid` só muda o texto da confirmação.
 // Só orienta a pessoa: a reserva é decidida por Inscrições, e toda recusa é exibida (FR-023).
 import type { Activity, Availability, Registration, RegistrationStatus } from "@/api/types";
 import { isFree } from "./price";
@@ -14,14 +15,13 @@ export type ParticipationAction = "register" | "waitlist";
 export type ParticipationView =
   | { kind: "ended" }
   | { kind: "registered"; status: RegistrationStatus }
-  | { kind: "paid" }
   | { kind: "loading" }
   | { kind: "pending" }
   | { kind: "unavailable" }
   | { kind: "notOpen"; opensAt: string }
   | { kind: "closed" }
-  | { kind: "register"; action?: "register" }
-  | { kind: "waitlist"; action?: "waitlist" }
+  | { kind: "register"; action?: "register"; paid: boolean }
+  | { kind: "waitlist"; action?: "waitlist"; paid: boolean }
   | { kind: "full" };
 
 const ACTIVE: RegistrationStatus[] = ["WAITLISTED", "PENDING_PAYMENT", "CONFIRMED"];
@@ -43,7 +43,6 @@ export function participationView(
   if (Date.parse(activity.endsAt) < now) return { kind: "ended" };
   if (myRegistration && isActive(myRegistration.status))
     return { kind: "registered", status: myRegistration.status };
-  if (!isFree(activity.price)) return { kind: "paid" };
   if (availability.status === "loading") return { kind: "loading" };
   if (availability.status === "pending") return { kind: "pending" };
   if (availability.status === "error") return { kind: "unavailable" };
@@ -52,9 +51,14 @@ export function participationView(
   if (now < Date.parse(data.registrationOpensAt))
     return { kind: "notOpen", opensAt: data.registrationOpensAt };
   if (now >= Date.parse(data.registrationClosesAt)) return { kind: "closed" };
+  const paid = !isFree(activity.price);
   if (freeSeats(data) > 0)
-    return isParticipant ? { kind: "register", action: "register" } : { kind: "register" };
+    return isParticipant
+      ? { kind: "register", action: "register", paid }
+      : { kind: "register", paid };
   if (activity.waitlistEnabled)
-    return isParticipant ? { kind: "waitlist", action: "waitlist" } : { kind: "waitlist" };
+    return isParticipant
+      ? { kind: "waitlist", action: "waitlist", paid }
+      : { kind: "waitlist", paid };
   return { kind: "full" };
 }

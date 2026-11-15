@@ -5,7 +5,9 @@ import { useState } from "react";
 import type { Activity, Registration } from "@/api/types";
 import { formatDateTime, formatPeriod } from "@/lib/datetime";
 import { freeSeats, participationView, type AvailabilityState } from "@/lib/participation";
+import type { PaymentView } from "@/lib/payment";
 import { formatPrice, isFree } from "@/lib/price";
+import { PaymentInfo } from "./PaymentInfo";
 import { RegisterDialog } from "./RegisterDialog";
 import { RegistrationStatusChip } from "./RegistrationStatusChip";
 
@@ -21,6 +23,9 @@ export interface ActivityCardProps {
   onRegistered: (registration: Registration) => void;
   /** Recusa do backend (FR-011): a página recarrega a disponibilidade e as inscrições. */
   onRefused: () => void;
+  /** Pagamento da inscrição da pessoa (S14 research R3); `none` quando não se aplica. */
+  payment?: PaymentView;
+  onRetryPayment?: () => void;
 }
 
 /**
@@ -36,6 +41,8 @@ export function ActivityCard({
   onReloadAvailability,
   onRegistered,
   onRefused,
+  payment = { kind: "none" },
+  onRetryPayment = () => {},
 }: ActivityCardProps) {
   const [notice, setNotice] = useState<string | null>(null);
   const view = participationView(activity, availability, myRegistration, isParticipant, now);
@@ -77,6 +84,7 @@ export function ActivityCard({
             activityId={activity.activityId}
             title={activity.title}
             mode={view.action}
+            price={activity.price}
             onRegistered={(registration) => {
               setNotice(null);
               onRegistered(registration);
@@ -88,6 +96,7 @@ export function ActivityCard({
           />
         )}
       </div>
+      {view.kind === "registered" && <PaymentInfo view={payment} onRetry={onRetryPayment} />}
       {notice && (
         <p className="text-sm text-danger" role="alert">
           {notice}
@@ -109,8 +118,6 @@ function Situation({
       return <span className="text-sm">Atividade encerrada</span>;
     case "registered":
       return <RegistrationStatusChip status={view.status} />;
-    case "paid":
-      return <span className="text-sm">Inscrição paga em breve pela interface</span>;
     case "loading":
       return <span className="text-sm">Carregando disponibilidade…</span>;
     case "pending":

@@ -172,6 +172,63 @@ class AsaasStubTest {
         assertThat(charge.path("value").decimalValue()).isEqualByComparingTo("49.00");
     }
 
+    // ---- página de fatura (S14 research R6, FR-021a) ----
+
+    @Test
+    void invoicePageShowsAmountDueDateAndPayButtonWithoutApiKey() throws Exception {
+        var id = json(post("/payments", paymentBody("r-10"))).path("id").asString();
+
+        var page = page("/i/" + id);
+
+        assertThat(page.statusCode()).isEqualTo(200);
+        assertThat(page.headers().firstValue("Content-Type")).hasValue("text/html; charset=utf-8");
+        assertThat(page.body()).contains("Fatura " + id, "R$ 50,00", "2026-11-20", "Pagar")
+                .contains("method=\"post\"", "action=\"/i/" + id + "/pay\"")
+                .doesNotContain("<script");
+        assertThat(stub.requests("GET /i/")).isZero();
+    }
+
+    @Test
+    void invoicePageOfUnknownOrDeletedChargeIsNotFound() throws Exception {
+        var unknown = page("/i/pay_desconhecida");
+        assertThat(unknown.statusCode()).isEqualTo(404);
+        assertThat(unknown.body()).contains("Fatura inexistente");
+
+        var id = json(post("/payments", paymentBody("r-11"))).path("id").asString();
+        delete("/payments/" + id);
+        var removed = page("/i/" + id);
+        assertThat(removed.statusCode()).isEqualTo(404);
+        assertThat(removed.body()).contains("Fatura inexistente").doesNotContain("Pagar");
+    }
+
+    @Test
+    void invoiceUrlUsesThePublicUrlWhenConfigured() throws Exception {
+        var id = json(post("/payments", paymentBody("r-12"))).path("id").asString();
+        assertThat(json(get("/payments/" + id)).path("invoiceUrl").asString())
+                .isEqualTo(stub.rootUrl() + "/i/" + id);
+
+        stub.stop();
+        stub = AsaasStub.start(0, KEY, "http://localhost:" + receiver.getAddress().getPort() + "/hook", TOKEN,
+                "http://exemplo.test:9999");
+        var created = json(post("/payments", paymentBody("r-13")));
+        assertThat(created.path("invoiceUrl").asString())
+                .isEqualTo("http://exemplo.test:9999/i/" + created.path("id").asString());
+    }
+
+    @Test
+    void invoicePageEscapesHtml() throws Exception {
+        var body = """
+                {"customer":"cus_1","billingType":"UNDEFINED","value":50.00,"dueDate":"<b>&\\"x</b>",
+                 "externalReference":"<script>alert(1)</script>","description":"Inscrição"}
+                """;
+        var id = json(post("/payments", body)).path("id").asString();
+
+        var page = page("/i/" + id).body();
+
+        assertThat(page).contains("&lt;b&gt;&amp;&quot;x&lt;/b&gt;")
+                .doesNotContain("<b>", "<script", "alert(1)");
+    }
+
     private static String paymentBody(String externalReference) {
         return """
                 {"customer":"cus_1","billingType":"UNDEFINED","value":50.00,"dueDate":"2026-11-20",
@@ -191,6 +248,11 @@ class AsaasStubTest {
 
     private HttpResponse<String> delete(String path) throws Exception {
         return HTTP.send(request(path).DELETE().build(), HttpResponse.BodyHandlers.ofString());
+    }
+
+    private HttpResponse<String> page(String path) throws Exception {
+        return HTTP.send(HttpRequest.newBuilder(URI.create(stub.rootUrl() + path)).GET().build(),
+                HttpResponse.BodyHandlers.ofString());
     }
 
     private HttpRequest.Builder request(String path) {
