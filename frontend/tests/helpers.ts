@@ -21,6 +21,7 @@ export function makeToken(
 
 export const SEED = {
   participant: "00000000-0000-4000-8000-000000000001",
+  participant2: "00000000-0000-4000-8000-000000000005",
   organizer: "00000000-0000-4000-8000-000000000002",
   admin: "00000000-0000-4000-8000-000000000003",
   organization: "10000000-0000-4000-8000-000000000001",
@@ -29,3 +30,4 @@ export const SEED = {
 
 export const organizerToken = () => makeToken(SEED.organizer, ["ORGANIZER"]);
 export const participantToken = () => makeToken(SEED.participant, ["PARTICIPANT"]);
+export const participant2Token = () => makeToken(SEED.participant2, ["PARTICIPANT"]);

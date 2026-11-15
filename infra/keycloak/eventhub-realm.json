@@ -130,6 +130,48 @@
       ]
     },
     {
+      "id": "00000000-0000-4000-8000-000000000005",
+      "username": "participant2@eventhub.local",
+      "email": "participant2@eventhub.local",
+      "emailVerified": true,
+      "enabled": true,
+      "firstName": "Pedro",
+      "lastName": "Participante",
+      "attributes": {
+        "cpfCnpj": [
+          "98765432100"
+        ],
+        "postalCode": [
+          "01310100"
+        ],
+        "address": [
+          "Avenida Paulista"
+        ],
+        "addressNumber": [
+          "1000"
+        ],
+        "province": [
+          "Bela Vista"
+        ],
+        "cityName": [
+          "São Paulo"
+        ],
+        "state": [
+          "SP"
+        ]
+      },
+      "credentials": [
+        {
+          "type": "password",
+          "value": "${SEED_USER_PASSWORD}",
+          "temporary": false
+        }
+      ],
+      "realmRoles": [
+        "PARTICIPANT"
+      ]
+    },
+    {
       "id": "00000000-0000-4000-8000-000000000002",
       "username": "organizer@eventhub.local",
       "email": "organizer@eventhub.local",

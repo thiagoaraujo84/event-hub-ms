@@ -17,7 +17,7 @@ export function OrganizerHome({
   organizationId: string | null;
   onSelectOrganization: (organizationId: string) => void;
 }) {
-  const api = useApi();
+  const api = useApi().core;
   const orgs = useLoad(() => api.listMyOrganizations(), [api]);
 
   if (orgs.state.status === "loading") return <LoadingState />;
@@ -70,7 +70,7 @@ export function OrganizerHome({
 }
 
 function EventList({ organizationId }: { organizationId: string }) {
-  const api = useApi();
+  const api = useApi().core;
   const events = useLoad(() => api.listOrganizationEvents(organizationId), [api, organizationId]);
 
   if (events.state.status === "loading") return <LoadingState />;
