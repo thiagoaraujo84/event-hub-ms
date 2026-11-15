@@ -1,5 +1,6 @@
 import type { paths as CorePaths } from "./core.schema";
 import type { paths as RegistrationsPaths } from "./registrations.schema";
+import type { paths as PaymentsPaths } from "./payments.schema";
 import {
   ForbiddenError,
   NetworkError,
@@ -11,8 +12,8 @@ import type { Problem } from "./types";
 
 export type Method = "get" | "post";
 
-/** Caminhos dos dois contratos consumidos pela UI (Núcleo e Inscrições). */
-export type Paths = CorePaths & RegistrationsPaths;
+/** Caminhos dos contratos consumidos pela UI: Núcleo, Inscrições e Pagamentos (S14 research R1). */
+export type Paths = CorePaths & RegistrationsPaths & PaymentsPaths;
 
 /** Só combinações de caminho e método que existem no contrato compilam. */
 export type Route<P extends keyof Paths, M extends Method> = Paths[P][M] extends undefined

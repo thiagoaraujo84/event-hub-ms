@@ -10,7 +10,8 @@ export const USERS = {
 
 /**
  * Valida toda resposta /api/* da página contra o contrato do serviço que a serve (roteamento do
- * Gateway: Inscrições ou Núcleo). Os erros vão para `errors`; o teste os confere no fim.
+ * Gateway: Pagamentos para /registrations/{id}/payment, Inscrições ou Núcleo; S14 research R7).
+ * Os erros vão para `errors`; o teste os confere no fim.
  * Se a página navegou antes de o corpo ser lido (o navegador o descarta), confere só a operação
  * e o status: não há corpo a validar, e isso não é divergência de contrato.
  */
@@ -75,6 +76,26 @@ export async function apiAs<T = unknown>(
       return { status: response.status, json: text ? JSON.parse(text) : undefined };
     },
     { method, path, body, headers },
+  );
+}
+
+interface MyRegistration {
+  id: string;
+  activityId: string;
+  status: string;
+  expiresAt?: string;
+}
+
+/** A inscrição ativa da pessoa logada na atividade (para guardar o `id` nos testes da S14). */
+export async function myRegistration(
+  page: Page,
+  activityId: string,
+): Promise<MyRegistration | undefined> {
+  const { json } = await apiAs<MyRegistration[]>(page, "GET", "/registrations");
+  return json.find(
+    (r) =>
+      r.activityId === activityId &&
+      ["WAITLISTED", "PENDING_PAYMENT", "CONFIRMED"].includes(r.status),
   );
 }
 

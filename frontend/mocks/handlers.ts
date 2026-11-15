@@ -1,10 +1,10 @@
-// Dublê do Núcleo e de Inscrições para desenvolvimento e testes de componente
-// (S12 research R6, S13 research R12). Segue contracts/http/core.openapi.yaml e
-// contracts/http/registrations.openapi.yaml; os testes de contrato (tests/contract) garantem isso.
+// Dublê do Núcleo, de Inscrições e de Pagamentos para desenvolvimento e testes de componente
+// (S12 research R6, S13 research R12, S14 research R8). Segue contracts/http/core.openapi.yaml,
+// registrations.openapi.yaml e payments.openapi.yaml; os testes de contrato (tests/contract) garantem isso.
 // Não é aceite: o T33 de aceite roda contra o Núcleo real (constituição V).
 import { http, HttpResponse } from "msw";
 import type { Activity, ActivityInput, Event, EventInput, Status } from "../src/api/types";
-import { db, isMember, type StoredRegistration } from "./db";
+import { db, isMember, type StoredPayment, type StoredRegistration } from "./db";
 
 const PROBLEM = "https://eventhub.local/problems/";
 
@@ -170,6 +170,68 @@ const toRegistration = (r: StoredRegistration) => ({
 });
 
 const nowMs = () => new Date().toISOString();
+
+const isPaid = (activity: Activity) => !/^0+\.00$/.test(activity.price);
+
+/** Reserva paga (RN08): prazo `min(agora + TTL, registrationClosesAt)` e o pedido de cobrança. */
+function requestPayment(registration: StoredRegistration, activity: Activity, t: number) {
+  registration.status = "PENDING_PAYMENT";
+  registration.expiresAt = new Date(
+    Math.min(t + TTL_MS, Date.parse(activity.registrationClosesAt)),
+  ).toISOString();
+  db.payments = db.payments.filter((p) => p.registrationId !== registration.id);
+  db.payments.push({
+    registrationId: registration.id,
+    participantId: registration.participantId,
+    status: "PENDING_CREATION",
+    amount: activity.price,
+    expiresAt: registration.expiresAt,
+    readyAt: t + 2_000,
+  });
+}
+
+/** Libera a vaga e promove o WAITLISTED mais antigo (ADR-007; em paga, só antes do fechamento). */
+function promoteFirst(activity: Activity) {
+  if (reservedOf(activity.activityId) >= activity.capacity) return;
+  const first = db.registrations
+    .filter((r) => r.activityId === activity.activityId && r.status === "WAITLISTED")
+    .sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt))[0];
+  if (!first) return;
+  const t = Date.now();
+  if (!isPaid(activity)) first.status = "CONFIRMED";
+  else if (t < Date.parse(activity.registrationClosesAt)) requestPayment(first, activity, t);
+}
+
+/** Visão pública do pagamento, ou `undefined` enquanto Pagamentos não souber da inscrição (404). */
+function paymentView(p: StoredPayment) {
+  let status = p.status;
+  if (status === "PENDING_CREATION") {
+    const t = Date.now();
+    if (t < p.readyAt - 1_000) return undefined;
+    if (t >= p.readyAt) status = "CHARGE_CREATED";
+  }
+  const withLink = status === "CHARGE_CREATED" || status === "APPROVED";
+  return {
+    registrationId: p.registrationId,
+    status,
+    amount: p.amount,
+    expiresAt: p.expiresAt,
+    ...(withLink && { invoiceUrl: `https://sandbox.asaas.com/i/mock-${p.registrationId}` }),
+  };
+}
+
+/**
+ * Controle do dublê (só testes e `next dev`): o pagamento é aprovado e a inscrição confirmada,
+ * como fariam o webhook e `payment.approved.v1` no stack real.
+ */
+export function approvePayment(registrationId: string) {
+  const payment = db.payments.find((p) => p.registrationId === registrationId);
+  const registration = db.registrations.find((r) => r.id === registrationId);
+  if (!payment || registration?.status !== "PENDING_PAYMENT") return;
+  payment.status = "APPROVED";
+  registration.status = "CONFIRMED";
+  delete registration.expiresAt;
+}
 const isUuid = (v: unknown) =>
   typeof v === "string" &&
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v);
@@ -267,13 +329,9 @@ export const handlers = [
       status,
       createdAt: nowMs(),
       idempotencyKey: key,
-      ...(status === "PENDING_PAYMENT" && {
-        expiresAt: new Date(
-          Math.min(t + TTL_MS, Date.parse(activity.registrationClosesAt)),
-        ).toISOString(),
-      }),
     };
     db.registrations.push(registration);
+    if (status === "PENDING_PAYMENT") requestPayment(registration, activity, t);
     return HttpResponse.json(toRegistration(registration), { status: 201 });
   }),
 
@@ -286,6 +344,48 @@ export const handlers = [
         .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt))
         .map(toRegistration),
     );
+  }),
+
+  // Cancelamento (S3/S4): ordem de decisões do contrato
+  http.post(`${API}/registrations/:registrationId/cancel`, ({ request, params }) => {
+    const user = caller(request);
+    if (!user) return unauthorized();
+    if (!user.roles.includes("PARTICIPANT")) return forbidden();
+    if (!isUuid(params.registrationId))
+      return problem(400, "validation", "Dados inválidos", undefined, [
+        { field: "registrationId", message: "Deve ser um UUID." },
+      ]);
+    const registration = db.registrations.find(
+      (r) => r.id === params.registrationId && r.participantId === user.sub,
+    );
+    if (!registration) return notFound();
+    if (registration.status === "CANCELLED") return HttpResponse.json(toRegistration(registration));
+    const activity = db.activities.find((a) => a.activityId === registration.activityId);
+    if (activity && Date.now() >= Date.parse(activity.startsAt))
+      return problem(422, "cancellation-closed", "Cancelamento encerrado", "A atividade já começou.");
+    const occupied = OCCUPYING.includes(registration.status);
+    registration.status = "CANCELLED";
+    delete registration.expiresAt;
+    const payment = db.payments.find((p) => p.registrationId === registration.id);
+    if (payment && payment.status !== "APPROVED") payment.status = "CANCELLED";
+    if (occupied && activity) promoteFirst(activity);
+    return HttpResponse.json(toRegistration(registration));
+  }),
+
+  // Pagamentos (contracts/http/payments.openapi.yaml)
+  http.get(`${API}/registrations/:registrationId/payment`, ({ request, params }) => {
+    const user = caller(request);
+    if (!user) return unauthorized();
+    if (!user.roles.includes("PARTICIPANT")) return forbidden();
+    if (!isUuid(params.registrationId))
+      return problem(400, "validation", "Dados inválidos", undefined, [
+        { field: "registrationId", message: "Deve ser um UUID." },
+      ]);
+    const payment = db.payments.find(
+      (p) => p.registrationId === params.registrationId && p.participantId === user.sub,
+    );
+    const view = payment && paymentView(payment);
+    return view ? HttpResponse.json(view) : notFound();
   }),
 
   http.get(`${API}/me/organizations`, ({ request }) => {

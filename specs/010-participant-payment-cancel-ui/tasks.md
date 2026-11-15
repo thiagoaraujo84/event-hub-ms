@@ -25,8 +25,8 @@ description: "Tarefas da S14 — Interface web C: pagamento e cancelamento pelo 
 
 **Purpose**: tipos do contrato de Pagamentos (research R1)
 
-- [ ] T001 Em `frontend/package.json`, acrescentar ao script `gen:types` a geração de `src/api/payments.schema.d.ts` a partir de `../contracts/http/payments.openapi.yaml` (`&& openapi-typescript ../contracts/http/payments.openapi.yaml -o src/api/payments.schema.d.ts`). Depois rodar `npm run gen:types` e versionar `frontend/src/api/payments.schema.d.ts`.
-- [ ] T002 Em `frontend/scripts/check-types.mjs`, acrescentar o par `["../contracts/http/payments.openapi.yaml", "src/api/payments.schema.d.ts"]` e atualizar o comentário do topo (S14 research R1).
+- [X] T001 Em `frontend/package.json`, acrescentar ao script `gen:types` a geração de `src/api/payments.schema.d.ts` a partir de `../contracts/http/payments.openapi.yaml` (`&& openapi-typescript ../contracts/http/payments.openapi.yaml -o src/api/payments.schema.d.ts`). Depois rodar `npm run gen:types` e versionar `frontend/src/api/payments.schema.d.ts`.
+- [X] T002 Em `frontend/scripts/check-types.mjs`, acrescentar o par `["../contracts/http/payments.openapi.yaml", "src/api/payments.schema.d.ts"]` e atualizar o comentário do topo (S14 research R1).
 
 **Checkpoint**: `npm run check:types` verde com os três schemas.
 
@@ -40,11 +40,11 @@ description: "Tarefas da S14 — Interface web C: pagamento e cancelamento pelo 
 
 ### Testes primeiro
 
-- [ ] T003 [P] Estender `frontend/tests/contract/validator.ts` para três contratos:
+- [X] T003 [P] Estender `frontend/tests/contract/validator.ts` para três contratos:
   - `ContractName = "core" | "registrations" | "payments"`, com `payments` carregado de `payments.openapi.yaml`;
   - `contractFor(concrete)` devolve `"payments"` para `/^\/registrations\/[^/]+\/payment$/` e `/^\/webhooks\/asaas$/`, testados **antes** da regra de `registrations` (mesma precedência do Gateway, research R14 da S4);
   - acrescentar casos a um teste novo `frontend/tests/contract/validator.test.ts`, que falha antes da mudança: `contractFor("/registrations/abc/payment") === "payments"`, `contractFor("/registrations/abc/cancel") === "registrations"`, `contractFor("/registrations") === "registrations"`.
-- [ ] T004 [P] Criar `frontend/tests/contract/payments-contract.test.ts`, que falha antes de T009 e T010. Pelo dublê, validar contra `payments.openapi.yaml` as respostas de `GET /registrations/{id}/payment`:
+- [X] T004 [P] Criar `frontend/tests/contract/payments-contract.test.ts`, que falha antes de T009 e T010. Pelo dublê, validar contra `payments.openapi.yaml` as respostas de `GET /registrations/{id}/payment`:
   - 404 antes da cobrança;
   - 200 `PENDING_CREATION` sem `invoiceUrl`;
   - 200 `CHARGE_CREATED` com `invoiceUrl`;
@@ -55,7 +55,7 @@ description: "Tarefas da S14 — Interface web C: pagamento e cancelamento pelo 
   - 400 com id não UUID.
 
   Conferir também que cada entrada de `PAYMENTS_ROUTES` existe no contrato (`hasOperation`).
-- [ ] T005 [P] Estender `frontend/tests/contract/registrations-contract.test.ts` (falha antes de T010):
+- [X] T005 [P] Estender `frontend/tests/contract/registrations-contract.test.ts` (falha antes de T010):
   - `POST /registrations` em atividade paga → 201 `PENDING_PAYMENT` com `expiresAt`;
   - `POST /registrations/{id}/cancel` → 200 `CANCELLED` a partir de `CONFIRMED`, de `PENDING_PAYMENT` e de `WAITLISTED`;
   - repetição → 200 `CANCELLED`;
@@ -65,7 +65,7 @@ description: "Tarefas da S14 — Interface web C: pagamento e cancelamento pelo 
   - 400 com id não UUID;
   - cancelar `CONFIRMED` com fila promove o primeiro: gratuita → `CONFIRMED`, paga → `PENDING_PAYMENT` com `expiresAt`;
   - `REGISTRATIONS_ROUTES.cancelRegistration` existe no contrato.
-- [ ] T006 [P] Criar `frontend/tests/unit/use-polling.test.tsx` (timers falsos do Vitest, falha antes de T011):
+- [X] T006 [P] Criar `frontend/tests/unit/use-polling.test.tsx` (timers falsos do Vitest, falha antes de T011):
   - com `active=true`, chama `refresh` a cada 3000 ms;
   - com `active=false`, não chama;
   - para ao desmontar;
@@ -75,14 +75,14 @@ description: "Tarefas da S14 — Interface web C: pagamento e cancelamento pelo 
 
 ### Implementação
 
-- [ ] T007 Em `frontend/src/api/api-fetch.ts`, `type Paths = CorePaths & RegistrationsPaths & PaymentsPaths` (importado de `./payments.schema`), e atualizar o comentário. Em `frontend/src/api/types.ts`, acrescentar os aliases `Payment` (`components["schemas"]["Payment"]` de `payments.schema`) e `PaymentStatus` (`Payment["status"]`).
-- [ ] T008 Em `frontend/src/api/registrations.ts`, acrescentar a `REGISTRATIONS_ROUTES` `cancelRegistration: route("post", "/registrations/{registrationId}/cancel")` e ao cliente `cancelRegistration(registrationId)`, que devolve `Registration`, sem corpo e sem `Idempotency-Key` (research R5: a operação é idempotente no backend).
-- [ ] T009 Criar `frontend/src/api/payments.ts` no padrão de `registrations.ts`:
+- [X] T007 Em `frontend/src/api/api-fetch.ts`, `type Paths = CorePaths & RegistrationsPaths & PaymentsPaths` (importado de `./payments.schema`), e atualizar o comentário. Em `frontend/src/api/types.ts`, acrescentar os aliases `Payment` (`components["schemas"]["Payment"]` de `payments.schema`) e `PaymentStatus` (`Payment["status"]`).
+- [X] T008 Em `frontend/src/api/registrations.ts`, acrescentar a `REGISTRATIONS_ROUTES` `cancelRegistration: route("post", "/registrations/{registrationId}/cancel")` e ao cliente `cancelRegistration(registrationId)`, que devolve `Registration`, sem corpo e sem `Idempotency-Key` (research R5: a operação é idempotente no backend).
+- [X] T009 Criar `frontend/src/api/payments.ts` no padrão de `registrations.ts`:
   - `PAYMENTS_ROUTES = { getRegistrationPayment: route("get", "/registrations/{registrationId}/payment") }`;
   - `createPaymentsApi(api)` com `getRegistrationPayment(registrationId)`, que devolve `Payment`.
 
   Em `frontend/src/api/use-api.ts`, `SessionApi` ganha `payments: PaymentsApi`, sobre o mesmo `withLogin`; ajustar `frontend/tests/unit/use-api.test.tsx`, se ele conferir as chaves.
-- [ ] T010 Estender o dublê (research R8).
+- [X] T010 Estender o dublê (research R8).
 
   Em `frontend/mocks/db.ts`:
   - `StoredRegistration` ganha `expiresAt?: string`;
@@ -108,14 +108,14 @@ description: "Tarefas da S14 — Interface web C: pagamento e cancelamento pelo 
   - **Controle exportado `approvePayment(registrationId)`:** muda o pagamento para `APPROVED` e a inscrição para `CONFIRMED`. Usado só pelos testes e por um botão do `next dev`, se houver; nunca entra no build.
 
   Faz T004 e T005 passarem.
-- [ ] T011 Criar `frontend/src/lib/use-polling.ts`: `usePolling(refresh: () => Promise<void>, active: boolean, intervalMs = 3000): { failures: number }` (research R4).
+- [X] T011 Criar `frontend/src/lib/use-polling.ts`: `usePolling(refresh: () => Promise<void>, active: boolean, intervalMs = 3000): { failures: number }` (research R4).
   - Usa `setTimeout` encadeado, e o próximo ciclo só começa depois que o anterior termina.
   - Respeita `document.visibilityState` e, no evento `visibilitychange` para `visible`, roda um ciclo imediato.
   - Limpa tudo ao desmontar ou quando `active` vira falso.
   - Conta as falhas seguidas.
 
   Faz T006 passar.
-- [ ] T012 Em `frontend/tests/e2e/support.ts`, documentar que `watchContract` agora valida `/registrations/*/payment` contra Pagamentos (via T003) e acrescentar `myRegistration(page, activityId)`, que usa `apiAs` em `GET /api/registrations` e devolve a inscrição ativa da pessoa na atividade (para guardar o `id` nos testes).
+- [X] T012 Em `frontend/tests/e2e/support.ts`, documentar que `watchContract` agora valida `/registrations/*/payment` contra Pagamentos (via T003) e acrescentar `myRegistration(page, activityId)`, que usa `apiAs` em `GET /api/registrations` e devolve a inscrição ativa da pessoa na atividade (para guardar o `id` nos testes).
 
 **Checkpoint**: `npm test`, `npm run lint` e `npm run check:types` verdes. A suíte da S13 continua verde (`npm test`).
 

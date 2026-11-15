@@ -1,4 +1,4 @@
-// Operações de Inscrições usadas pela UI (contracts/http/registrations.openapi.yaml, S13).
+// Operações de Inscrições usadas pela UI (contracts/http/registrations.openapi.yaml, S13 e S14).
 // `route` só aceita caminho e método existentes no contrato gerado: fora dele não compila.
 import type { paths } from "./registrations.schema";
 import type { ApiFetch, Method, Paths, Route } from "./api-fetch";
@@ -14,6 +14,7 @@ export const REGISTRATIONS_ROUTES = {
   getActivityAvailability: route("get", "/activities/{activityId}/availability"),
   createRegistration: route("post", "/registrations"),
   listMyRegistrations: route("get", "/registrations"),
+  cancelRegistration: route("post", "/registrations/{registrationId}/cancel"),
 } as const;
 
 const R = REGISTRATIONS_ROUTES;
@@ -32,6 +33,11 @@ export function createRegistrationsApi(api: ApiFetch) {
       }),
     listMyRegistrations: () =>
       api<Registration[]>(R.listMyRegistrations.method, R.listMyRegistrations.path),
+    /** Idempotente no backend (200 em inscrição já CANCELLED), sem chave (S14 research R5). */
+    cancelRegistration: (registrationId: string) =>
+      api<Registration>(R.cancelRegistration.method, R.cancelRegistration.path, {
+        params: { registrationId },
+      }),
   };
 }
 

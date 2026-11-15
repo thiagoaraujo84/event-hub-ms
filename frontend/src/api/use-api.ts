@@ -6,14 +6,16 @@ import { currentLocation } from "@/auth/oidc-config";
 import { createApiFetch, type ApiFetch } from "./api-fetch";
 import { createCoreApi, type CoreApi } from "./core";
 import { createRegistrationsApi, type RegistrationsApi } from "./registrations";
+import { createPaymentsApi, type PaymentsApi } from "./payments";
 import { UnauthorizedError } from "./errors";
 
 type AuthRef = { readonly current: AuthContextProps };
 
-/** Clientes do Núcleo e de Inscrições sobre a mesma sessão (S13 research R2). */
+/** Clientes do Núcleo, de Inscrições e de Pagamentos sobre a mesma sessão (S13 R2, S14 R1). */
 export interface SessionApi {
   core: CoreApi;
   registrations: RegistrationsApi;
+  payments: PaymentsApi;
 }
 
 /** Cliente estável: a sessão é lida da ref só quando uma chamada acontece, nunca no render. */
@@ -42,7 +44,11 @@ function createSessionApi(authRef: AuthRef): SessionApi {
       throw error;
     }
   };
-  return { core: createCoreApi(withLogin), registrations: createRegistrationsApi(withLogin) };
+  return {
+    core: createCoreApi(withLogin),
+    registrations: createRegistrationsApi(withLogin),
+    payments: createPaymentsApi(withLogin),
+  };
 }
 
 /**

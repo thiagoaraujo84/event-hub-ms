@@ -36,16 +36,14 @@ describe("cliente usa só operações do contrato de Inscrições", () => {
     expect(hasOperation(method, path, "registrations")).toBe(true);
   });
 
-  it("as operações sem tela são só as da S14 (consulta individual e cancelamento)", () => {
+  it("a única operação sem tela é a consulta individual (S14 usa o cancelamento)", () => {
     const used = new Set(Object.values(REGISTRATIONS_ROUTES).map((r) => `${r.method} ${r.path}`));
     const declared = Object.entries(contracts.registrations.paths).flatMap(([path, ops]) =>
       Object.keys(ops)
         .filter((m) => ["get", "post", "put", "patch", "delete"].includes(m))
         .map((m) => `${m} ${path}`),
     );
-    expect(declared.filter((d) => !used.has(d)).sort()).toEqual(
-      ["get /registrations/{registrationId}", "post /registrations/{registrationId}/cancel"].sort(),
-    );
+    expect(declared.filter((d) => !used.has(d))).toEqual(["get /registrations/{registrationId}"]);
   });
 });
 
@@ -158,5 +156,81 @@ describe("dublê de Inscrições x contrato", () => {
       a.activityId,
     ]);
     expect((await call("GET", "/registrations", "/registrations")).status).toBe(401);
+  });
+});
+
+describe("dublê de Inscrições x contrato: cancelamento (S14)", () => {
+  const T = "/registrations/{registrationId}/cancel";
+  // `null` = sem token (um `undefined` cairia no valor padrão)
+  const cancel = (id: string, token: string | null = participantToken()) =>
+    call("POST", `/registrations/${id}/cancel`, T, token ?? undefined);
+  const mine = (activityId: string, participantId: string) =>
+    db.registrations.find((r) => r.activityId === activityId && r.participantId === participantId);
+
+  it("cancelRegistration: 200 CANCELLED a partir de CONFIRMED, PENDING_PAYMENT e WAITLISTED; repetição 200", async () => {
+    const event = addEvent();
+    const free = addActivity(event);
+    const paid = addActivity(event, { price: "25.00" });
+    const queue = addActivity(event, { capacity: 1, waitlistEnabled: true });
+    addRegistration(queue, SEED.participant2);
+    for (const activity of [free, paid, queue]) {
+      const created = await register(activity.activityId);
+      expect(["CONFIRMED", "PENDING_PAYMENT", "WAITLISTED"]).toContain(created.json.status);
+      const done = await cancel(created.json.id);
+      expect(done.status).toBe(200);
+      expect(done.json.status).toBe("CANCELLED");
+      const again = await cancel(created.json.id);
+      expect(again.status).toBe(200);
+      expect(again.json.status).toBe("CANCELLED");
+    }
+  });
+
+  it("cancelRegistration: libera a vaga e promove o primeiro da fila (gratuita → CONFIRMED)", async () => {
+    const activity = addActivity(addEvent(), { capacity: 1, waitlistEnabled: true });
+    const held = await register(activity.activityId, participant2Token());
+    expect(held.json.status).toBe("CONFIRMED");
+    expect((await register(activity.activityId)).json.status).toBe("WAITLISTED");
+    await cancel(held.json.id, participant2Token());
+    expect(mine(activity.activityId, SEED.participant)?.status).toBe("CONFIRMED");
+  });
+
+  it("cancelRegistration: em atividade paga, promove a PENDING_PAYMENT com expiresAt", async () => {
+    const activity = addActivity(addEvent(), {
+      price: "25.00",
+      capacity: 1,
+      waitlistEnabled: true,
+    });
+    const held = await register(activity.activityId, participant2Token());
+    expect(held.json.status).toBe("PENDING_PAYMENT");
+    expect((await register(activity.activityId)).json.status).toBe("WAITLISTED");
+    await cancel(held.json.id, participant2Token());
+    const promoted = mine(activity.activityId, SEED.participant);
+    expect(promoted?.status).toBe("PENDING_PAYMENT");
+    expect(promoted?.expiresAt).toEqual(expect.any(String));
+    const listed = await call("GET", "/registrations", "/registrations", participantToken());
+    expect(listed.json[0]).toMatchObject({ status: "PENDING_PAYMENT", expiresAt: expect.any(String) });
+  });
+
+  it("cancelRegistration: 422 cancellation-closed depois do início da atividade", async () => {
+    const started = addActivity(addEvent(), {
+      startsAt: iso(-hours(1)),
+      endsAt: iso(hours(1)),
+      registrationOpensAt: iso(-hours(48)),
+      registrationClosesAt: iso(-hours(2)),
+    });
+    const registration = addRegistration(started, SEED.participant);
+    const refused = await cancel(registration.id);
+    expect(refused.status).toBe(422);
+    expect(refused.json.type).toBe("https://eventhub.local/problems/cancellation-closed");
+  });
+
+  it("cancelRegistration: 404 de outro participante, 403 sem PARTICIPANT, 401, 400 não UUID", async () => {
+    const activity = addActivity(addEvent());
+    const other = addRegistration(activity, SEED.participant2);
+    expect((await cancel(other.id)).status).toBe(404);
+    expect(mine(activity.activityId, SEED.participant2)?.status).toBe("CONFIRMED");
+    expect((await cancel(other.id, organizerToken())).status).toBe(403);
+    expect((await cancel(other.id, null)).status).toBe(401);
+    expect((await cancel("nao-uuid")).status).toBe(400);
   });
 });

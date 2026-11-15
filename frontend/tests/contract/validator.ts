@@ -1,5 +1,6 @@
-// Valida respostas contra os contratos HTTP usados pela UI (S12 research R6, S13 research R1/R11):
-// contracts/http/core.openapi.yaml (Núcleo) e contracts/http/registrations.openapi.yaml (Inscrições).
+// Valida respostas contra os contratos HTTP usados pela UI (S12 research R6, S13 research R1/R11,
+// S14 research R1/R7): core.openapi.yaml (Núcleo), registrations.openapi.yaml (Inscrições) e
+// payments.openapi.yaml (Pagamentos).
 // Usado nos testes de contrato do dublê e nos E2E integrados contra os serviços reais.
 import Ajv2020 from "ajv/dist/2020";
 import addFormats from "ajv-formats";
@@ -7,7 +8,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { parse } from "yaml";
 
-export type ContractName = "core" | "registrations";
+export type ContractName = "core" | "registrations" | "payments";
 
 type Json = Record<string, unknown>;
 interface Operation {
@@ -26,6 +27,7 @@ export const CONTRACT_PATH = path("core");
 export const contracts: Record<ContractName, Contract> = {
   core: parse(readFileSync(path("core"), "utf8")) as Contract,
   registrations: parse(readFileSync(path("registrations"), "utf8")) as Contract,
+  payments: parse(readFileSync(path("payments"), "utf8")) as Contract,
 };
 /** Contrato do Núcleo (mantido para os testes da S12). */
 export const contract = contracts.core;
@@ -42,8 +44,13 @@ function deref(node: Json, name: ContractName): Json {
   return target as Json;
 }
 
-/** Mesmo roteamento do Gateway: a disponibilidade e /registrations são de Inscrições. */
+/**
+ * Mesmo roteamento do Gateway: o pagamento da inscrição e o webhook são de Pagamentos, testados antes
+ * de Inscrições (research R14 da S4); a disponibilidade e o resto de /registrations são de Inscrições.
+ */
 export function contractFor(concrete: string): ContractName {
+  if (/^\/registrations\/[^/]+\/payment$/.test(concrete) || /^\/webhooks\/asaas$/.test(concrete))
+    return "payments";
   return /^\/registrations(\/|$)/.test(concrete) ||
     /^\/activities\/[^/]+\/availability$/.test(concrete)
     ? "registrations"
