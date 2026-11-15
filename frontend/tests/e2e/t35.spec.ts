@@ -74,7 +74,40 @@ test("T35: inscrição paga fica Aguardando pagamento, é paga na fatura e só e
   await expect(p.getByRole("link", { name: "Ver fatura" })).toBeVisible({ timeout: SAGA });
   await expect(p.getByText(/^Pagar até /)).toHaveCount(0);
 
-  // 6. Cancelamento da Q: T034 (US3).
+  // 6. Q: inscreve-se e cancela enquanto aguarda pagamento (US3, FR-012, FR-013).
+  await register(page, Q, /R\$\s30,00/);
+  const q = card(page, Q);
+  await expect(q.getByText("Aguardando pagamento", { exact: true })).toBeVisible();
+  await expect(q.getByText("0 de 1 vagas livres")).toBeVisible();
+  const qLink = q.getByRole("link", { name: "Pagar fatura" });
+  await expect(qLink).toBeVisible({ timeout: SAGA });
+  const oldInvoice = (await qLink.getAttribute("href"))!;
+  expect(oldInvoice).toMatch(/\/i\/pay_/);
+
+  await page.getByRole("link", { name: "Minhas inscrições" }).click();
+  await expect(page.getByRole("heading", { name: "Minhas inscrições" })).toBeVisible();
+  const mine = card(page, Q);
+  await mine.getByRole("button", { name: "Cancelar inscrição" }).click();
+  const dialog = page.getByRole("alertdialog", { name: new RegExp(Q) });
+  await expect(dialog).toContainText("Sua vaga será liberada e a fatura deixará de valer.");
+  await dialog.getByRole("button", { name: "Confirmar cancelamento" }).click();
+  await expect(mine.getByText("Cancelada", { exact: true })).toBeVisible();
+  await expect(mine.getByRole("link", { name: "Pagar fatura" })).toHaveCount(0);
+
+  // 7. A vaga de Q volta e P continua Confirmada.
+  await page.goto(`/event?id=${prog.eventId}`);
+  await expect(card(page, Q).getByText("1 de 1 vagas livres")).toBeVisible();
+  await expect(card(page, P).getByText("Confirmada", { exact: true })).toBeVisible();
+
+  // 8. O link antigo da fatura de Q deixa de valer (Pagamentos remove a cobrança no stub).
+  const stale = await context.newPage();
+  await expect(async () => {
+    await stale.goto(oldInvoice);
+    await expect(stale.getByRole("heading", { name: "Fatura inexistente" })).toBeVisible({
+      timeout: 1_000,
+    });
+  }).toPass({ timeout: SAGA, intervals: [1_000, 2_000] });
+  await stale.close();
 
   await logout(page);
   expect(contractErrors, "respostas de /api/ fora do contrato").toEqual([]);

@@ -297,3 +297,38 @@ describe("EventActivities — confirmação pelo resultado (S14 US2)", () => {
     expect(await oficina.findByText("Confirmada")).toBeInTheDocument();
   });
 });
+
+describe("EventActivities — cancelamento (S14 US3, FR-013, FR-015)", () => {
+  it("cancelar libera a vaga e a atividade volta a oferecer Inscrever-se", async () => {
+    const event = addEvent();
+    const activity = addActivity(event, { title: "Oficina", capacity: 1 });
+    addRegistration(activity, SEED.participant, "CONFIRMED");
+    renderWithAuth(<EventActivities eventId={event.eventId} />, { token: participantToken() });
+    const oficina = within(await card("Oficina"));
+    expect(await oficina.findByText("0 de 1 vagas livres")).toBeInTheDocument();
+    await userEvent.click(await oficina.findByRole("button", { name: "Cancelar inscrição" }));
+    const dialog = await screen.findByRole("alertdialog", { name: /Oficina/ });
+    expect(dialog).toHaveTextContent("Sua vaga será liberada.");
+    await userEvent.click(screen.getByRole("button", { name: "Confirmar cancelamento" }));
+    expect(await oficina.findByText("1 de 1 vagas livres")).toBeInTheDocument();
+    expect(await oficina.findByRole("button", { name: "Inscrever-se" })).toBeInTheDocument();
+    expect(oficina.queryByRole("button", { name: "Cancelar inscrição" })).not.toBeInTheDocument();
+  });
+
+  it("sair da fila: Você sairá da lista de espera, e a atividade volta a oferecer a fila", async () => {
+    const event = addEvent();
+    const queue = addActivity(event, { title: "Com fila", capacity: 1, waitlistEnabled: true });
+    addRegistration(queue, SEED.participant2, "CONFIRMED");
+    addRegistration(queue, SEED.participant, "WAITLISTED");
+    renderWithAuth(<EventActivities eventId={event.eventId} />, { token: participantToken() });
+    const item = within(await card("Com fila"));
+    await userEvent.click(await item.findByRole("button", { name: "Cancelar inscrição" }));
+    expect(await screen.findByRole("alertdialog", { name: /Com fila/ })).toHaveTextContent(
+      "Você sairá da lista de espera.",
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Confirmar cancelamento" }));
+    expect(
+      await item.findByRole("button", { name: "Entrar na lista de espera" }),
+    ).toBeInTheDocument();
+  });
+});

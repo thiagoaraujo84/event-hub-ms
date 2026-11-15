@@ -270,7 +270,7 @@ description: "Tarefas da S14 — Interface web C: pagamento e cancelamento pelo 
 
 ### Testes da US3 (escrever antes, ver falhar) ⚠️
 
-- [ ] T032 [P] [US3] Criar `frontend/tests/unit/cancellation.test.ts` (falha antes de T036):
+- [X] T032 [P] [US3] Criar `frontend/tests/unit/cancellation.test.ts` (falha antes de T036):
   - `canCancel`: verdadeiro em `CONFIRMED`, `PENDING_PAYMENT` e `WAITLISTED` com `now < activity.startsAt` e com a atividade desconhecida; falso em `CANCELLED`, `EXPIRED` e `PAYMENT_REJECTED`, e com `now >= startsAt`;
   - `cancelEffect`: devolve os quatro textos de contracts/ui-routes §3, conforme o estado e `paid`.
 
@@ -278,7 +278,7 @@ description: "Tarefas da S14 — Interface web C: pagamento e cancelamento pelo 
   - 422 `cancellation-closed` → "A atividade já começou; não é mais possível cancelar.";
   - 404 → "Inscrição não encontrada.";
   - rede e 5xx → "Não foi possível cancelar. Tente de novo.".
-- [ ] T033 [P] [US3] Criar `frontend/tests/unit/cancel-dialog.test.tsx` (falha antes de T037):
+- [X] T033 [P] [US3] Criar `frontend/tests/unit/cancel-dialog.test.tsx` (falha antes de T037):
   - o botão "Cancelar inscrição" abre um diálogo cujo nome acessível inclui o título da atividade;
   - o diálogo mostra o texto do efeito e os botões "Confirmar cancelamento" e "Voltar";
   - durante o pedido, "Confirmar cancelamento" fica desabilitado, e um duplo clique gera um único `POST` (contar no MSW);
@@ -293,7 +293,7 @@ description: "Tarefas da S14 — Interface web C: pagamento e cancelamento pelo 
   - "Cancelar inscrição" aparece só quando `canCancel`;
   - depois do cancelamento, "Cancelada" aparece, o link de pagamento some e a disponibilidade é recarregada (a atividade volta a "Inscrever-se" quando há vaga, FR-015);
   - repetir o cancelamento de uma inscrição já cancelada no dublê mostra "Cancelada", sem erro.
-- [ ] T034 [US3] Completar `frontend/tests/e2e/t35.spec.ts` com a atividade Q:
+- [X] T034 [US3] Completar `frontend/tests/e2e/t35.spec.ts` com a atividade Q:
   1. Inscrever-se, ver "Aguardando pagamento" e esperar o link (até 30 s); guardar o `href`.
   2. Em "Minhas inscrições", no `article` da Q: "Cancelar inscrição" mostra "Sua vaga será liberada e a fatura deixará de valer."; "Confirmar cancelamento" leva a "Cancelada".
   3. Na página do evento, Q mostra "1 de 1 vagas livres" e P continua "Confirmada".
@@ -303,20 +303,20 @@ description: "Tarefas da S14 — Interface web C: pagamento e cancelamento pelo 
 
 ### Implementação da US3
 
-- [ ] T035 [P] [US3] Em `frontend/src/lib/registration-errors.ts`, acrescentar `cancellationErrorMessage(error)` e `isCancellationRefusal(error)` (422 `cancellation-closed` e 404), com o mapeamento de research R5. Um 403 (`ForbiddenError`) devolve "Acesso negado". Faz parte de T032 passar.
-- [ ] T036 [P] [US3] Criar `frontend/src/lib/cancellation.ts` com:
+- [X] T035 [P] [US3] Em `frontend/src/lib/registration-errors.ts`, acrescentar `cancellationErrorMessage(error)` e `isCancellationRefusal(error)` (422 `cancellation-closed` e 404), com o mapeamento de research R5. Um 403 (`ForbiddenError`) devolve "Acesso negado". Faz parte de T032 passar.
+- [X] T036 [P] [US3] Criar `frontend/src/lib/cancellation.ts` com:
   - `canCancel(registration, activity: Activity | undefined, now)`: `status ∈ {CONFIRMED, PENDING_PAYMENT, WAITLISTED}` e (`activity` indefinida ou `now < Date.parse(activity.startsAt)`);
   - `cancelEffect(status, paid)`, com os textos estáveis.
 
   Faz T032 passar.
-- [ ] T037 [US3] Criar `frontend/src/components/CancelDialog.tsx`, com props `registration`, `activityTitle`, `paid`, `onCancelled(registration)` e `onRefusal()`:
+- [X] T037 [US3] Criar `frontend/src/components/CancelDialog.tsx`, com props `registration`, `activityTitle`, `paid`, `onCancelled(registration)` e `onRefusal()`:
   - usa o `AlertDialog` do HeroUI v3 (API v3; consultar https://heroui.com/react/llms-components.txt);
   - mostra o texto de `cancelEffect`;
   - bloqueia o botão durante o pedido e chama `registrations.cancelRegistration(id)`;
   - mostra as mensagens de `cancellationErrorMessage`.
 
   Faz T033 passar (parte do diálogo).
-- [ ] T038 [US3] Ligar o `CancelDialog`.
+- [X] T038 [US3] Ligar o `CancelDialog`.
   - Em `frontend/src/components/MyRegistrations.tsx`: em cada `article` (nome acessível = título da atividade ou "Atividade não disponível"), quando `canCancel` (a atividade composta pode ser indefinida, FR-016). Em `onCancelled`, substituir a inscrição local. Em `onRefusal`, recarregar a lista.
   - Em `frontend/src/components/ActivityCard.tsx`/`EventActivities.tsx`: o mesmo na variante `registered`. Em `onCancelled`, recarregar a disponibilidade da atividade e as inscrições da pessoa, para que a atividade volte a oferecer "Inscrever-se" com nova intenção e nova chave (FR-015).
 

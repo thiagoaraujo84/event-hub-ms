@@ -7,7 +7,15 @@ import { db } from "../../mocks/db";
 import { approvePayment } from "../../mocks/handlers";
 import { server } from "../../mocks/node";
 import { renderWithAuth } from "../auth";
-import { addActivity, addEvent, addPayment, addRegistration, invoiceUrlOf } from "../fixtures";
+import {
+  addActivity,
+  addEvent,
+  addPayment,
+  addRegistration,
+  hours,
+  invoiceUrlOf,
+  iso,
+} from "../fixtures";
 import { participantToken, SEED } from "../helpers";
 
 describe("MyRegistrations (US4, FR-014–FR-016)", () => {
@@ -103,7 +111,9 @@ describe("MyRegistrations — pagamento (S14 US1, FR-004 a FR-007)", () => {
     addRegistration(free, SEED.participant, "CONFIRMED");
     renderWithAuth(<MyRegistrations />, { token: participantToken() });
     expect(
-      await within(await screen.findByRole("article", { name: "Oficina" })).findByText("Confirmada"),
+      await within(await screen.findByRole("article", { name: "Oficina" })).findByText(
+        "Confirmada",
+      ),
     ).toBeInTheDocument();
     expect(calls).toBe(0);
   });
@@ -209,5 +219,62 @@ describe("MyRegistrations — confirmação pelo resultado (S14 US2, FR-008 a FR
     ).toBeInTheDocument();
     expect(item.getByText("Aguardando pagamento")).toBeInTheDocument();
     expect(item.getByRole("link", { name: "Pagar fatura" })).toBeInTheDocument();
+  });
+});
+
+describe("MyRegistrations — cancelamento (S14 US3, FR-011 a FR-015)", () => {
+  const cancelButton = (item: ReturnType<typeof within>) =>
+    item.queryByRole("button", { name: "Cancelar inscrição" });
+
+  it("oferece cancelar só em CONFIRMED, PENDING_PAYMENT e WAITLISTED antes do início", async () => {
+    const event = addEvent();
+    const future = (title: string) => addActivity(event, { title });
+    addRegistration(future("Confirmada futura"), SEED.participant, "CONFIRMED");
+    addRegistration(future("Na fila"), SEED.participant, "WAITLISTED");
+    addRegistration(future("Já cancelada"), SEED.participant, "CANCELLED");
+    addRegistration(future("Expirada"), SEED.participant, "EXPIRED");
+    const started = addActivity(event, {
+      title: "Já começou",
+      startsAt: iso(-hours(1)),
+      endsAt: iso(hours(1)),
+      registrationOpensAt: iso(-hours(48)),
+      registrationClosesAt: iso(-hours(2)),
+    });
+    addRegistration(started, SEED.participant, "CONFIRMED");
+    renderWithAuth(<MyRegistrations />, { token: participantToken() });
+    const item = async (name: string) => within(await screen.findByRole("article", { name }));
+    expect(cancelButton(await item("Confirmada futura"))).toBeInTheDocument();
+    expect(cancelButton(await item("Na fila"))).toBeInTheDocument();
+    expect(cancelButton(await item("Já cancelada"))).not.toBeInTheDocument();
+    expect(cancelButton(await item("Expirada"))).not.toBeInTheDocument();
+    expect(cancelButton(await item("Já começou"))).not.toBeInTheDocument();
+  });
+
+  it("cancelar uma paga aguardando pagamento: Cancelada, sem link nem nova ação de cancelar", async () => {
+    const paid = addActivity(addEvent(), { title: "Workshop", price: "25.00" });
+    const reg = addRegistration(paid, SEED.participant, "PENDING_PAYMENT");
+    addPayment(reg, SEED.participant);
+    renderWithAuth(<MyRegistrations />, { token: participantToken() });
+    const item = within(await screen.findByRole("article", { name: "Workshop" }));
+    await item.findByRole("link", { name: "Pagar fatura" });
+    await userEvent.click(item.getByRole("button", { name: "Cancelar inscrição" }));
+    const dialog = await screen.findByRole("alertdialog", { name: /Workshop/ });
+    expect(dialog).toHaveTextContent("Sua vaga será liberada e a fatura deixará de valer.");
+    await userEvent.click(screen.getByRole("button", { name: "Confirmar cancelamento" }));
+    expect(await item.findByText("Cancelada")).toBeInTheDocument();
+    expect(item.queryByRole("link", { name: "Pagar fatura" })).not.toBeInTheDocument();
+    expect(cancelButton(item)).not.toBeInTheDocument();
+  });
+
+  it("repetir o cancelamento de uma inscrição já cancelada noutra aba mostra Cancelada, sem erro", async () => {
+    const activity = addActivity(addEvent(), { title: "Oficina" });
+    const reg = addRegistration(activity, SEED.participant, "CONFIRMED");
+    renderWithAuth(<MyRegistrations />, { token: participantToken() });
+    const item = within(await screen.findByRole("article", { name: "Oficina" }));
+    db.registrations.find((r) => r.id === reg.id)!.status = "CANCELLED"; // outra aba
+    await userEvent.click(item.getByRole("button", { name: "Cancelar inscrição" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Confirmar cancelamento" }));
+    expect(await item.findByText("Cancelada")).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 });

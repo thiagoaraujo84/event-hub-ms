@@ -28,3 +28,22 @@ export function registrationErrorMessage(error: unknown): string {
 export function isDefinitive(error: unknown): boolean {
   return error instanceof ProblemError && error.status >= 400 && error.status < 500;
 }
+
+// Recusas do cancelamento (S14 FR-014, FR-016, research R5). Textos do contrato do T35.
+const CANCEL_GENERIC = "Não foi possível cancelar. Tente de novo.";
+
+export function cancellationErrorMessage(error: unknown): string {
+  if (error instanceof ForbiddenError) return "Acesso negado";
+  if (error instanceof NotFoundError) return "Inscrição não encontrada.";
+  if (error instanceof ProblemError && slug(error) === "cancellation-closed")
+    return "A atividade já começou; não é mais possível cancelar.";
+  return CANCEL_GENERIC;
+}
+
+/** Recusa definitiva do cancelamento: a tela recarrega o estado da inscrição (FR-014). */
+export function isCancellationRefusal(error: unknown): boolean {
+  return (
+    error instanceof NotFoundError ||
+    (error instanceof ProblemError && slug(error) === "cancellation-closed")
+  );
+}

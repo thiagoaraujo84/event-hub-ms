@@ -5,8 +5,10 @@ import { useState } from "react";
 import type { Activity, Registration } from "@/api/types";
 import { formatDateTime, formatPeriod } from "@/lib/datetime";
 import { freeSeats, participationView, type AvailabilityState } from "@/lib/participation";
+import { canCancel } from "@/lib/cancellation";
 import type { PaymentView } from "@/lib/payment";
 import { formatPrice, isFree } from "@/lib/price";
+import { CancelDialog } from "./CancelDialog";
 import { PaymentInfo } from "./PaymentInfo";
 import { RegisterDialog } from "./RegisterDialog";
 import { RegistrationStatusChip } from "./RegistrationStatusChip";
@@ -26,6 +28,10 @@ export interface ActivityCardProps {
   /** Pagamento da inscrição da pessoa (S14 research R3); `none` quando não se aplica. */
   payment?: PaymentView;
   onRetryPayment?: () => void;
+  /** Cancelamento feito (S14 FR-013): a página guarda o estado e recarrega a disponibilidade. */
+  onCancelled?: (registration: Registration) => void;
+  /** Recusa do cancelamento (FR-014): a página recarrega a pessoa e a atividade. */
+  onCancelRefused?: () => void;
 }
 
 /**
@@ -43,6 +49,8 @@ export function ActivityCard({
   onRefused,
   payment = { kind: "none" },
   onRetryPayment = () => {},
+  onCancelled = () => {},
+  onCancelRefused = () => {},
 }: ActivityCardProps) {
   const [notice, setNotice] = useState<string | null>(null);
   const view = participationView(activity, availability, myRegistration, isParticipant, now);
@@ -79,6 +87,17 @@ export function ActivityCard({
       )}
       <div className="flex flex-wrap items-center gap-2">
         <Situation view={view} onReloadAvailability={onReloadAvailability} />
+        {view.kind === "registered" &&
+          myRegistration &&
+          canCancel(myRegistration, activity, now) && (
+            <CancelDialog
+              registration={myRegistration}
+              activityTitle={activity.title}
+              paid={!isFree(activity.price)}
+              onCancelled={onCancelled}
+              onRefusal={onCancelRefused}
+            />
+          )}
         {"action" in view && view.action && (
           <RegisterDialog
             activityId={activity.activityId}

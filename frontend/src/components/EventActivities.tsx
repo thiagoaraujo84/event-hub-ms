@@ -143,6 +143,22 @@ export function EventActivities({ eventId }: { eventId: string }) {
       void loadPayment(registration.id);
   };
 
+  /** Cancelamento feito: a inscrição devolvida substitui a local, e a vaga é relida (FR-013). */
+  const cancelled = (registration: Registration) => {
+    setState((s) =>
+      s.status === "ready"
+        ? {
+            status: "ready",
+            data: {
+              ...s.data,
+              mine: s.data.mine.map((r) => (r.id === registration.id ? registration : r)),
+            },
+          }
+        : s,
+    );
+    loadAvailability(registration.activityId);
+  };
+
   if (state.status === "loading") return <LoadingState />;
   if (state.status === "error")
     return (
@@ -175,6 +191,8 @@ export function EventActivities({ eventId }: { eventId: string }) {
           reg ? paymentView(reg, !isFree(a.price), payments.resultOf(reg.id), now) : undefined
         }
         onRetryPayment={() => reg && void loadPayment(reg.id)}
+        onCancelled={cancelled}
+        onCancelRefused={() => refresh(a.activityId)}
       />
     );
   };

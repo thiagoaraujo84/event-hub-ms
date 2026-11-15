@@ -71,9 +71,9 @@ describe("paymentView", () => {
     });
 
     it("vence também o prazo vencido", () => {
-      expect(view(reg("PENDING_PAYMENT"), { status: "forbidden" }, true, Date.parse(at(11)))).toEqual(
-        { kind: "forbidden" },
-      );
+      expect(
+        view(reg("PENDING_PAYMENT"), { status: "forbidden" }, true, Date.parse(at(11))),
+      ).toEqual({ kind: "forbidden" });
     });
   });
 

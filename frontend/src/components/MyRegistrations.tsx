@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { useApi } from "@/api/use-api";
+import { canCancel } from "@/lib/cancellation";
 import { formatDateTime } from "@/lib/datetime";
 import { needsPayment, paymentView } from "@/lib/payment";
 import { isFree } from "@/lib/price";
@@ -17,6 +18,7 @@ import { useLoad } from "@/lib/use-load";
 import { usePayments } from "@/lib/use-payments";
 import { usePolling } from "@/lib/use-polling";
 import { ApiErrorView } from "./ApiErrorBoundary";
+import { CancelDialog } from "./CancelDialog";
 import { LoadingState } from "./LoadingState";
 import { PaymentInfo } from "./PaymentInfo";
 import { RegistrationStatusChip } from "./RegistrationStatusChip";
@@ -83,6 +85,29 @@ export function MyRegistrations() {
     );
   }, tracking);
 
+  /** Cancelamento feito: a inscrição devolvida substitui a local (FR-013). */
+  const cancelled = (registration: Registration) =>
+    setState((s) =>
+      s.status === "ready"
+        ? {
+            status: "ready",
+            data: {
+              ...s.data,
+              mine: s.data.mine.map((r) => (r.id === registration.id ? registration : r)),
+            },
+          }
+        : s,
+    );
+
+  /** Recusa do cancelamento: relê as inscrições (FR-014). */
+  const refreshMine = async () => {
+    const latest = await registrations.listMyRegistrations().catch(() => undefined);
+    if (latest)
+      setState((s) =>
+        s.status === "ready" ? { status: "ready", data: { ...s.data, mine: latest } } : s,
+      );
+  };
+
   return (
     <section className="flex flex-col gap-4">
       <h1 className="text-2xl font-semibold">Minhas inscrições</h1>
@@ -136,8 +161,17 @@ export function MyRegistrations() {
                     )}
                     <PaymentInfo view={payment} onRetry={() => void loadPayment(r.id)} />
                   </div>
-                  <div className="ml-auto">
+                  <div className="ml-auto flex flex-wrap items-center gap-2">
                     <RegistrationStatusChip status={r.status} />
+                    {canCancel(r, activity, now) && (
+                      <CancelDialog
+                        registration={r}
+                        activityTitle={title}
+                        paid={paidActivity(r.activityId)}
+                        onCancelled={cancelled}
+                        onRefusal={() => void refreshMine()}
+                      />
+                    )}
                   </div>
                 </article>
               </li>
