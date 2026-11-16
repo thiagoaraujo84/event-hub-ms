@@ -23,6 +23,11 @@ export function Header() {
         <div className="ml-auto flex flex-wrap items-center gap-3">
           {auth.isAuthenticated ? (
             <>
+              {hasRole(auth.user?.access_token, "PARTICIPANT") && (
+                <Link className="text-sm underline" href="/registrations">
+                  Minhas inscrições
+                </Link>
+              )}
               {hasRole(auth.user?.access_token, "ORGANIZER") && (
                 <Link className="text-sm underline" href="/organizer">
                   Área do organizador

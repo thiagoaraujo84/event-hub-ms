@@ -1,9 +1,10 @@
-// Dublê do Núcleo para desenvolvimento e testes de componente (research R6).
-// Segue contracts/http/core.openapi.yaml; o teste de contrato (tests/contract) garante isso.
+// Dublê do Núcleo e de Inscrições para desenvolvimento e testes de componente
+// (S12 research R6, S13 research R12). Segue contracts/http/core.openapi.yaml e
+// contracts/http/registrations.openapi.yaml; os testes de contrato (tests/contract) garantem isso.
 // Não é aceite: o T33 de aceite roda contra o Núcleo real (constituição V).
 import { http, HttpResponse } from "msw";
 import type { Activity, ActivityInput, Event, EventInput, Status } from "../src/api/types";
-import { db, isMember } from "./db";
+import { db, isMember, type StoredRegistration } from "./db";
 
 const PROBLEM = "https://eventhub.local/problems/";
 
@@ -143,7 +144,150 @@ function visibleActivities(event: Event, sub: string): Activity[] {
 
 const API = "*/api";
 
+// --- Inscrições (S13) ---
+
+const ACTIVE: StoredRegistration["status"][] = ["WAITLISTED", "PENDING_PAYMENT", "CONFIRMED"];
+const OCCUPYING: StoredRegistration["status"][] = ["PENDING_PAYMENT", "CONFIRMED"];
+const TTL_MS = 15 * 60_000;
+
+/** Atividade conhecida por Inscrições: PUBLISHED de evento PUBLISHED (réplica). */
+function replicated(activityId: string): Activity | undefined {
+  const activity = db.activities.find((a) => a.activityId === activityId);
+  const event = activity && db.events.find((e) => e.eventId === activity.eventId);
+  return activity?.status === "PUBLISHED" && event?.status === "PUBLISHED" ? activity : undefined;
+}
+
+const reservedOf = (activityId: string) =>
+  db.registrations.filter((r) => r.activityId === activityId && OCCUPYING.includes(r.status))
+    .length;
+
+const toRegistration = (r: StoredRegistration) => ({
+  id: r.id,
+  activityId: r.activityId,
+  status: r.status,
+  createdAt: r.createdAt,
+  ...(r.status === "PENDING_PAYMENT" && r.expiresAt && { expiresAt: r.expiresAt }),
+});
+
+const nowMs = () => new Date().toISOString();
+const isUuid = (v: unknown) =>
+  typeof v === "string" &&
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v);
+
 export const handlers = [
+  // Consulta pública do Núcleo (RF04, S13)
+  http.get(`${API}/events`, ({ request }) => {
+    if (!caller(request)) return unauthorized();
+    return HttpResponse.json(db.events.filter((e) => e.status === "PUBLISHED").sort(byStart));
+  }),
+
+  http.get(`${API}/activities`, ({ request }) => {
+    if (!caller(request)) return unauthorized();
+    const eventId = new URL(request.url).searchParams.get("eventId");
+    const published = new Set(
+      db.events.filter((e) => e.status === "PUBLISHED").map((e) => e.eventId),
+    );
+    return HttpResponse.json(
+      db.activities
+        .filter((a) => a.status === "PUBLISHED" && published.has(a.eventId))
+        .filter((a) => !eventId || a.eventId === eventId)
+        .sort(byStart),
+    );
+  }),
+
+  // Inscrições (contracts/http/registrations.openapi.yaml)
+  http.get(`${API}/activities/:activityId/availability`, ({ request, params }) => {
+    if (!caller(request)) return unauthorized();
+    const activity = replicated(params.activityId as string);
+    if (!activity) return notFound();
+    const reserved = reservedOf(activity.activityId);
+    return HttpResponse.json({
+      activityId: activity.activityId,
+      capacity: Math.max(activity.capacity, reserved),
+      reserved,
+      registrationOpensAt: activity.registrationOpensAt,
+      registrationClosesAt: activity.registrationClosesAt,
+    });
+  }),
+
+  http.post(`${API}/registrations`, async ({ request }) => {
+    const user = caller(request);
+    if (!user) return unauthorized();
+    if (!user.roles.includes("PARTICIPANT")) return forbidden();
+    const key = request.headers.get("idempotency-key");
+    if (!key || !/^[!-~]{1,100}$/.test(key))
+      return problem(400, "validation", "Dados inválidos", undefined, [
+        { field: "Idempotency-Key", message: "Obrigatória." },
+      ]);
+    const body = await readBody(request);
+    if (!isUuid(body.activityId))
+      return problem(400, "validation", "Dados inválidos", undefined, [
+        { field: "activityId", message: "Obrigatório." },
+      ]);
+    const activityId = body.activityId as string;
+    const repeated = db.registrations.find(
+      (r) => r.participantId === user.sub && r.idempotencyKey === key,
+    );
+    if (repeated)
+      return repeated.activityId === activityId
+        ? HttpResponse.json(toRegistration(repeated), { status: 201 })
+        : problem(
+            422,
+            "idempotency-key-reuse",
+            "Chave já usada",
+            "A chave foi usada com outra atividade.",
+          );
+    const activity = replicated(activityId);
+    if (!activity) return notFound();
+    const t = Date.now();
+    if (t < Date.parse(activity.registrationOpensAt))
+      return problem(422, "registration-not-open", "Inscrições não abertas");
+    if (t >= Date.parse(activity.registrationClosesAt))
+      return problem(422, "registration-closed", "Inscrições encerradas");
+    if (
+      db.registrations.some(
+        (r) =>
+          r.participantId === user.sub && r.activityId === activityId && ACTIVE.includes(r.status),
+      )
+    )
+      return problem(409, "already-registered", "Inscrição já existente");
+    const free = reservedOf(activityId) < activity.capacity;
+    if (!free && !activity.waitlistEnabled)
+      return problem(409, "activity-full", "Atividade lotada");
+    const paid = !/^0+\.00$/.test(activity.price);
+    const status: StoredRegistration["status"] = !free
+      ? "WAITLISTED"
+      : paid
+        ? "PENDING_PAYMENT"
+        : "CONFIRMED";
+    const registration: StoredRegistration = {
+      id: crypto.randomUUID(),
+      activityId,
+      participantId: user.sub,
+      status,
+      createdAt: nowMs(),
+      idempotencyKey: key,
+      ...(status === "PENDING_PAYMENT" && {
+        expiresAt: new Date(
+          Math.min(t + TTL_MS, Date.parse(activity.registrationClosesAt)),
+        ).toISOString(),
+      }),
+    };
+    db.registrations.push(registration);
+    return HttpResponse.json(toRegistration(registration), { status: 201 });
+  }),
+
+  http.get(`${API}/registrations`, ({ request }) => {
+    const user = caller(request);
+    if (!user) return unauthorized();
+    return HttpResponse.json(
+      db.registrations
+        .filter((r) => r.participantId === user.sub)
+        .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt))
+        .map(toRegistration),
+    );
+  }),
+
   http.get(`${API}/me/organizations`, ({ request }) => {
     const user = caller(request);
     if (!user) return unauthorized();

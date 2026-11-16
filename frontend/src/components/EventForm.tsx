@@ -22,7 +22,7 @@ export function EventForm({
   draftKey: string;
   onCreated: (event: Event) => void;
 }) {
-  const api = useApi();
+  const api = useApi().core;
   const [values, setValues, clearDraft] = useFormDraft(draftKey, EMPTY);
   const [serverErrors, setServerErrors] = useState<FieldErrors>({});
   const [failure, setFailure] = useState<string | null>(null);

@@ -65,6 +65,17 @@ uv run --frozen ruff check .
 uv run --frozen pytest --integration        # exige Docker; dependências reais em contêineres isolados
 ```
 
+A automação [Notifications CI](.github/workflows/notifications-ci.yml) executa Ruff,
+verificação de formatação e a suíte Python com PostgreSQL, RabbitMQ e Keycloak de
+teste em um runner Ubuntu 24.04 do GitHub. Roda em PRs com alterações no serviço,
+nos contratos, no roteiro de contratos, no provisionamento do RabbitMQ ou no próprio workflow, e após pushes
+relevantes em `develop` e `main`. Usa Python 3.13, uv 0.13.6 e o lockfile do serviço.
+Cada execução tem limite de 15 minutos, e uma atualização do mesmo PR cancela a
+execução anterior. As credenciais fictícias são criadas pelos testes. O resultado
+fica na aba Checks do PR e na aba Actions do repositório. Esta automação cobre a
+suíte Python e a verificação de estilo do roteiro de contratos. O aceite Java–Python
+pelo Compose continua sendo executado pelos comandos abaixo.
+
 O Compose constrói Notificações de forma independente, aplica Alembic e inicia o consumidor.
 O serviço não publica porta no host; saúde: `GET /health` na rede interna. A indisponibilidade
 do Keycloak provoca retry e DLQ; Inscrições e Gateway não dependem de Notificações.
@@ -91,7 +102,7 @@ Mensagem sem fila ligada (por exemplo `event.published.v1`, sem consumidor até 
 | Pagamentos direto, sem Gateway | http://localhost:8083 (`PAYMENTS_PORT`) |
 | Stub do Asaas (controles `/__stub/state`, `/__stub/payments/{id}/pay`) | http://localhost:8090 (`ASAAS_STUB_PORT`) |
 
-Usuários de seed do realm, todos com a senha `SEED_USER_PASSWORD` do `.env`: `participant@eventhub.local`, `organizer@eventhub.local`, `organizer2@eventhub.local` (outra organização) e `admin@eventhub.local`. O administrador do Keycloak (realm `master`) usa `KEYCLOAK_ADMIN_USER` e `KEYCLOAK_ADMIN_PASSWORD`.
+Usuários de seed do realm, todos com a senha `SEED_USER_PASSWORD` do `.env`: `participant@eventhub.local`, `participant2@eventhub.local` (segundo participante, usado no T34), `organizer@eventhub.local`, `organizer2@eventhub.local` (outra organização) e `admin@eventhub.local`. O administrador do Keycloak (realm `master`) usa `KEYCLOAK_ADMIN_USER` e `KEYCLOAK_ADMIN_PASSWORD`.
 
 O realm do Keycloak é importado só na criação do banco. Depois de mudar `infra/keycloak/eventhub-realm.json` (por exemplo, ao atualizar a branch), recrie com `docker compose down -v`.
 
@@ -107,10 +118,10 @@ npm ci
 npm run dev                    # http://localhost:3000, com o dublê do Núcleo (MSW) e o Keycloak do Compose
 npm test                       # unitários, componentes e contrato (Vitest)
 npm run lint
-npm run check:types            # tipos do cliente = contracts/http/core.openapi.yaml
+npm run check:types            # tipos do cliente = contracts/http/core.openapi.yaml e registrations.openapi.yaml
 npx playwright install chromium
 npm run test:e2e:mocked        # E2E contra next dev + dublê (evidência de desenvolvimento)
-npm run test:e2e:integrated    # E2E (T33) contra http://localhost:8080, stack real, sem dublê
+npm run test:e2e:integrated    # E2E (T33, T34) contra http://localhost:8080, stack real, sem dublê
 ```
 
-Os testes de ponta a ponta usam os usuários de seed e leem `SEED_USER_PASSWORD` do ambiente ou do `.env` da raiz. O aceite do T33 é o projeto `integrated`; ele usa o Gateway e o Núcleo do Compose. Roteiros completos em `specs/001-organizer-web-ui/quickstart.md`.
+Os testes de ponta a ponta usam os usuários de seed e leem `SEED_USER_PASSWORD` do ambiente ou do `.env` da raiz. O aceite do T33 (área do organizador) e do T34 (jornada do participante) é o projeto `integrated`; ele usa o Gateway, o Núcleo e Inscrições do Compose. O T34 precisa do `participant2@eventhub.local`: se o Compose já existia antes da S13, recrie com `docker compose down -v`. Roteiros completos em `specs/001-organizer-web-ui/quickstart.md` e `specs/008-participant-web-ui/quickstart.md`.

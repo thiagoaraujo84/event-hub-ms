@@ -1,12 +1,13 @@
-// As 8 operações do Núcleo usadas pela UI (contracts/http/core.openapi.yaml).
+// Operações do Núcleo usadas pela UI (contracts/http/core.openapi.yaml): as 8 da área do
+// organizador (S12) e a consulta pública (S13).
 // `route` só aceita caminho e método existentes no contrato gerado: fora dele não compila.
 import type { paths } from "./core.schema";
-import type { ApiFetch, Method, Route } from "./api-fetch";
+import type { ApiFetch, Method, Paths, Route } from "./api-fetch";
 import type { Activity, ActivityInput, Event, EventInput, Organization } from "./types";
 
 const route = <P extends keyof paths, M extends Method>(method: M, path: Route<P, M>) => ({
   method,
-  path: path as keyof paths,
+  path: path as keyof Paths,
 });
 
 /** Usado pelo teste de contrato para conferir que cada chamada existe no OpenAPI (SC-003). */
@@ -19,6 +20,8 @@ export const CORE_ROUTES = {
   listEventActivities: route("get", "/events/{eventId}/activities"),
   createActivity: route("post", "/events/{eventId}/activities"),
   publishActivity: route("post", "/activities/{activityId}/publish"),
+  listPublishedEvents: route("get", "/events"),
+  listPublishedActivities: route("get", "/activities"),
 } as const;
 
 const R = CORE_ROUTES;
@@ -45,6 +48,12 @@ export function createCoreApi(api: ApiFetch) {
       api<Activity>(R.createActivity.method, R.createActivity.path, { params: { eventId }, body }),
     publishActivity: (activityId: string) =>
       api<Activity>(R.publishActivity.method, R.publishActivity.path, { params: { activityId } }),
+    listPublishedEvents: () =>
+      api<Event[]>(R.listPublishedEvents.method, R.listPublishedEvents.path),
+    listPublishedActivities: (eventId?: string) =>
+      api<Activity[]>(R.listPublishedActivities.method, R.listPublishedActivities.path, {
+        query: { eventId },
+      }),
   };
 }
 

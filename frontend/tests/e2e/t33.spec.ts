@@ -3,8 +3,7 @@
 // Aceite = projeto `integrated` (stack real, sem dublê). O projeto `mocked` é só evidência
 // de desenvolvimento (constituição V).
 import { expect, test, type Page } from "@playwright/test";
-import { matchPath, validateResponse } from "../contract/validator";
-import { login, logout, USERS } from "./support";
+import { login, logout, USERS, watchContract } from "./support";
 
 /** Digita data e hora (dd/mm/aaaa hh:mm) nos segmentos do campo. */
 async function fillDateTime(page: Page, label: string, value: string) {
@@ -17,21 +16,7 @@ test("T33: organizador cria e publica evento e atividade; sem o papel, acesso ne
   page,
 }, info) => {
   const contractErrors: string[] = [];
-  if (info.project.name === "integrated") {
-    page.on("response", async (response) => {
-      const url = new URL(response.url());
-      if (!url.pathname.startsWith("/api/")) return;
-      const template = matchPath(url.pathname.slice(4));
-      const method = response.request().method();
-      try {
-        if (!template) throw new Error(`${method} ${url.pathname} não existe no contrato`);
-        const text = await response.text();
-        validateResponse(method, template, response.status(), text ? JSON.parse(text) : undefined);
-      } catch (e) {
-        contractErrors.push((e as Error).message);
-      }
-    });
-  }
+  if (info.project.name === "integrated") watchContract(page, contractErrors);
 
   const title = `Semana de TI E2E ${Date.now()}`;
   const activityTitle = `Oficina E2E ${Date.now()}`;

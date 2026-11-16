@@ -46,7 +46,7 @@ if ! logs="$(docker compose logs --no-color 2>/dev/null)"; then
 fi
 # CPFs e endereço dos usuários de seed e do smoke; segredos do .env (inclui ASAAS_*, PAYMENTS_CLIENT_SECRET e
 # as senhas do broker por serviço, *_RABBITMQ_PASSWORD)
-patterns=("@eventhub.local" "52998224725" "11144477735" "39053344705" "12345678909" "Avenida Paulista" "Rua A")
+patterns=("@eventhub.local" "52998224725" "11144477735" "39053344705" "12345678909" "98765432100" "Avenida Paulista" "Rua A")
 if [ -f .env ]; then
   while IFS='=' read -r key value; do
     value="${value%$'\r'}"

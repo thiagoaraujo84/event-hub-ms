@@ -37,7 +37,7 @@ export function ActivityForm({
   draftKey: string;
   onCreated: (activity: Activity) => void;
 }) {
-  const api = useApi();
+  const api = useApi().core;
   const [values, setValues, clearDraft] = useFormDraft<Values>(draftKey, EMPTY);
   const [serverErrors, setServerErrors] = useState<FieldErrors>({});
   const [failure, setFailure] = useState<string | null>(null);

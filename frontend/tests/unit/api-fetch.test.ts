@@ -136,6 +136,68 @@ describe("apiFetch", () => {
     await expect(client().api("get", "/me/organizations")).rejects.toBeInstanceOf(NetworkError);
   });
 
+  it("(S13 a) monta a query string codificada e omite valores indefinidos", async () => {
+    let search = "";
+    server.use(
+      http.get("*/api/activities", ({ request }) => {
+        search = new URL(request.url).search;
+        return HttpResponse.json([]);
+      }),
+    );
+    await client().api("get", "/activities", { query: { eventId: "a b&c" } });
+    expect(search).toBe("?eventId=a+b%26c");
+    await client().api("get", "/activities", { query: { eventId: undefined } });
+    expect(search).toBe("");
+  });
+
+  it("(S13 b) envia a Idempotency-Key e repete a mesma após 401 com renovação", async () => {
+    const keys: (string | null)[] = [];
+    server.use(
+      http.post("*/api/registrations", ({ request }) => {
+        keys.push(request.headers.get("idempotency-key"));
+        return request.headers.get("authorization") === "Bearer novo"
+          ? HttpResponse.json({}, { status: 201 })
+          : new HttpResponse(null, { status: 401 });
+      }),
+    );
+    const { api } = client(
+      "velho",
+      vi.fn(async () => "novo"),
+    );
+    await api("post", "/registrations", {
+      body: { activityId: "x" },
+      headers: { "Idempotency-Key": "k-1" },
+    });
+    expect(keys).toEqual(["k-1", "k-1"]);
+  });
+
+  it("(S13 c) não envia cabeçalhos além de Accept, Authorization, Content-Type e Idempotency-Key", async () => {
+    let names: string[] = [];
+    server.use(
+      http.post("*/api/registrations", ({ request }) => {
+        names = [...request.headers.keys()];
+        return HttpResponse.json({}, { status: 201 });
+      }),
+    );
+    await client().api("post", "/registrations", {
+      body: { activityId: "x" },
+      headers: { "Idempotency-Key": "k-2" },
+    });
+    const allowed = ["accept", "authorization", "content-type", "idempotency-key"];
+    // cabeçalhos que o próprio runtime acrescenta (não vêm do cliente)
+    const runtime = [
+      "content-length",
+      "user-agent",
+      "accept-encoding",
+      "accept-language",
+      "connection",
+      "host",
+      "sec-fetch-mode",
+    ];
+    expect(names.filter((n) => !allowed.includes(n) && !runtime.includes(n))).toEqual([]);
+    expect(names).toEqual(expect.arrayContaining(allowed));
+  });
+
   it("substitui os parâmetros do caminho com encoding", async () => {
     let path = "";
     server.use(
