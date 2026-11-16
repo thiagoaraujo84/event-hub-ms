@@ -2,7 +2,7 @@
 
 **Branch**: `feature/008-payment-failures-expiration` | **Date**: 2026-11-13 | **Spec**: [spec.md](spec.md)
 
-**Input**: Feature specification from `specs/008-payment-failures-expiration/spec.md`
+**Input**: Feature specification from `specs/011-payment-failures-expiration/spec.md`
 
 ## Summary
 
@@ -90,7 +90,7 @@ Contratos já escritos: `registration.expired.v1.json` e `payment.rejected.v1.js
 ### Documentation (this feature)
 
 ```text
-specs/008-payment-failures-expiration/
+specs/011-payment-failures-expiration/
 ├── plan.md
 ├── research.md
 ├── data-model.md

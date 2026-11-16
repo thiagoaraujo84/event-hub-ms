@@ -308,7 +308,7 @@ Estados no serviço Pagamentos: `PENDING_CREATION`, `CHARGE_CREATED`, `APPROVED`
 6. Inscrições consome o resultado idempotentemente: aprovado dentro do prazo → `CONFIRMED` e `registration.confirmed.v1`; recusado/falho → `PAYMENT_REJECTED`; sem resultado até `expiresAt` → `EXPIRED` por job de expiração, que publica `registration.expired.v1`; Pagamentos então vai a `CANCELLED` (aborta a criação ou remove a cobrança, §8.2). Recusa e expiração liberam a vaga e promovem o primeiro da fila.
 7. Timeout ou indisponibilidade: a inscrição permanece `PENDING_PAYMENT` e recuperável; se Pagamentos esgotar as tentativas, publica `payment.rejected.v1` (`PROVIDER_UNAVAILABLE`); se nada acontecer, o prazo expira. Nunca se presume aprovação.
 8. Notificações e Relatórios consomem os eventos fora da transação crítica.
-A S4 implementou os itens 1 a 6 no caminho aprovado (cobrança, consulta, webhook conferido no provedor, confirmação) e o cancelamento da cobrança (§8.5, item 4). A S5 (`specs/008-payment-failures-expiration/`) implementou a recusa e o vencimento pelo webhook (com consulta e remoção da cobrança), o job de expiração, o esgotamento das tentativas (`FAILED`, `PROVIDER_UNAVAILABLE`), o cadastro incompleto (`PROFILE_INCOMPLETE`) e o item 9.
+A S4 implementou os itens 1 a 6 no caminho aprovado (cobrança, consulta, webhook conferido no provedor, confirmação) e o cancelamento da cobrança (§8.5, item 4). A S5 (`specs/011-payment-failures-expiration/`) implementou a recusa e o vencimento pelo webhook (com consulta e remoção da cobrança), o job de expiração, o esgotamento das tentativas (`FAILED`, `PROVIDER_UNAVAILABLE`), o cadastro incompleto (`PROFILE_INCOMPLETE`) e o item 9.
 
 9. **Pagamento tardio (risco residual).** O `dueDate` do Asaas tem precisão de dia, enquanto `expiresAt` tem precisão de minutos; por isso a cobrança pode continuar pagável depois que a reserva expira, até Pagamentos cancelá-la ao consumir `registration.expired.v1` ou `registration.cancelled.v1`. Resta uma janela de corrida entre o pagamento e o cancelamento. Se `payment.approved.v1` chegar para uma inscrição já `EXPIRED`, `PAYMENT_REJECTED` ou `CANCELLED`, Inscrições NÃO a confirma (a vaga pode ter sido liberada), registra um log estruturado de nível WARN (`late_payment_ignored`, com `registrationId` e `paymentId`), e o pagamento permanece `APPROVED` em Pagamentos para tratamento manual (estorno é fora de escopo, §4). Do lado de Pagamentos, a aprovação conferida no Asaas de um pagamento `CANCELLED`, `REJECTED` ou `EXPIRED` vira `APPROVED` com log WARN `late_payment_recorded` (§8.2). Se o Asaas recusar remover a cobrança porque ela já foi paga, o pagamento fica `CHARGE_CREATED` (`charge_already_paid`) e o webhook de aprovação segue o mesmo caminho.
 
@@ -544,25 +544,25 @@ Os testes automatizados de pagamento usam um **stub do Asaas** que dispara o web
 | RF04 | Núcleo, Inscrições (disponibilidade) | 001, 009 | T01, T34 | S1, S2, S13 |
 | RF05 | Inscrições | 005, 007 | T02, T16, T34 | S2, S3, S13 |
 | RF06 | Inscrições | 007, 009 | T08, T18, T27, T34 | S2, S3, S4, S13 |
-| RF07 | Inscrições, Pagamentos, Keycloak | 004, 005, 006 | T03–T07, T15, T17, T22, T23, T25, T26, T31 | S4, S5 |
+| RF07 | Inscrições, Pagamentos, Keycloak | 004, 005, 006, 011 | T03–T07, T15, T17, T22, T23, T25, T26, T31 | S4, S5 |
 | RF08 | Notificações, Keycloak | 003, 004, 008 | T09, T10, T24 | S6 (parcial: specs 006 e 007; pagamentos e demais avisos pendentes) |
 | RF09 | Inscrições | 009 | T19 | S8 |
 | RF10 | Certificados | 009 | T20 | S9 |
 | RF11 | Relatórios | 003, 008 | T09 (isolamento), T13 | S10 |
 | RI01 | Frontend | 004, 008, 010 | T33, T34, T35 (e os fluxos via API, T13) | S12, S13, S14 |
 | RN01 | Inscrições | 007 | T08 | S2 |
-| RN02, RN03 | Inscrições, Pagamentos | 005 | T04, T06, T07 | S4, S5 |
+| RN02, RN03 | Inscrições, Pagamentos | 005, 011 | T04, T06, T07 | S4, S5 |
 | RN04 | Inscrições | 007, 009 | T18 | S3 |
 | RN05 | Inscrições, Notificações | 003, 005 | T09 | S6 |
 | RN06 | Certificados | 009 | T20 | S9 |
 | RN07 | Todos | 004 | T11, T12 | S1, S8, S10 |
-| RN08 | Inscrições, Pagamentos | 005 | T22, T23 | S5 |
+| RN08 | Inscrições, Pagamentos | 005, 011 | T22, T23 | S5 |
 | RQ01 | Notificações, Certificados | 001 | T14 | — (evidência) |
 | RQ02 | Inscrições, Núcleo | 001, 009 | evidência de arquitetura | — (evidência) |
 | RQ03 | Notificações, Relatórios | 003 | T09 | S6 |
-| RQ04 | Núcleo, Inscrições, Pagamentos | 003, 005, 006, 007, 008 | T04–T08, T15, T28, T29, T31 | S2, S4, S5 |
+| RQ04 | Núcleo, Inscrições, Pagamentos | 003, 005, 006, 007, 011 | T04–T08, T15, T28, T29, T31 | S2, S4, S5 |
 | RQ05 | Todos | 003, 008 | T13 | S6 |
-| RQ06 | Todos | 008, 011 | T13, T32 | Todas (verificação em S5) |
+| RQ06 | Todos | 011 | T13, T32 | Todas (verificação em S5) |
 | RQ07 | Todos | 003, 004 | T11, T12, T21, T26 | Todas (base em S1; credencial do broker por serviço em S4) |
 | RQ08 | Infraestrutura | 002 | T14 | S1 |
 
