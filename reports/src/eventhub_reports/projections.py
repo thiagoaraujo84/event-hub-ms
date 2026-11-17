@@ -8,6 +8,7 @@ from eventhub_reports.models import (
     capacity_conflicts,
     events,
     members,
+    payment_rejections,
     payments,
     processed_events,
     registrations,
@@ -103,7 +104,11 @@ async def project_event(connection: AsyncConnection, event: Event) -> bool:
             },
         )
     elif event.event_type.startswith("registration."):
-        status = {"registration.confirmed.v1": "CONFIRMED", "registration.cancelled.v1": "CANCELLED"}
+        status = {
+            "registration.confirmed.v1": "CONFIRMED",
+            "registration.cancelled.v1": "CANCELLED",
+            "registration.expired.v1": "EXPIRED",
+        }
         await upsert_versioned(
             connection,
             registrations,
@@ -124,6 +129,12 @@ async def project_event(connection: AsyncConnection, event: Event) -> bool:
                 "status": "APPROVED",
                 **common,
             },
+        )
+    elif event.event_type == "payment.rejected.v1":
+        await upsert_versioned(
+            connection,
+            payment_rejections,
+            {"registration_id": payload["registrationId"], "payment_id": payload["paymentId"], **common},
         )
     elif event.event_type == "activity.capacity-conflict.v1":
         await upsert_versioned(

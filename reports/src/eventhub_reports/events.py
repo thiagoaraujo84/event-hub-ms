@@ -19,9 +19,10 @@ BINDINGS = {
         "registration.promoted.v1",
         "registration.confirmed.v1",
         "registration.cancelled.v1",
+        "registration.expired.v1",
         "activity.capacity-conflict.v1",
     ),
-    "payments.events": ("payment.approved.v1",),
+    "payments.events": ("payment.approved.v1", "payment.rejected.v1"),
 }
 
 

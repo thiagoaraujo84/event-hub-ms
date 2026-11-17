@@ -452,3 +452,16 @@ inclui a parada/retomada e os fluxos de inscrição, fila, promoção e pagament
 das etapas anteriores. I10 e I11 foram concluídas para o primeiro incremento.
 Execução remota do CI, revisão da equipe e dependências futuras permanecem
 pendentes. As alterações continuam locais, aguardando publicação da branch.
+
+
+## Estados EXPIRED e PAYMENT_REJECTED (F01, parcial)
+
+Após a S5 entrar em develop, Relatórios passou a consumir `registration.expired.v1` e `payment.rejected.v1`.
+
+- `uv run --frozen ruff check .` e `ruff format --check .`: sem ocorrências.
+- `uv run --frozen pytest`: 59 passaram, 46 pulados (integração).
+- `uv run --frozen pytest --integration` (PostgreSQL, Keycloak e RabbitMQ em contêiner): 104 passaram, 1 pulado.
+- Frontend: `check:types` confere nos três contratos; `npm test` 185/185.
+
+Limite: os eventos usados nos testes seguem os schemas compartilhados, mas não vêm dos produtores Java. A validação
+Java–Python com a S5 real e a contagem de falhas de pagamento (`payments.refused|expired|failed`) seguem pendentes.

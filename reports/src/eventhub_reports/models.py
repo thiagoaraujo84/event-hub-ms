@@ -48,7 +48,7 @@ registrations = sa.Table(
     sa.Column("activity_id", UUID, nullable=False, index=True),
     sa.Column("status", sa.Text, nullable=False),
     *version_columns(),
-    sa.CheckConstraint("status IN ('WAITLISTED', 'PENDING_PAYMENT', 'CONFIRMED', 'CANCELLED')"),
+    sa.CheckConstraint("status IN ('WAITLISTED', 'PENDING_PAYMENT', 'CONFIRMED', 'CANCELLED', 'EXPIRED')"),
 )
 payments = sa.Table(
     "payment_projection",
@@ -58,6 +58,15 @@ payments = sa.Table(
     sa.Column("status", sa.Text, nullable=False),
     *version_columns(),
     sa.CheckConstraint("status = 'APPROVED'"),
+)
+# Rejeição de pagamento por inscrição. É um fato à parte: uma aprovação tardia grava `payment_projection`
+# mas não desfaz a rejeição, e a inscrição continua PAYMENT_REJECTED em Inscrições.
+payment_rejections = sa.Table(
+    "payment_rejection_projection",
+    metadata,
+    sa.Column("registration_id", UUID, primary_key=True),
+    sa.Column("payment_id", UUID, nullable=False),
+    *version_columns(),
 )
 capacity_conflicts = sa.Table(
     "capacity_conflict_projection",

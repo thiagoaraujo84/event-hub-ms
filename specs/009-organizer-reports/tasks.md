@@ -51,9 +51,15 @@ O acompanhamento da equipe permanece em P04.
   Workflow validado localmente. Execução no GitHub aguarda publicação da branch.
 - [x] I13 Registrar no quickstart resultados executados, comandos, limites,
   recursos de demonstração criados e cobertura de RF11/RI01.
-- [ ] F01 Após integração da S5, definir recusa/expiração/falha de pagamento,
+- [ ] F01 (parcial: estados da inscrição feitos, ver abaixo) Após integração da S5, definir recusa/expiração/falha de pagamento,
   estados finais de inscrição e corrida de aprovação tardia com as versões
   independentes. Consumir contratos compartilhados e validar no Java–Python.
+  - Feito (PR da S10, após a S5 em develop): `registration.expired.v1` e `payment.rejected.v1` consumidos;
+    EXPIRED e PAYMENT_REJECTED viram contagens reais (`coverage.registrationFailures` = true);
+    PAYMENT_REJECTED é derivado na consulta e a aprovação tardia não o desfaz; testes em
+    `reports/tests` (unitário, projeção e API) e migração `002_s5_outcomes`.
+  - Falta: contagens de pagamentos recusados/expirados/falhos (`payments.refused|expired|failed`,
+    `coverage.paymentFailures` segue false) e a validação Java–Python com os produtores reais da S5.
 - [ ] F02 Após S8, integrar check-in e comparecimento, com versão independente
   para presença quando o contrato exigir. O schema definitivo orientará a regra.
 - [ ] F03 Após S7, integrar cancelamento de evento/atividade e tombstones.

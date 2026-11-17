@@ -12,6 +12,7 @@ from eventhub_reports.models import (
     events,
     members,
     metadata,
+    payment_rejections,
     payments,
     processed_events,
     registrations,
@@ -175,7 +176,7 @@ async def test_projection_error_rolls_back_deduplication(engine, make_event, dec
 
 async def test_migration_and_collection_metadata_are_present(engine):
     async with engine.connect() as connection:
-        assert await connection.scalar(text("SELECT version_num FROM alembic_version")) == "001_reports"
+        assert await connection.scalar(text("SELECT version_num FROM alembic_version")) == "002_s5_outcomes"
         rows = (await connection.execute(select(collection_metadata))).mappings().all()
         assert len(rows) == 1
         assert rows[0]["collection_started_at"].tzinfo is not None
@@ -231,3 +232,36 @@ async def test_equal_version_with_new_message_id_does_not_overwrite(engine, make
     await apply_event(engine, decode(equal_version))
     after = await one(engine, registrations, registrations.c.registration_id == confirmed["aggregateId"])
     assert after == before
+
+
+async def test_expired_registration_is_projected_and_older_versions_are_ignored(engine, make_event, decode):
+    payload = {"registrationId": str(uuid4()), "activityId": str(uuid4()), "participantId": str(uuid4())}
+    await apply_event(
+        engine, decode(make_event("registration.created.v1", 1, {**payload, "status": "PENDING_PAYMENT"}))
+    )
+    await apply_event(engine, decode(make_event("registration.expired.v1", 3, payload)))
+    await apply_event(
+        engine, decode(make_event("registration.created.v1", 1, {**payload, "status": "PENDING_PAYMENT"}))
+    )
+    row = await one(engine, registrations, registrations.c.registration_id == payload["registrationId"])
+    assert (row["status"], row["source_version"]) == ("EXPIRED", 3)
+
+
+async def test_payment_rejection_is_kept_even_after_a_late_approval(engine, make_event, decode):
+    registration_id, payment_id = str(uuid4()), str(uuid4())
+    rejected = {"paymentId": payment_id, "registrationId": registration_id, "reason": "REFUSED"}
+    await apply_event(engine, decode(make_event("payment.rejected.v1", 2, rejected)))
+    await apply_event(
+        engine,
+        decode(
+            make_event(
+                "payment.approved.v1",
+                3,
+                {"paymentId": payment_id, "registrationId": registration_id, "amount": "10.00"},
+            )
+        ),
+    )
+    fact = await one(engine, payment_rejections, payment_rejections.c.registration_id == registration_id)
+    assert (fact["payment_id"], fact["source_version"]) == (payment_id, 2)
+    approved = await one(engine, payments, payments.c.payment_id == payment_id)
+    assert approved["status"] == "APPROVED"

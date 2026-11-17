@@ -1,4 +1,4 @@
-from sqlalchemy import func, select, text, union_all
+from sqlalchemy import and_, case, exists, func, select, text, union_all
 from sqlalchemy.ext.asyncio import create_async_engine
 
 from eventhub_reports.models import (
@@ -7,6 +7,7 @@ from eventhub_reports.models import (
     collection_metadata,
     events,
     members,
+    payment_rejections,
     payments,
     registrations,
 )
@@ -34,7 +35,7 @@ class Repository:
         async with self.engine.connect() as connection:
             revision = await connection.scalar(text("SELECT version_num FROM alembic_version"))
             started = await connection.scalar(select(collection_metadata.c.collection_started_at))
-            return revision == "001_reports" and started is not None
+            return revision == "002_s5_outcomes" and started is not None
 
     async def report(self, event_id, user_id, limit=50, offset=0):
         async with self.engine.connect() as connection:
@@ -63,15 +64,27 @@ class Repository:
             raise EventNotFound()
 
         event_activities = select(activities.c.activity_id).where(activities.c.event_id == event_id)
+        # PAYMENT_REJECTED não tem evento de inscrição (S5): deriva-se da rejeição do pagamento sobre uma
+        # inscrição ainda PENDING_PAYMENT, o que independe da ordem de chegada dos eventos.
+        effective_status = case(
+            (
+                and_(
+                    registrations.c.status == "PENDING_PAYMENT",
+                    exists().where(payment_rejections.c.registration_id == registrations.c.registration_id),
+                ),
+                "PAYMENT_REJECTED",
+            ),
+            else_=registrations.c.status,
+        )
         event_registrations = select(registrations.c.registration_id).where(
             registrations.c.activity_id.in_(event_activities)
         )
         counts = dict(
             (
                 await connection.execute(
-                    select(registrations.c.status, func.count())
+                    select(effective_status, func.count())
                     .where(registrations.c.activity_id.in_(event_activities))
-                    .group_by(registrations.c.status)
+                    .group_by(effective_status)
                 )
             ).all()
         )
@@ -82,6 +95,8 @@ class Repository:
                 "PENDING_PAYMENT",
                 "CONFIRMED",
                 "CANCELLED",
+                "EXPIRED",
+                "PAYMENT_REJECTED",
             )
         }
         approved = await connection.scalar(
@@ -92,10 +107,8 @@ class Repository:
         occupancy = (
             select(
                 registrations.c.activity_id,
-                func.count()
-                .filter(registrations.c.status.in_(["CONFIRMED", "PENDING_PAYMENT"]))
-                .label("occupied"),
-                func.count().filter(registrations.c.status == "WAITLISTED").label("waitlisted"),
+                func.count().filter(effective_status.in_(["CONFIRMED", "PENDING_PAYMENT"])).label("occupied"),
+                func.count().filter(effective_status == "WAITLISTED").label("waitlisted"),
             )
             .group_by(registrations.c.activity_id)
             .subquery()
@@ -124,6 +137,9 @@ class Repository:
             select(activities.c.updated_at).where(activities.c.event_id == event_id),
             select(registrations.c.updated_at).where(registrations.c.activity_id.in_(event_activities)),
             select(payments.c.updated_at).where(payments.c.registration_id.in_(event_registrations)),
+            select(payment_rejections.c.updated_at).where(
+                payment_rejections.c.registration_id.in_(event_registrations)
+            ),
             select(capacity_conflicts.c.updated_at).where(
                 capacity_conflicts.c.activity_id.in_(event_activities)
             ),
@@ -142,13 +158,13 @@ class Repository:
             "generatedAt": await connection.scalar(select(func.now())),
             "coverage": {
                 "history": "OBSERVED_EVENTS",
-                "registrationFailures": False,
+                "registrationFailures": True,
                 "paymentFailures": False,
                 "attendance": False,
             },
             "registrations": {
                 "totalObserved": sum(by_status.values()),
-                "byStatus": {**by_status, "EXPIRED": None, "PAYMENT_REJECTED": None},
+                "byStatus": by_status,
             },
             "payments": {"approved": approved, "refused": None, "expired": None, "failed": None},
             "checkedIn": None,

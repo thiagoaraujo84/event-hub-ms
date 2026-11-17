@@ -130,3 +130,24 @@ def test_non_string_type_is_rejected(decoder, make_event):
     event["type"] = ["registration.confirmed.v1"]
     with pytest.raises(InvalidEvent):
         decode(decoder, event)
+
+
+def test_s5_outcomes_are_bound_and_decoded(decoder, make_event):
+    from eventhub_reports.events import BINDINGS
+
+    assert "registration.expired.v1" in BINDINGS["registrations.events"]
+    assert "payment.rejected.v1" in BINDINGS["payments.events"]
+    registration_id = str(uuid4())
+    expired = make_event(
+        "registration.expired.v1",
+        3,
+        {"registrationId": registration_id, "activityId": str(uuid4()), "participantId": str(uuid4())},
+    )
+    assert decode(decoder, expired).aggregate_id == registration_id
+    payment_id = str(uuid4())
+    rejected = make_event(
+        "payment.rejected.v1",
+        2,
+        {"paymentId": payment_id, "registrationId": registration_id, "reason": "REFUSED"},
+    )
+    assert decode(decoder, rejected).aggregate_id == payment_id

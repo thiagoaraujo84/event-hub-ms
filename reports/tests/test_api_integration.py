@@ -184,7 +184,10 @@ async def test_real_jwt_and_local_projection_match_contract(client, keycloak, re
     body = response.json()
     assert body["organizationId"] == organization_id
     assert body["registrations"]["totalObserved"] == 3
-    assert body["registrations"]["byStatus"]["EXPIRED"] is None
+    assert body["registrations"]["byStatus"]["EXPIRED"] == 0
+    assert body["registrations"]["byStatus"]["PAYMENT_REJECTED"] == 0
+    assert body["coverage"]["registrationFailures"] is True
+    assert body["coverage"]["paymentFailures"] is False
     assert body["payments"]["approved"] == 0
     assert body["activities"] == [
         {
@@ -391,3 +394,91 @@ async def test_authorization_and_counts_remain_in_the_same_snapshot(
     assert report["registrations"]["totalObserved"] == 3
     with pytest.raises(EventNotFound):
         await Repository(engine).report(event_id, user_id)
+
+
+async def test_s5_outcomes_are_counted_and_release_the_seat(client, keycloak, engine, make_event, decode):
+    _, tokens = keycloak
+    user_id = jwt.decode(tokens["ORGANIZER"], options={"verify_signature": False})["sub"]
+    event_id, organization_id, activity_id = str(uuid4()), str(uuid4()), str(uuid4())
+    for event in (
+        make_event("organization.member-added.v1", 1, {"organizationId": organization_id, "userId": user_id}),
+        make_event(
+            "activity.published.v1",
+            1,
+            {
+                "activityId": activity_id,
+                "eventId": event_id,
+                "organizationId": organization_id,
+                "capacity": 5,
+                "price": "10.00",
+                "startsAt": "2027-01-01T12:00:00Z",
+                "endsAt": "2027-01-01T13:00:00Z",
+                "registrationOpensAt": "2026-12-01T12:00:00Z",
+                "registrationClosesAt": "2026-12-31T12:00:00Z",
+                "waitlistEnabled": True,
+            },
+        ),
+    ):
+        await apply_event(engine, decode(event))
+
+    def registration(status):
+        return {
+            "registrationId": str(uuid4()),
+            "activityId": activity_id,
+            "participantId": str(uuid4()),
+            "status": status,
+        }
+
+    pending, expired, rejected, rejected_late_created = (registration("PENDING_PAYMENT") for _ in range(4))
+    for payload in (pending, expired, rejected):
+        await apply_event(engine, decode(make_event("registration.created.v1", 1, payload)))
+    await apply_event(
+        engine,
+        decode(make_event("registration.expired.v1", 2, {k: v for k, v in expired.items() if k != "status"})),
+    )
+    for payload in (rejected, rejected_late_created):
+        await apply_event(
+            engine,
+            decode(
+                make_event(
+                    "payment.rejected.v1",
+                    2,
+                    {
+                        "paymentId": str(uuid4()),
+                        "registrationId": payload["registrationId"],
+                        "reason": "REFUSED",
+                    },
+                )
+            ),
+        )
+    # a rejeição pode chegar antes da inscrição: o resultado não depende da ordem
+    await apply_event(engine, decode(make_event("registration.created.v1", 1, rejected_late_created)))
+    # aprovação tardia não desfaz a rejeição nem confirma a inscrição
+    await apply_event(
+        engine,
+        decode(
+            make_event(
+                "payment.approved.v1",
+                3,
+                {"paymentId": str(uuid4()), "registrationId": rejected["registrationId"], "amount": "10.00"},
+            )
+        ),
+    )
+
+    response = await client.get(f"/api/reports/events/{event_id}", headers=headers(keycloak))
+    assert response.status_code == 200
+    body = response.json()
+    assert body["registrations"]["byStatus"] == {
+        "WAITLISTED": 0,
+        "PENDING_PAYMENT": 1,
+        "CONFIRMED": 0,
+        "CANCELLED": 0,
+        "EXPIRED": 1,
+        "PAYMENT_REJECTED": 2,
+    }
+    assert body["registrations"]["totalObserved"] == 4
+    assert body["activities"][0]["occupiedSeats"] == 1
+    assert body["coverage"]["registrationFailures"] is True
+    assert body["payments"]["refused"] is None
+    schema = {"$ref": "#/components/schemas/EventReport", "components": CONTRACT["components"]}
+    Draft202012Validator(schema, format_checker=FormatChecker()).validate(body)

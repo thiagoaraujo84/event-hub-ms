@@ -28,7 +28,7 @@ condicionada aos eventos e produtores restantes.
 | Indicador | Primeiro incremento | Complemento necessário |
 |---|---|---|
 | WAITLISTED, PENDING_PAYMENT, CONFIRMED e CANCELLED | Disponível | Eventos de Inscrições já integrados. |
-| EXPIRED e PAYMENT_REJECTED | Indisponível, valor null | Contratos e produtores da S5, PR #35 ainda aberto na preparação. |
+| EXPIRED e PAYMENT_REJECTED | Disponível | `registration.expired.v1` (EXPIRED) e `payment.rejected.v1` (PAYMENT_REJECTED, derivado: inscrição ainda PENDING_PAYMENT com pagamento rejeitado; a S5 não publica evento de inscrição para esse estado). Não ocupam vaga. |
 | Pagamentos aprovados | Disponível | `payment.approved.v1` da S4. |
 | Pagamentos recusados/expirados/falhos | Indisponível, valor null | `payment.rejected.v1` da S5, com interpretação de reason. |
 | Comparecimento | Indisponível, valor null | Contrato e produtor `registration.checked-in.v1` da S8. |

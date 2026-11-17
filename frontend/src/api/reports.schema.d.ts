@@ -94,7 +94,7 @@ export interface components {
              * @constant
              */
             history: "OBSERVED_EVENTS";
-            /** @description Suporte de EXPIRED/PAYMENT_REJECTED integrado com S5. Inicialmente false. */
+            /** @description EXPIRED e PAYMENT_REJECTED integrados com a S5 (`registration.expired.v1` e `payment.rejected.v1`). Com true, os dois contadores são inteiros. PAYMENT_REJECTED é derivado, porque a S5 não publica evento de inscrição para esse estado: conta a inscrição ainda PENDING_PAYMENT cujo pagamento foi rejeitado, e ela não ocupa vaga. Uma aprovação tardia do pagamento não desfaz a rejeição. */
             registrationFailures: boolean;
             /** @description Suporte de recusa/expiração/falha integrado com S5. Inicialmente false. */
             paymentFailures: boolean;
@@ -244,7 +244,7 @@ export interface operations {
                      *       "generatedAt": "2026-11-14T12:11:00Z",
                      *       "coverage": {
                      *         "history": "OBSERVED_EVENTS",
-                     *         "registrationFailures": false,
+                     *         "registrationFailures": true,
                      *         "paymentFailures": false,
                      *         "attendance": false
                      *       },
@@ -255,8 +255,8 @@ export interface operations {
                      *           "PENDING_PAYMENT": 1,
                      *           "CONFIRMED": 2,
                      *           "CANCELLED": 1,
-                     *           "EXPIRED": null,
-                     *           "PAYMENT_REJECTED": null
+                     *           "EXPIRED": 0,
+                     *           "PAYMENT_REJECTED": 0
                      *         }
                      *       },
                      *       "payments": {
