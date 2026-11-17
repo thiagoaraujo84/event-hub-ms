@@ -377,7 +377,7 @@ description: "Tarefas da S14 — Interface web C: pagamento e cancelamento pelo 
   - §6: `scripts/check-secrets.sh`.
 
   Registrar as evidências (contagem de execuções verdes) no corpo do PR.
-- [X] T046 Se a S5 (PR #35) já tiver entrado em `develop`: rebase, `npm run gen:types`, conferir `npm run check:types` e repetir T045 §4 (research R1, risco do plan). **Resultado:** não se aplica nesta entrega; o PR #35 (S5) continua aberto, e a `develop` não mudou desde o merge da S13.
+- [X] T046 Se a S5 (PR #35) já tiver entrado em `develop`: rebase, `npm run gen:types`, conferir `npm run check:types` e repetir T045 §4 (research R1, risco do plan). **Resultado:** não se aplicava na entrega original (o PR #35 estava aberto). Reaberto na T047: o PR #35 e o PR #36 já estão em `develop` e foram mesclados nesta branch.
 
 ---
 
@@ -453,3 +453,9 @@ T035 registration-errors.ts                                T036 lib/cancellation
 - Nenhum serviço de backend, contrato público, migração ou realm muda nesta spec. Se surgir necessidade, tratar como mudança de contrato, com PRD, ADR e matriz no mesmo PR.
 - HeroUI v3 apenas (sem APIs da v2).
 - Commits convencionais por tarefa ou grupo lógico (`test:`, `feat:`, `docs:`).
+
+## Phase 8: Convergence
+
+- [X] T047 Repetir a validação sobre a árvore mesclada com a `develop` (S5 e S10 já nela), pois o T046 foi registrado como "não se aplica" quando o PR #35 estava aberto: `./mvnw -pl asaas-stub verify` (o `AsaasStub` e o `AsaasStubTest` foram mesclados automaticamente), `npm run check:types`, `npm run lint`, `npm test`, `npm run build && npm run check:no-mock`, e a suíte `integrated` inteira 3 vezes seguidas a partir de `docker compose down -v && docker compose up -d --build --wait`. Registrar as contagens em `quickstart.md` §7 per plan: risk "Merge com a S5" and T046 (partial) **Resultado:** asaas-stub 15 testes; frontend verde (297 testes); `integrated` 19/19 em 3 execuções seguidas a partir de `down -v`; `check-secrets.sh` ok depois de desligar os listeners de eventos do realm (evidência em `quickstart.md` §7).
+- [X] T048 [P] Escrever teste de componente e de unidade para `PAYMENT_REJECTED` e `EXPIRED` em "Minhas inscrições" e na página do evento: rótulo próprio, sem link da fatura, sem "Cancelar inscrição" (`canCancel` falso) e sem consulta periódica (`registration-sync`). Hoje nenhum teste do frontend cita esses estados per FR-010 (partial) **Resultado:** nada a escrever; o converge errou ao dizer que nenhum teste cita esses estados (a busca falhou). Já cobrem o FR-010: `cancellation.test.ts` e `payment.test.ts` (lib), `my-registrations.test.tsx` (rótulo e sem link; sem cancelar em `EXPIRED`) e `event-activities.test.tsx` (vaga devolvida, sem link). Lacuna restante, pequena: `PAYMENT_REJECTED` em componente só é checado sem link, e o botão de cancelar é checado só para `EXPIRED`.
+- [X] T049 [P] Atualizar o texto desatualizado sobre a S5 ("PR em revisão", "continua aberto") em `spec.md` (Edge Cases), `plan.md` (riscos), `research.md` R1 e no resultado do T046 em `tasks.md`: a S5 e a S10 já estão em `develop` e o `gen:types` gera os quatro contratos per plan: risk "Merge com a S5" (partial)

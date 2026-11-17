@@ -53,7 +53,7 @@ Nenhum contrato HTTP de serviço muda: a UI passa a consumir também `payments.o
 
 **Re-check pós-design (Fase 1):** sem violações. Pontos de atenção:
 
-- A S5 (PR #35) sobe as versões dos contratos de Pagamentos e de Inscrições. Quem fizer o merge por último regenera os tipos (R1).
+- A S5 (PR #35, já em `develop`) subiu as versões dos contratos de Pagamentos e de Inscrições; a mesclagem desta branch regenerou os tipos (R1).
 - O T34 muda num passo, porque a atividade paga ganha ação (R2).
 
 ## Project Structure
@@ -125,7 +125,7 @@ README.md, CLAUDE.md
 |---|---|
 | A Saga (Outbox → broker → Pagamentos → Asaas → webhook) é lenta e deixa o T35 instável | Esperas de até 30 s nas asserções, o mesmo limite do quickstart da S4, e consulta a cada 3 s na UI. O critério SC-001 exige 3 execuções verdes seguidas a partir de `down -v`. |
 | O link do stub aponta para uma porta que o navegador não alcança | `STUB_PUBLIC_URL` no Compose, derivada de `ASAAS_STUB_PORT` (R6). |
-| Merge com a S5 (PR #35) em contratos e no `docker-compose.yml` | Mudanças compatíveis; regenerar os tipos e resolver conflito de linhas no Compose. A UI não depende de `reason`. |
+| Merge com a S5 (PR #35) em contratos e no `docker-compose.yml` | Ocorrido: conflitos só no frontend e no PRD; tipos regenerados. A UI não depende de `reason`. |
 | A consulta periódica sobrecarrega o backend ou vaza entre telas | Só com pendência e com a aba visível, para ao desmontar; testada com timers falsos (R4). |
 | A suíte da S12/S13 quebra com a ação nova na atividade paga | T34 ajustado (R2); rodar toda a suíte `integrated` no aceite. |
 

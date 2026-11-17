@@ -162,7 +162,7 @@ Depois de um cancelamento, quem está na lista de espera daquela atividade é pr
 ## Assumptions
 
 - **Backend pronto**: inscrição paga, cancelamento (inclusive de `PENDING_PAYMENT` e `WAITLISTED`), consulta do pagamento com o link e promoção existem desde a S3 e a S4; esta spec não muda backend nem contratos. Se o planejamento encontrar falta de operação, ela é tratada como mudança de contrato, com PRD, ADR e matriz no mesmo PR.
-- **Desfechos negativos**: `PAYMENT_REJECTED` e `EXPIRED` são produzidos pela S5 (PR em revisão); a interface só os exibe, com os rótulos já criados na S13. O T35 não depende deles; os cenários da história 2 sobre recusa e expiração são verificados com dublê ou, quando a S5 entrar na `develop`, no stack real.
+- **Desfechos negativos**: `PAYMENT_REJECTED` e `EXPIRED` são produzidos pela S5, já em `develop` (PR #35); a interface só os exibe, com os rótulos já criados na S13. O T35 não depende deles; os cenários da história 2 sobre recusa e expiração são verificados com o dublê de desenvolvimento nos testes de componente e, no stack real, pelos roteiros da S5.
 - **Atualização automática**: consulta periódica (sem canal de envio do servidor), com intervalo de poucos segundos, só nas telas com inscrição aguardando pagamento ou na fila. Atualização por envio do servidor está fora de escopo.
 - **Página de pagamento**: é do provedor (Asaas Sandbox na demonstração; nos testes e no Compose local, a página mínima do dublê, FR-021a); a interface só a abre. Retorno automático do provedor para a interface está fora de escopo.
 - **Estorno**: fora do sistema (PRD §4); a interface só avisa.

@@ -63,7 +63,7 @@ Pontos que só aparecem lendo vários documentos:
 - **Check-in pertence a Inscrições** (ADR-009), não ao Núcleo.
 - **Réplicas locais por evento**: Inscrições replica `activity_capacity` e `organization_member`; Certificados replica presenças e horários. Ninguém lê banco alheio. A ordem de consumo não é garantida (o retry por filas TTL reordena), então réplicas e projeções aplicam um evento só se `aggregateVersion` for maior que o local; o identificador da mensagem no envelope é `messageId` (`eventId` nos payloads `event.*` é o evento acadêmico).
 - **Reserva de vaga** é um `UPDATE` condicional em contador (ADR-007); `expiresAt = min(agora + TTL, limite da atividade)` e o `dueDate` da cobrança Asaas é a data de `expiresAt` (RN08). O `dueDate` do Asaas só tem precisão de dia, então Pagamentos vai a `CANCELLED` ao receber `registration.expired/cancelled` (aborta a criação da cobrança ou a remove no Asaas).
-- **Dados pessoais** (nome, CPF/CNPJ, endereço, e-mail) ficam só no Keycloak. Notificações e Pagamentos os leem por `sub` com service accounts próprias e somente leitura; nunca circulam em eventos nem em logs.
+- **Dados pessoais** (nome, CPF/CNPJ, endereço, e-mail) ficam só no Keycloak. Notificações e Pagamentos os leem por `sub` com service accounts próprias e somente leitura; nunca circulam em eventos nem em logs. Por isso o realm desliga os listeners de eventos do Keycloak (`eventsListeners: []`); o `jboss-logging` padrão escreveria o e-mail de cada login falho no log.
 - **Webhook do Asaas** (`/api/webhooks/asaas`) é a única rota sem JWT, autenticada pelo cabeçalho `asaas-access-token`. Testes automatizados usam um stub do Asaas; túnel público só na demonstração.
 
 ## Spec Kit

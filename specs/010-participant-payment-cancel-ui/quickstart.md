@@ -110,3 +110,10 @@ Resultado esperado: nenhum segredo no repositório nem no bundle. `STUB_PUBLIC_U
 - Observação de ambiente: na primeira subida após `down -v`, o `rabbitmq-init` falhou uma vez (`exit 65`, API de gerenciamento ainda indisponível); um segundo `docker compose up -d --wait` concluiu. A falha é anterior à S14.
 - Observação de ambiente: o `.env` local tinha `ASAAS_BASE_URL` apontando para o Sandbox com a chave do stub, e as cobranças falhavam. Voltou ao padrão do `.env.example` (`http://asaas-stub:8090/v3`).
 
+### Revalidação após o merge com a `develop` (S5 e S10 já nela), 2026-11-17
+
+- `./mvnw -pl asaas-stub verify`: 15 testes verdes.
+- `npm run check:types` (quatro contratos), `npm run lint`, `npm test` (297 testes), `npm run build && npm run check:no-mock`: verdes.
+- Aceite (SC-001): `docker compose down -v && docker compose up -d --build --wait` (13 serviços saudáveis, incluindo `reports`), seguido de 3 execuções seguidas de `npm run test:e2e:integrated`: 19/19 verdes em cada uma, com `ASAAS_BASE_URL` no stub.
+- `scripts/check-secrets.sh`: a primeira rodada **falhou nos logs do Compose**: o `jboss-logging` padrão do Keycloak registrava `LOGIN_ERROR` com `username="organizer@eventhub.local"` (3 linhas, uma por execução do teste "credenciais inválidas"). Correção na origem: `"eventsListeners": []` em `infra/keycloak/eventhub-realm.json` (PRD §5.2 e CLAUDE.md atualizados). Após `down -v` e 3 execuções seguidas de `test:e2e:integrated` (19/19 cada), 0 linhas com `@eventhub.local` e 0 `LOGIN_ERROR` nos logs do Keycloak, e o script termina com "OK: nenhuma ocorrência".
+- Observação de ambiente: o primeiro `docker compose up --build` falhou por disco virtual do Docker cheio (9,7 GB; `Bus error` no `next build`, `EOF` do builder); resolvido liberando o cache de build.

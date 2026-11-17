@@ -13,7 +13,7 @@ Decisões da Fase 0. Cada item resolve uma incógnita do Technical Context do [p
 
   `POST /api/registrations` (agora também para atividade paga), `GET /api/registrations` e a disponibilidade continuam como na S13.
 - **Justificativa:** nenhuma operação nova de backend é necessária (Assumptions da spec). O Gateway já roteia `/api/registrations/*/payment` para Pagamentos antes da rota de Inscrições (research R14 da S4).
-- **Compatibilidade com a S5 (PR #35):** ela sobe os contratos para `payments` v0.2.0 (campo opcional `reason`, estados `REJECTED`, `EXPIRED` e `FAILED` produzidos) e `registrations` v0.4.0, mudanças compatíveis. A UI não lê `reason`. A ordem de merge que entrar por último regenera os tipos (`npm run gen:types`), e o `check:types` acusa a divergência se isso faltar.
+- **Compatibilidade com a S5 (PR #35):** ela sobe os contratos para `payments` v0.2.0 (campo opcional `reason`, estados `REJECTED`, `EXPIRED` e `FAILED` produzidos) e `registrations` v0.4.0, mudanças compatíveis. A UI não lê `reason`. O PR #35 entrou em `develop` antes desta spec; a mesclagem regenerou os tipos (`npm run gen:types`), e o `check:types` acusa a divergência se isso faltar.
 - **Alternativa:** um campo `invoiceUrl` em `Registration`. Rejeitado: o link é dado de Pagamentos, e Inscrições não o conhece (ADR-002, ADR-005).
 
 ## R2. Inscrição paga: o que muda em `participationView`
