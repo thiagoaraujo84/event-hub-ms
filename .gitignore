@@ -1,0 +1,16 @@
+.env
+.env.hml
+.DS_Store
+.vscode/
+
+# Java
+target/
+*.class
+
+# Python (Notificações)
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.ruff_cache/
+*.egg-info/

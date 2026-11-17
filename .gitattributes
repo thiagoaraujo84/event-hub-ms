@@ -1,0 +1,3 @@
+# Scripts executados dentro de contêineres Linux precisam de LF mesmo em checkouts no Windows.
+*.sh text eol=lf
+mvnw text eol=lf

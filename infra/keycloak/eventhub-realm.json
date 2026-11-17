@@ -1,0 +1,334 @@
+{
+  "realm": "eventhub",
+  "enabled": true,
+  "sslRequired": "none",
+  "registrationAllowed": true,
+  "registrationEmailAsUsername": true,
+  "loginWithEmailAllowed": true,
+  "duplicateEmailsAllowed": false,
+  "editUsernameAllowed": false,
+  "eventsListeners": [],
+  "roles": {
+    "realm": [
+      {
+        "name": "PARTICIPANT",
+        "description": "Participante de eventos"
+      },
+      {
+        "name": "ORGANIZER",
+        "description": "Organizador de eventos"
+      },
+      {
+        "name": "ADMIN",
+        "description": "Administrador da plataforma"
+      }
+    ]
+  },
+  "defaultRole": {
+    "name": "default-roles-eventhub",
+    "composite": true,
+    "composites": {
+      "realm": [
+        "PARTICIPANT",
+        "offline_access",
+        "uma_authorization"
+      ]
+    }
+  },
+  "clients": [
+    {
+      "clientId": "eventhub-web",
+      "name": "EventHub Web",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": true,
+      "standardFlowEnabled": true,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": false,
+      "rootUrl": "http://localhost:${PUBLIC_PORT}",
+      "redirectUris": [
+        "http://localhost:${PUBLIC_PORT}/*",
+        "http://localhost:3000/*"
+      ],
+      "webOrigins": [
+        "http://localhost:${PUBLIC_PORT}",
+        "http://localhost:3000"
+      ],
+      "attributes": {
+        "pkce.code.challenge.method": "S256",
+        "post.logout.redirect.uris": "+"
+      }
+    },
+    {
+      "clientId": "notifications-service",
+      "name": "notifications-service",
+      "description": "Resolve o e-mail do destinatário por sub (somente leitura)",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "secret": "${NOTIFICATIONS_CLIENT_SECRET}",
+      "standardFlowEnabled": false,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": true
+    },
+    {
+      "clientId": "payments-service",
+      "name": "payments-service",
+      "description": "Lê nome, CPF/CNPJ e endereço do pagador por sub (somente leitura)",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "secret": "${PAYMENTS_CLIENT_SECRET}",
+      "standardFlowEnabled": false,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": true
+    }
+  ],
+  "users": [
+    {
+      "id": "00000000-0000-4000-8000-000000000001",
+      "username": "participant@eventhub.local",
+      "email": "participant@eventhub.local",
+      "emailVerified": true,
+      "enabled": true,
+      "firstName": "Paula",
+      "lastName": "Participante",
+      "attributes": {
+        "cpfCnpj": [
+          "52998224725"
+        ],
+        "postalCode": [
+          "01310100"
+        ],
+        "address": [
+          "Avenida Paulista"
+        ],
+        "addressNumber": [
+          "1000"
+        ],
+        "province": [
+          "Bela Vista"
+        ],
+        "cityName": [
+          "São Paulo"
+        ],
+        "state": [
+          "SP"
+        ]
+      },
+      "credentials": [
+        {
+          "type": "password",
+          "value": "${SEED_USER_PASSWORD}",
+          "temporary": false
+        }
+      ],
+      "realmRoles": [
+        "PARTICIPANT"
+      ]
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000005",
+      "username": "participant2@eventhub.local",
+      "email": "participant2@eventhub.local",
+      "emailVerified": true,
+      "enabled": true,
+      "firstName": "Pedro",
+      "lastName": "Participante",
+      "attributes": {
+        "cpfCnpj": [
+          "98765432100"
+        ],
+        "postalCode": [
+          "01310100"
+        ],
+        "address": [
+          "Avenida Paulista"
+        ],
+        "addressNumber": [
+          "1000"
+        ],
+        "province": [
+          "Bela Vista"
+        ],
+        "cityName": [
+          "São Paulo"
+        ],
+        "state": [
+          "SP"
+        ]
+      },
+      "credentials": [
+        {
+          "type": "password",
+          "value": "${SEED_USER_PASSWORD}",
+          "temporary": false
+        }
+      ],
+      "realmRoles": [
+        "PARTICIPANT"
+      ]
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000002",
+      "username": "organizer@eventhub.local",
+      "email": "organizer@eventhub.local",
+      "emailVerified": true,
+      "enabled": true,
+      "firstName": "Otávio",
+      "lastName": "Organizador",
+      "attributes": {
+        "cpfCnpj": [
+          "11144477735"
+        ],
+        "postalCode": [
+          "01310100"
+        ],
+        "address": [
+          "Avenida Paulista"
+        ],
+        "addressNumber": [
+          "1000"
+        ],
+        "province": [
+          "Bela Vista"
+        ],
+        "cityName": [
+          "São Paulo"
+        ],
+        "state": [
+          "SP"
+        ]
+      },
+      "credentials": [
+        {
+          "type": "password",
+          "value": "${SEED_USER_PASSWORD}",
+          "temporary": false
+        }
+      ],
+      "realmRoles": [
+        "ORGANIZER"
+      ]
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000004",
+      "username": "organizer2@eventhub.local",
+      "email": "organizer2@eventhub.local",
+      "emailVerified": true,
+      "enabled": true,
+      "firstName": "Olga",
+      "lastName": "Organizadora",
+      "attributes": {
+        "cpfCnpj": [
+          "12345678909"
+        ],
+        "postalCode": [
+          "01310100"
+        ],
+        "address": [
+          "Avenida Paulista"
+        ],
+        "addressNumber": [
+          "1000"
+        ],
+        "province": [
+          "Bela Vista"
+        ],
+        "cityName": [
+          "São Paulo"
+        ],
+        "state": [
+          "SP"
+        ]
+      },
+      "credentials": [
+        {
+          "type": "password",
+          "value": "${SEED_USER_PASSWORD}",
+          "temporary": false
+        }
+      ],
+      "realmRoles": [
+        "ORGANIZER"
+      ]
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000003",
+      "username": "admin@eventhub.local",
+      "email": "admin@eventhub.local",
+      "emailVerified": true,
+      "enabled": true,
+      "firstName": "Ana",
+      "lastName": "Administradora",
+      "attributes": {
+        "cpfCnpj": [
+          "39053344705"
+        ],
+        "postalCode": [
+          "01310100"
+        ],
+        "address": [
+          "Avenida Paulista"
+        ],
+        "addressNumber": [
+          "1000"
+        ],
+        "province": [
+          "Bela Vista"
+        ],
+        "cityName": [
+          "São Paulo"
+        ],
+        "state": [
+          "SP"
+        ]
+      },
+      "credentials": [
+        {
+          "type": "password",
+          "value": "${SEED_USER_PASSWORD}",
+          "temporary": false
+        }
+      ],
+      "realmRoles": [
+        "ADMIN"
+      ]
+    },
+    {
+      "username": "service-account-notifications-service",
+      "enabled": true,
+      "serviceAccountClientId": "notifications-service",
+      "clientRoles": {
+        "realm-management": [
+          "view-users"
+        ]
+      }
+    },
+    {
+      "username": "service-account-payments-service",
+      "enabled": true,
+      "serviceAccountClientId": "payments-service",
+      "clientRoles": {
+        "realm-management": [
+          "view-users"
+        ]
+      }
+    }
+  ],
+  "components": {
+    "org.keycloak.userprofile.UserProfileProvider": [
+      {
+        "providerId": "declarative-user-profile",
+        "config": {
+          "kc.user.profile.config": [
+            "{\"attributes\": [{\"name\": \"username\", \"displayName\": \"${username}\", \"validations\": {\"length\": {\"min\": 3, \"max\": 255}, \"username-prohibited-characters\": {}, \"up-username-not-idn-homograph\": {}}, \"permissions\": {\"view\": [\"admin\", \"user\"], \"edit\": [\"admin\", \"user\"]}}, {\"name\": \"email\", \"displayName\": \"${email}\", \"required\": {\"roles\": [\"user\"]}, \"validations\": {\"email\": {}, \"length\": {\"max\": 255}}, \"permissions\": {\"view\": [\"admin\", \"user\"], \"edit\": [\"admin\", \"user\"]}}, {\"name\": \"firstName\", \"displayName\": \"${firstName}\", \"required\": {\"roles\": [\"user\"]}, \"validations\": {\"length\": {\"max\": 255}, \"person-name-prohibited-characters\": {}}, \"permissions\": {\"view\": [\"admin\", \"user\"], \"edit\": [\"admin\", \"user\"]}}, {\"name\": \"lastName\", \"displayName\": \"${lastName}\", \"required\": {\"roles\": [\"user\"]}, \"validations\": {\"length\": {\"max\": 255}, \"person-name-prohibited-characters\": {}}, \"permissions\": {\"view\": [\"admin\", \"user\"], \"edit\": [\"admin\", \"user\"]}}, {\"name\": \"cpfCnpj\", \"displayName\": \"CPF/CNPJ\", \"validations\": {\"length\": {\"max\": 255}, \"pattern\": {\"pattern\": \"^(\\\\d{11}|\\\\d{14})$\", \"error-message\": \"Informe 11 (CPF) ou 14 (CNPJ) d\\u00edgitos, sem pontua\\u00e7\\u00e3o\"}}, \"permissions\": {\"view\": [\"admin\", \"user\"], \"edit\": [\"admin\", \"user\"]}, \"required\": {\"roles\": [\"user\"]}}, {\"name\": \"postalCode\", \"displayName\": \"CEP\", \"validations\": {\"length\": {\"max\": 255}, \"pattern\": {\"pattern\": \"^\\\\d{8}$\", \"error-message\": \"Informe 8 d\\u00edgitos, sem h\\u00edfen\"}}, \"permissions\": {\"view\": [\"admin\", \"user\"], \"edit\": [\"admin\", \"user\"]}, \"required\": {\"roles\": [\"user\"]}}, {\"name\": \"address\", \"displayName\": \"Logradouro\", \"validations\": {\"length\": {\"max\": 255}}, \"permissions\": {\"view\": [\"admin\", \"user\"], \"edit\": [\"admin\", \"user\"]}, \"required\": {\"roles\": [\"user\"]}}, {\"name\": \"addressNumber\", \"displayName\": \"N\\u00famero\", \"validations\": {\"length\": {\"max\": 255}}, \"permissions\": {\"view\": [\"admin\", \"user\"], \"edit\": [\"admin\", \"user\"]}, \"required\": {\"roles\": [\"user\"]}}, {\"name\": \"complement\", \"displayName\": \"Complemento\", \"validations\": {\"length\": {\"max\": 255}}, \"permissions\": {\"view\": [\"admin\", \"user\"], \"edit\": [\"admin\", \"user\"]}}, {\"name\": \"province\", \"displayName\": \"Bairro\", \"validations\": {\"length\": {\"max\": 255}}, \"permissions\": {\"view\": [\"admin\", \"user\"], \"edit\": [\"admin\", \"user\"]}, \"required\": {\"roles\": [\"user\"]}}, {\"name\": \"cityName\", \"displayName\": \"Cidade\", \"validations\": {\"length\": {\"max\": 255}}, \"permissions\": {\"view\": [\"admin\", \"user\"], \"edit\": [\"admin\", \"user\"]}, \"required\": {\"roles\": [\"user\"]}}, {\"name\": \"state\", \"displayName\": \"UF\", \"validations\": {\"length\": {\"max\": 255}, \"pattern\": {\"pattern\": \"^[A-Z]{2}$\", \"error-message\": \"Informe a sigla da UF em mai\\u00fasculas\"}}, \"permissions\": {\"view\": [\"admin\", \"user\"], \"edit\": [\"admin\", \"user\"]}, \"required\": {\"roles\": [\"user\"]}}]}"
+          ]
+        }
+      }
+    ]
+  }
+}

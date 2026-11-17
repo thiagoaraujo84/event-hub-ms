@@ -1,0 +1,77 @@
+---
+config:
+  layout: elk
+  fontFamily: '''Source Code Pro Variable'', monospace'
+  themeVariables:
+    fontFamily: '''Source Code Pro Variable'', monospace'
+  look: neo
+---
+flowchart TB
+ subgraph Services["Contêineres de negócio"]
+        core["Núcleo<br>Java / Spring Boot<br>Eventos, atividades, organizações<br>e vínculo organizador↔organização<br>(Outbox)"]
+        registrations["Inscrições<br>Java / Spring Boot<br>Vagas, reservas, estados, lista de espera,<br>check-in e Saga de pagamento<br>(Outbox)"]
+        payments["Pagamentos<br>Java / Spring Boot<br>Cobrança, webhook conferido no Asaas<br>e cancelamento da cobrança<br>(Outbox)"]
+        notifications["Notificações<br>Python / FastAPI<br>S6 parcial: confirmação, espera e cancelamento<br>Canal simulado; saúde interna /health"]
+        certificates["Certificados<br>Python / FastAPI<br>Elegibilidade e emissão"]
+        reports["Relatórios<br>Python / FastAPI<br>S10 parcial: API, Gateway e tela validados<br>Inscrições, pagamentos e backlog"]
+  end
+ subgraph EventHub["EventHub — ambiente local (Docker Compose)"]
+        nginx["Nginx<br>Entrada pública"]
+        frontend["Frontend Web<br>Next.js<br>Interface do participante e organizador"]
+        keycloak["Keycloak<br>OIDC / JWT"]
+        gateway["API Gateway<br>Spring Cloud Gateway<br>Validação JWT e roteamento"]
+        Services
+        rabbit[("RabbitMQ<br>Eventos assíncronos<br>Exchanges topic, retry (filas com TTL) e DLQ<br>Um usuário por serviço (privilégio mínimo)")]
+        postgres[("PostgreSQL<br>Bancos separados por serviço")]
+  end
+    participant["Usuário"] -- HTTPS --> nginx
+    nginx -- "/ — aplicação web" --> frontend
+    nginx -- "/auth/*" --> keycloak
+    nginx -- "/api/*" --> gateway
+    gateway -- "OIDC discovery / JWKS (chaves públicas)" --> keycloak
+    gateway -- "HTTP/REST (JWT validado) — /api/registrations/{id}/payment e /api/webhooks/asaas (só POST, sem JWT) vão para Pagamentos" --> core & registrations & payments & certificates & reports
+
+    payments -- "HTTPS: cliente, criar/consultar/remover cobrança" --> asaas["Asaas Sandbox<br>API externa de pagamentos"]
+    asaas -- "Webhook de status (demo)" --> tunnel["Túnel público<br>ngrok / cloudflared<br>somente na demonstração"]
+    tunnel -- "/api/webhooks/asaas (sem JWT; token de webhook)" --> nginx
+    stub["Stub do Asaas<br>testes automatizados e Compose local"] -. "Simula clientes, cobranças e webhooks (via Nginx)" .-> payments
+
+    core -- "event.* / activity.* / organization.member-* (via Outbox)" --> rabbit
+    registrations -- "registration.* / activity.capacity-conflict / payment.requested (via Outbox)" --> rabbit
+    payments -- "payment.approved / payment.rejected (via Outbox)" --> rabbit
+
+    rabbit -- "activity.* / organization.member-* / payment.approved / payment.rejected" --> registrations
+    rabbit -- "payment.requested / registration.cancelled / registration.expired" --> payments
+    notifications -- "Admin API: e-mail (login) por userId (service account)" --> keycloak
+    payments -- "Admin API: nome, CPF/CNPJ e endereço por userId (service account)" --> keycloak
+    rabbit -- "S6 parcial: registration.confirmed/created(WAITLISTED)/cancelled.v1" --> notifications
+    rabbit -- "activity.* / registration.checked-in" --> certificates
+    rabbit -- "event.* / activity.* / organization.member-* / registration.* / payment.*" --> reports
+    rabbit -- "activity.capacity-conflict" --> reports
+
+    core -. "Persistência própria" .-> postgres
+    registrations -. "Persistência própria, réplicas, outbox" .-> postgres
+    payments -. "Persistência própria, outbox" .-> postgres
+    notifications -. "Persistência própria" .-> postgres
+    certificates -. "Persistência própria, réplicas" .-> postgres
+    reports -. "Projeções próprias" .-> postgres
+
+     core:::service
+     registrations:::service
+     payments:::service
+     notifications:::service
+     certificates:::service
+     reports:::service
+     nginx:::infra
+     frontend:::service
+     keycloak:::infra
+     gateway:::infra
+     rabbit:::infra
+     postgres:::infra
+     participant:::external
+     asaas:::external
+     tunnel:::external
+     stub:::external
+    classDef external fill:#fff4e5,stroke:#c27c1a,color:#2c2c2c
+    classDef infra fill:#eaf2ff,stroke:#4778b8,color:#1c2d45
+    classDef service fill:#eaf7ee,stroke:#398255,color:#173d26

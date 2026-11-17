@@ -1,0 +1,56 @@
+{
+  "name": "frontend",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "predev": "msw init public --save=false",
+    "dev": "next dev",
+    "prebuild": "node -e \"require('fs').rmSync('public/mockServiceWorker.js',{force:true})\"",
+    "build": "next build",
+    "lint": "eslint",
+    "format": "prettier --write .",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "test:e2e:mocked": "playwright test -c tests/e2e/playwright.config.ts --project=mocked",
+    "test:e2e:integrated": "playwright test -c tests/e2e/playwright.config.ts --project=integrated",
+    "gen:types": "openapi-typescript ../contracts/http/core.openapi.yaml -o src/api/core.schema.d.ts && openapi-typescript ../contracts/http/registrations.openapi.yaml -o src/api/registrations.schema.d.ts && openapi-typescript ../contracts/http/payments.openapi.yaml -o src/api/payments.schema.d.ts && openapi-typescript ../contracts/http/reports.openapi.yaml -o src/api/reports.schema.d.ts",
+    "check:types": "node scripts/check-types.mjs",
+    "check:no-mock": "node scripts/check-no-mock.mjs"
+  },
+  "dependencies": {
+    "@heroui/react": "^3.2.6",
+    "@heroui/styles": "^3.2.6",
+    "@internationalized/date": "^3.12.4",
+    "next": "16.4.3",
+    "oidc-client-ts": "^3.5.0",
+    "react": "19.3.0",
+    "react-dom": "19.3.0",
+    "react-oidc-context": "^3.3.1"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.64.1",
+    "@tailwindcss/turbopack": "^4",
+    "@testing-library/jest-dom": "^7.0.1",
+    "@testing-library/react": "^16.3.3",
+    "@testing-library/user-event": "^14.6.8",
+    "@types/node": "^24.19.2",
+    "@types/react": "^19",
+    "@types/react-dom": "^19",
+    "@vitejs/plugin-react": "^6.1.2",
+    "ajv": "^8.20.0",
+    "ajv-formats": "^3.0.1",
+    "eslint": "^9",
+    "eslint-config-next": "16.4.3",
+    "jsdom": "^29.1.1",
+    "msw": "^2.15.0",
+    "openapi-typescript": "^7.13.0",
+    "prettier": "^3.9.10",
+    "tailwindcss": "^4",
+    "typescript": "^5",
+    "vitest": "^5.0.5",
+    "yaml": "^2.9.1"
+  },
+  "engines": {
+    "node": ">=24 <25"
+  }
+}

@@ -1,0 +1,197 @@
+openapi: 3.1.0
+info:
+  title: EventHub Pagamentos — consulta do pagamento e webhook do Asaas
+  version: 0.2.0
+  description: |
+    Contrato HTTP de Pagamentos (S4; v0.2.0 na S5: vencimento, recusa, remoção, aprovação tardia e `reason`).
+    A consulta do pagamento passa por Nginx -> Gateway (`/api/`), exige JWT do Keycloak (ADR-004) e é autorizada pelo
+    `participantId` do pagamento; Pagamentos valida o token de novo e nunca confia em cabeçalhos de identidade.
+    O webhook do Asaas é a única rota sem JWT: é autenticado pelo cabeçalho `asaas-access-token` (PRD §16.2).
+    Erros seguem o RFC 9457 (application/problem+json).
+servers:
+  - url: /api
+
+paths:
+  /registrations/{registrationId}/payment:
+    parameters:
+      - name: registrationId
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+    get:
+      operationId: getRegistrationPayment
+      summary: Pagamento de uma inscrição própria (papel PARTICIPANT)
+      description: |
+        Em PENDING_CREATION o pagamento está em preparação e não há link; em CHARGE_CREATED e APPROVED, `invoiceUrl` é o link
+        da fatura do Asaas (em APPROVED, o comprovante); em CANCELLED, REJECTED, EXPIRED e FAILED não há link (cobrança removida ou nunca criada). Em REJECTED, EXPIRED e FAILED, `reason` traz o motivo. Uma inscrição de que Pagamentos ainda não tem notícia responde 404, como a de outro participante
+        (a interface trata como "em preparação" e consulta de novo).
+        Ordem das decisões: 401, 403 (papel), 400 (identificador não UUID), 404 (desconhecida ou de outro participante).
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: O pagamento
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Payment' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '500':
+          description: Falha interna (problema genérico, sem detalhe de infraestrutura)
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+        '404':
+          description: Inscrição desconhecida de Pagamentos ou de outro participante, sem distinguir (type .../problems/not-found)
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+
+  /webhooks/asaas:
+    post:
+      operationId: receiveAsaasWebhook
+      summary: Webhook de eventos de cobrança do Asaas (sem JWT)
+      description: |
+        Autenticado pelo cabeçalho `asaas-access-token`, comparado em tempo constante a `ASAAS_WEBHOOK_TOKEN`, antes de ler o corpo.
+        Deduplicado pelo `id` do evento; o resultado é persistido antes da resposta.
+        Aprovação (PAYMENT_CONFIRMED, PAYMENT_RECEIVED), para pagamento CHARGE_CREATED, CANCELLED, REJECTED ou EXPIRED: a cobrança é
+        consultada no Asaas; só com status CONFIRMED ou RECEIVED e valor igual ao do pagamento há -> APPROVED e `payment.approved.v1`
+        (a partir de CANCELLED, REJECTED ou EXPIRED é aprovação tardia, que Inscrições não confirma). Cobrança não paga, com outro
+        valor ou não encontrada (404): 200 sem efeito.
+        Vencimento (PAYMENT_OVERDUE) e recusa (PAYMENT_CREDIT_CARD_CAPTURE_REFUSED), para pagamento CHARGE_CREATED: a cobrança é
+        consultada no Asaas; se não estiver CONFIRMED nem RECEIVED, ela é removida no Asaas e há -> EXPIRED ou -> REJECTED e
+        `payment.rejected.v1` (`EXPIRED` ou `REFUSED`); se estiver paga ou não for encontrada, 200 sem efeito.
+        PAYMENT_DELETED: 200 sem efeito em qualquer estado.
+        Asaas inacessível, 5xx ou tempo esgotado na consulta ou na remoção: 502, nada persistido.
+        Respondem 200 sem efeito: evento repetido, tipo não tratado, cobrança desconhecida e pagamento em estado em que o evento não se aplica.
+        Corpo ilegível (não é JSON, sem `id` ou `event`, ou aprovação, vencimento ou recusa sem `payment.id`): 400, nada persistido,
+        log sem o corpo; o Asaas reenvia e, após 15 falhas consecutivas, pausa a fila, que guarda os eventos por até 14 dias.
+        O corpo é lido como JSON seja qual for o Content-Type; `id` com mais de 200 caracteres ou `event` com mais de 100 também é 400.
+        Campos desconhecidos são ignorados. O token é verificado antes do corpo: token ausente, vazio ou errado é sempre 401.
+      security: []
+      parameters:
+        - name: asaas-access-token
+          in: header
+          required: true
+          description: Sem restrição de tamanho no contrato; qualquer valor diferente de ASAAS_WEBHOOK_TOKEN é 401, nunca 400
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AsaasWebhookEvent' }
+      responses:
+        '200':
+          description: Evento aceito (processado, repetido ou ignorado); sem corpo
+        '400':
+          description: Corpo ilegível com token válido (type .../problems/validation); nada é persistido e o Asaas reenvia
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+        '401':
+          description: Cabeçalho ausente ou token diferente do configurado; nada é persistido
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+        '500':
+          description: Falha interna (ex. banco indisponível); nada é persistido e o Asaas reenvia
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+        '502':
+          description: Falha ao consultar ou remover a cobrança no Asaas (inacessível, 5xx ou tempo esgotado); nada é persistido e o Asaas reenvia
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+
+  responses:
+    ValidationError:
+      description: Identificador de rota que não é UUID (type .../problems/validation), com erros por campo
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    Unauthorized:
+      description: Sem token, ou token inválido, expirado, de outro realm ou com `sub` que não é UUID
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    Forbidden:
+      description: Sem o papel PARTICIPANT (ORGANIZER e ADMIN também recebem 403)
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+
+  schemas:
+    Payment:
+      type: object
+      required: [registrationId, status]
+      properties:
+        registrationId: { type: string, format: uuid }
+        status:
+          type: string
+          description: Estados do PRD §8.2.
+          enum: [PENDING_CREATION, CHARGE_CREATED, APPROVED, REJECTED, EXPIRED, FAILED, CANCELLED]
+        amount:
+          type: string
+          pattern: '^\d{1,7}\.\d{2}$'
+          description: Valor em reais; ausente só em pagamento CANCELLED registrado antes do pedido de cobrança
+        expiresAt:
+          type: string
+          format: date-time
+          description: Prazo da reserva; ausente nas mesmas condições de `amount`
+        invoiceUrl:
+          type: string
+          format: uri
+          description: Link da fatura; presente só em CHARGE_CREATED e APPROVED, e nunca quando a cobrança foi removida no Asaas (aprovação tardia)
+        reason:
+          type: string
+          enum: [REFUSED, EXPIRED, PROVIDER_UNAVAILABLE, PROFILE_INCOMPLETE]
+          description: Motivo; presente só em REJECTED, EXPIRED e FAILED (o mesmo de `payment.rejected.v1`)
+
+    AsaasWebhookEvent:
+      type: object
+      description: Subconjunto lido do evento do Asaas; os demais campos são ignorados (o Asaas acrescenta campos sem aviso).
+      required: [id, event]
+      properties:
+        id: { type: string, minLength: 1, maxLength: 200, description: Identificador do evento, usado na deduplicação }
+        event: { type: string, maxLength: 100, examples: [PAYMENT_CONFIRMED, PAYMENT_RECEIVED, PAYMENT_OVERDUE, PAYMENT_CREDIT_CARD_CAPTURE_REFUSED] }
+        payment:
+          type: object
+          required: [id]
+          properties:
+            id: { type: string, description: Identificador da cobrança no Asaas (pay_...) }
+            externalReference: { type: [string, 'null'], description: O registrationId }
+
+    Problem:
+      type: object
+      description: RFC 9457 Problem Details
+      required: [type, title, status]
+      properties:
+        type:
+          type: string
+          format: uri-reference
+          examples:
+            - https://eventhub.local/problems/validation
+            - https://eventhub.local/problems/not-found
+            - https://eventhub.local/problems/forbidden
+            - https://eventhub.local/problems/unauthorized
+        title: { type: string }
+        status: { type: integer }
+        detail: { type: string }
+        instance: { type: string }
+        errors:
+          type: array
+          items:
+            type: object
+            required: [field, message]
+            properties:
+              field: { type: string }
+              message: { type: string }

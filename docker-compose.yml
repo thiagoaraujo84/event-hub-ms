@@ -1,0 +1,365 @@
+name: eventhub
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?defina no .env}
+      CORE_DB_PASSWORD: ${CORE_DB_PASSWORD:?defina no .env}
+      REGISTRATIONS_DB_PASSWORD: ${REGISTRATIONS_DB_PASSWORD:?defina no .env}
+      PAYMENTS_DB_PASSWORD: ${PAYMENTS_DB_PASSWORD:?defina no .env}
+      NOTIFICATIONS_DB_PASSWORD: ${NOTIFICATIONS_DB_PASSWORD:?defina no .env}
+      CERTIFICATES_DB_PASSWORD: ${CERTIFICATES_DB_PASSWORD:?defina no .env}
+      REPORTS_DB_PASSWORD: ${REPORTS_DB_PASSWORD:?defina no .env}
+      KEYCLOAK_DB_PASSWORD: ${KEYCLOAK_DB_PASSWORD:?defina no .env}
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+      - ./infra/postgres/init:/docker-entrypoint-initdb.d:ro
+    ports:
+      - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  rabbitmq:
+    image: rabbitmq:4.1-management
+    environment:
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER:?defina no .env}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:?defina no .env}
+    volumes:
+      - rabbitmq-data:/var/lib/rabbitmq
+    ports:
+      - "127.0.0.1:5672:5672"
+      - "127.0.0.1:15672:15672"
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  # Uma execução: exchanges de eventos e um usuário do broker por serviço, com privilégio mínimo (FR-034, R17)
+  rabbitmq-init:
+    image: rabbitmq:4.1-management
+    entrypoint: ["sh", "/provision.sh"]
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+    environment:
+      RABBITMQ_MGMT_HOST: rabbitmq
+      RABBITMQ_USER: ${RABBITMQ_USER:?defina no .env}
+      RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:?defina no .env}
+      CORE_RABBITMQ_PASSWORD: ${CORE_RABBITMQ_PASSWORD:?defina no .env}
+      REGISTRATIONS_RABBITMQ_PASSWORD: ${REGISTRATIONS_RABBITMQ_PASSWORD:?defina no .env}
+      PAYMENTS_RABBITMQ_PASSWORD: ${PAYMENTS_RABBITMQ_PASSWORD:?defina no .env}
+      NOTIFICATIONS_RABBITMQ_PASSWORD: ${NOTIFICATIONS_RABBITMQ_PASSWORD:?defina no .env}
+      REPORTS_RABBITMQ_PASSWORD: ${REPORTS_RABBITMQ_PASSWORD:?defina no .env}
+    volumes:
+      - ./infra/rabbitmq/provision.sh:/provision.sh:ro
+    restart: "no"
+
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.5.2
+    command: ["start-dev", "--import-realm"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      KC_DB: postgres
+      KC_DB_URL: jdbc:postgresql://postgres:5432/keycloak
+      KC_DB_USERNAME: keycloak
+      KC_DB_PASSWORD: ${KEYCLOAK_DB_PASSWORD:?defina no .env}
+      KC_BOOTSTRAP_ADMIN_USERNAME: ${KEYCLOAK_ADMIN_USER:?defina no .env}
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:?defina no .env}
+      # Exposto pelo Nginx em /auth (ADR-004). O issuer dos tokens usa a URL pública;
+      # chamadas internas (JWKS, Admin API) usam keycloak:8080.
+      KC_HTTP_RELATIVE_PATH: /auth
+      KC_HOSTNAME: http://localhost:${PUBLIC_PORT:-8080}/auth
+      KC_HOSTNAME_BACKCHANNEL_DYNAMIC: "true"
+      KC_PROXY_HEADERS: xforwarded
+      KC_HTTP_ENABLED: "true"
+      KC_HEALTH_ENABLED: "true"
+      # Substituídos no eventhub-realm.json pelo import
+      PUBLIC_PORT: ${PUBLIC_PORT:-8080}
+      NOTIFICATIONS_CLIENT_SECRET: ${NOTIFICATIONS_CLIENT_SECRET:?defina no .env}
+      PAYMENTS_CLIENT_SECRET: ${PAYMENTS_CLIENT_SECRET:?defina no .env}
+      SEED_USER_PASSWORD: ${SEED_USER_PASSWORD:?defina no .env}
+    volumes:
+      - ./infra/keycloak/eventhub-realm.json:/opt/keycloak/data/import/eventhub-realm.json:ro
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - >-
+          exec 3<>/dev/tcp/localhost/9000 &&
+          printf 'GET /auth/health/ready HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n' >&3 &&
+          grep -q '"status": "UP"' <&3
+      interval: 10s
+      timeout: 5s
+      retries: 15
+      start_period: 30s
+
+  core:
+    build:
+      context: .
+      dockerfile: core/Dockerfile
+    depends_on:
+      postgres:
+        condition: service_healthy
+      rabbitmq-init:
+        condition: service_completed_successfully
+      keycloak:
+        condition: service_healthy
+    environment:
+      DB_URL: jdbc:postgresql://postgres:5432/core
+      DB_USER: core
+      DB_PASSWORD: ${CORE_DB_PASSWORD:?defina no .env}
+      RABBITMQ_HOST: rabbitmq
+      RABBITMQ_USER: core
+      RABBITMQ_PASSWORD: ${CORE_RABBITMQ_PASSWORD:?defina no .env}
+      JWK_SET_URI: http://keycloak:8080/auth/realms/eventhub/protocol/openid-connect/certs
+      JWT_ISSUER_URI: http://localhost:${PUBLIC_PORT:-8080}/auth/realms/eventhub
+    ports:
+      - "127.0.0.1:${CORE_PORT:-8081}:8080"
+    healthcheck:
+      test:
+        - CMD
+        - bash
+        - -c
+        - >-
+          exec 3<>/dev/tcp/localhost/8080 &&
+          printf 'GET /actuator/health HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n' >&3 &&
+          grep -q '"status":"UP"' <&3
+      interval: 10s
+      timeout: 5s
+      retries: 15
+      start_period: 30s
+
+  registrations:
+    build:
+      context: .
+      dockerfile: registrations/Dockerfile
+    depends_on:
+      postgres:
+        condition: service_healthy
+      rabbitmq-init:
+        condition: service_completed_successfully
+      keycloak:
+        condition: service_healthy
+    environment:
+      DB_URL: jdbc:postgresql://postgres:5432/registrations
+      DB_USER: registrations
+      DB_PASSWORD: ${REGISTRATIONS_DB_PASSWORD:?defina no .env}
+      RABBITMQ_HOST: rabbitmq
+      RABBITMQ_USER: registrations
+      RABBITMQ_PASSWORD: ${REGISTRATIONS_RABBITMQ_PASSWORD:?defina no .env}
+      REGISTRATION_TTL: ${REGISTRATION_TTL:-15m}
+      REGISTRATION_EXPIRATION_INTERVAL: ${REGISTRATION_EXPIRATION_INTERVAL:-10s}
+      JWK_SET_URI: http://keycloak:8080/auth/realms/eventhub/protocol/openid-connect/certs
+      JWT_ISSUER_URI: http://localhost:${PUBLIC_PORT:-8080}/auth/realms/eventhub
+    ports:
+      - "127.0.0.1:${REGISTRATIONS_PORT:-8082}:8080"
+    healthcheck:
+      test:
+        - CMD
+        - bash
+        - -c
+        - >-
+          exec 3<>/dev/tcp/localhost/8080 &&
+          printf 'GET /actuator/health HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n' >&3 &&
+          grep -q '"status":"UP"' <&3
+      interval: 10s
+      timeout: 5s
+      retries: 15
+      start_period: 30s
+
+  payments:
+    build:
+      context: .
+      dockerfile: payments/Dockerfile
+    depends_on:
+      postgres:
+        condition: service_healthy
+      rabbitmq-init:
+        condition: service_completed_successfully
+      keycloak:
+        condition: service_healthy
+    environment:
+      DB_URL: jdbc:postgresql://postgres:5432/payments
+      DB_USER: payments
+      DB_PASSWORD: ${PAYMENTS_DB_PASSWORD:?defina no .env}
+      RABBITMQ_HOST: rabbitmq
+      RABBITMQ_USER: payments
+      RABBITMQ_PASSWORD: ${PAYMENTS_RABBITMQ_PASSWORD:?defina no .env}
+      JWK_SET_URI: http://keycloak:8080/auth/realms/eventhub/protocol/openid-connect/certs
+      JWT_ISSUER_URI: http://localhost:${PUBLIC_PORT:-8080}/auth/realms/eventhub
+      KEYCLOAK_TOKEN_URI: http://keycloak:8080/auth/realms/eventhub/protocol/openid-connect/token
+      KEYCLOAK_ADMIN_URL: http://keycloak:8080/auth/admin/realms/eventhub
+      PAYMENTS_CLIENT_SECRET: ${PAYMENTS_CLIENT_SECRET:?defina no .env}
+      ASAAS_BASE_URL: ${ASAAS_BASE_URL:?defina no .env}
+      ASAAS_API_KEY: ${ASAAS_API_KEY:?defina no .env}
+      ASAAS_WEBHOOK_TOKEN: ${ASAAS_WEBHOOK_TOKEN:?defina no .env}
+      PAYMENTS_RETRY_DELAYS: ${PAYMENTS_RETRY_DELAYS:-5s,30s,2m}
+    ports:
+      - "127.0.0.1:${PAYMENTS_PORT:-8083}:8080"
+    healthcheck:
+      test:
+        - CMD
+        - bash
+        - -c
+        - >-
+          exec 3<>/dev/tcp/localhost/8080 &&
+          printf 'GET /actuator/health HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n' >&3 &&
+          grep -q '"status":"UP"' <&3
+      interval: 10s
+      timeout: 5s
+      retries: 15
+      start_period: 30s
+
+  # S6 (primeira entrega): consumidor independente; nenhuma dependência reversa no caminho da inscrição.
+  notifications:
+    build:
+      context: .
+      dockerfile: notifications/Dockerfile
+    depends_on:
+      postgres:
+        condition: service_healthy
+      rabbitmq-init:
+        condition: service_completed_successfully
+    environment:
+      DB_HOST: postgres
+      DB_PORT: "5432"
+      DB_NAME: notifications
+      DB_USER: notifications
+      DB_PASSWORD: ${NOTIFICATIONS_DB_PASSWORD:?defina no .env}
+      RABBITMQ_HOST: rabbitmq
+      RABBITMQ_USER: notifications
+      RABBITMQ_PASSWORD: ${NOTIFICATIONS_RABBITMQ_PASSWORD:?defina no .env}
+      KEYCLOAK_BASE_URL: http://keycloak:8080/auth
+      KEYCLOAK_REALM: eventhub
+      KEYCLOAK_CLIENT_ID: notifications-service
+      KEYCLOAK_CLIENT_SECRET: ${NOTIFICATIONS_CLIENT_SECRET:?defina no .env}
+      RETRY_DELAYS_MS: ${NOTIFICATIONS_RETRY_DELAYS_MS:-5000,30000,120000}
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8080/health', timeout=4)"]
+      interval: 10s
+      timeout: 5s
+      retries: 15
+      start_period: 30s
+
+  reports:
+    build:
+      context: .
+      dockerfile: reports/Dockerfile
+    depends_on:
+      postgres:
+        condition: service_healthy
+      rabbitmq-init:
+        condition: service_completed_successfully
+    environment:
+      DB_HOST: postgres
+      DB_PORT: "5432"
+      DB_NAME: reports
+      DB_USER: reports
+      DB_PASSWORD: ${REPORTS_DB_PASSWORD:?defina no .env}
+      RABBITMQ_HOST: rabbitmq
+      RABBITMQ_USER: reports
+      RABBITMQ_PASSWORD: ${REPORTS_RABBITMQ_PASSWORD:?defina no .env}
+      JWT_ISSUER: http://localhost:${PUBLIC_PORT:-8080}/auth/realms/eventhub
+      JWT_JWK_SET_URI: http://keycloak:8080/auth/realms/eventhub/protocol/openid-connect/certs
+      RETRY_DELAYS_MS: ${REPORTS_RETRY_DELAYS_MS:-5000,30000,120000}
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8080/health', timeout=4)"]
+      interval: 10s
+      timeout: 5s
+      retries: 15
+      start_period: 30s
+
+  # Stub do Asaas (research R12): testes de ponta a ponta e smoke, nunca o Asaas real
+  asaas-stub:
+    build:
+      context: .
+      dockerfile: asaas-stub/Dockerfile
+    environment:
+      STUB_PORT: 8090
+      STUB_API_KEY: ${ASAAS_API_KEY:?defina no .env}
+      STUB_WEBHOOK_URL: http://nginx/api/webhooks/asaas
+      STUB_WEBHOOK_TOKEN: ${ASAAS_WEBHOOK_TOKEN:?defina no .env}
+      # link de fatura que o navegador abre (página local de fatura do stub, S14)
+      STUB_PUBLIC_URL: http://localhost:${ASAAS_STUB_PORT:-8090}
+    ports:
+      - "127.0.0.1:${ASAAS_STUB_PORT:-8090}:8090"
+    healthcheck:
+      test:
+        - CMD
+        - bash
+        - -c
+        - >-
+          exec 3<>/dev/tcp/localhost/8090 &&
+          printf 'GET /__stub/state HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n' >&3 &&
+          grep -q '200' <&3
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  gateway:
+    build:
+      context: .
+      dockerfile: gateway/Dockerfile
+    depends_on:
+      core:
+        condition: service_healthy
+      registrations:
+        condition: service_healthy
+      payments:
+        condition: service_healthy
+      keycloak:
+        condition: service_healthy
+    environment:
+      CORE_URL: http://core:8080
+      REGISTRATIONS_URL: http://registrations:8080
+      PAYMENTS_URL: http://payments:8080
+      REPORTS_URL: http://reports:8080
+      JWK_SET_URI: http://keycloak:8080/auth/realms/eventhub/protocol/openid-connect/certs
+      JWT_ISSUER_URI: http://localhost:${PUBLIC_PORT:-8080}/auth/realms/eventhub
+    healthcheck:
+      test:
+        - CMD
+        - bash
+        - -c
+        - >-
+          exec 3<>/dev/tcp/localhost/8080 &&
+          printf 'GET /actuator/health HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n' >&3 &&
+          grep -q '"status":"UP"' <&3
+      interval: 10s
+      timeout: 5s
+      retries: 15
+      start_period: 30s
+
+  # Interface web (ADR-010): arquivos estáticos do Next.js, sem servidor Node.
+  frontend:
+    build: ./frontend
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q --spider http://127.0.0.1:3000/ || exit 1"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  nginx:
+    image: nginx:1.28-alpine
+    volumes:
+      - ./infra/nginx:/etc/nginx/conf.d:ro
+    ports:
+      - "${PUBLIC_PORT:-8080}:80"
+    depends_on:
+      keycloak:
+        condition: service_healthy
+      gateway:
+        condition: service_healthy
+      frontend:
+        condition: service_healthy
+
+volumes:
+  postgres-data:
+  rabbitmq-data:

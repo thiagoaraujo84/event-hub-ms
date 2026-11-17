@@ -1,0 +1,83 @@
+spring:
+  application:
+    name: payments
+  threads:
+    virtual:
+      enabled: true
+  datasource:
+    url: ${DB_URL}
+    username: ${DB_USER}
+    password: ${DB_PASSWORD}
+  flyway:
+    enabled: true
+  rabbitmq:
+    host: ${RABBITMQ_HOST}
+    username: ${RABBITMQ_USER}
+    password: ${RABBITMQ_PASSWORD}
+    publisher-confirm-type: correlated
+    publisher-returns: true
+    template:
+      mandatory: true
+  security:
+    oauth2:
+      resourceserver:
+        jwt:
+          jwk-set-uri: ${JWK_SET_URI}
+          issuer-uri: ${JWT_ISSUER_URI}
+      # service account somente leitura para o cadastro do pagador (FR-015, R10)
+      client:
+        registration:
+          payments-service:
+            provider: keycloak
+            client-id: payments-service
+            client-secret: ${PAYMENTS_CLIENT_SECRET}
+            authorization-grant-type: client_credentials
+        provider:
+          keycloak:
+            token-uri: ${KEYCLOAK_TOKEN_URI}
+  jackson:
+    deserialization:
+      fail-on-unknown-properties: true
+    # instantes em UTC
+    time-zone: UTC
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
+  endpoint:
+    health:
+      show-details: never
+      probes:
+        enabled: false
+
+logging:
+  structured:
+    format:
+      console: logstash
+    json:
+      add:
+        service: payments
+
+eventhub:
+  outbox:
+    exchange: payments.events
+  consumer:
+    # fila de entrada de Pagamentos e as ligações `exchange:chave` (research R6)
+    queue: payments.registrations
+    bindings: registrations.events:payment.requested.v1,registrations.events:registration.cancelled.v1,registrations.events:registration.expired.v1
+    # atrasos das filas de retry, na ordem das tentativas (ADR-003); esgotadas por indisponibilidade na criação da
+    # cobrança, o pagamento vai a FAILED (S5). O total fica abaixo do REGISTRATION_TTL.
+    retry-delays: ${PAYMENTS_RETRY_DELAYS:5s,30s,2m}
+  asaas:
+    base-url: ${ASAAS_BASE_URL}
+    api-key: ${ASAAS_API_KEY}
+    webhook-token: ${ASAAS_WEBHOOK_TOKEN}
+    connect-timeout: 5s
+    read-timeout: 10s
+  keycloak:
+    # Admin API do realm eventhub, pela rede interna (ex.: http://keycloak:8080/auth/admin/realms/eventhub)
+    admin-url: ${KEYCLOAK_ADMIN_URL}
+    connect-timeout: 5s
+    read-timeout: 10s
