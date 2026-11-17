@@ -69,6 +69,8 @@ class PaidWaitlistPromotionIT extends IntegrationTestBase {
         assertThat(requests.get(0).get("correlationId").asString()).isEqualTo(correlation);
         assertThat(promoted.get(0).get("correlationId").asString()).isEqualTo(correlation);
         assertThat(outboxEnvelopes("registration.confirmed.v1")).isEmpty();
+        assertThat(jdbc.sql("SELECT correlation_id FROM registration WHERE id = ?").param(first).query(UUID.class)
+                .single()).as("a promovida guarda o correlationId da causa (R2 da S5)").hasToString(correlation);
     }
 
     @Test

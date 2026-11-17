@@ -18,8 +18,9 @@ import eventhub.common.outbox.OutboxPublisher;
 import eventhub.payments.support.IntegrationTestBase;
 
 /**
- * T21 e T26: depois do fluxo completo (cobrança, falha com retry e DLQ, webhook, cancelamento), nome, CPF, endereço e
- * e-mail do participante de seed não estão no banco de Pagamentos, nos logs nem nas mensagens; os segredos também não.
+ * T21 e T26: depois do fluxo completo (cobrança, webhook, cancelamento e, na S5, FAILED por indisponibilidade e por
+ * cadastro recusado, recusa pelo webhook, remoção recusada de cobrança paga e DLQ), nome, CPF, endereço e e-mail do
+ * participante de seed não estão no banco de Pagamentos, nos logs nem nas mensagens; os segredos também não.
  */
 @ExtendWith(OutputCaptureExtension.class)
 class PersonalDataIT extends IntegrationTestBase {
@@ -44,10 +45,36 @@ class PersonalDataIT extends IntegrationTestBase {
             awaitPaymentStatus(cancelled, "CHARGE_CREATED");
             cancelRegistration(cancelled, PARTICIPANT, UUID.randomUUID());
             awaitPaymentStatus(cancelled, "CANCELLED");
-            // um pedido que falha até a DLQ: nem a mensagem de erro do provedor nem os cabeçalhos levam dados
+            // S5: provedor fora em todas as tentativas (FAILED), recusa pelo webhook, remoção recusada de cobrança paga
+            // e cadastro recusado pelo provedor; nem as mensagens de erro do provedor nem os eventos levam dados
+            var unavailable = UUID.randomUUID();
             for (int i = 0; i < 4; i++) {
                 STUB.failNext("POST /v3/payments", 500);
             }
+            requestPayment(unavailable, "50.00", inMinutes(15), UUID.randomUUID());
+            awaitPaymentStatus(unavailable, "FAILED");
+            var refused = UUID.randomUUID();
+            requestPayment(refused, "50.00", inMinutes(15), UUID.randomUUID());
+            STUB.deliverEvent(awaitPaymentStatus(refused, "CHARGE_CREATED").asaasPaymentId(),
+                    "PAYMENT_CREDIT_CARD_CAPTURE_REFUSED");
+            awaitPaymentStatus(refused, "REJECTED");
+            var alreadyPaid = UUID.randomUUID();
+            requestPayment(alreadyPaid, "50.00", inMinutes(15), UUID.randomUUID());
+            var paidCharge = awaitPaymentStatus(alreadyPaid, "CHARGE_CREATED").asaasPaymentId();
+            STUB.setCharge(paidCharge, "RECEIVED", new java.math.BigDecimal("50.00"));
+            STUB.failNext("DELETE /v3/payments/", 400);
+            awaitProcessed(expireRegistration(alreadyPaid, PARTICIPANT, UUID.randomUUID()));
+            jdbc.sql("DELETE FROM asaas_customer").update();
+            STUB.reset();
+            STUB.failNext("POST /v3/customers", 400);
+            var incomplete = UUID.randomUUID();
+            requestPayment(incomplete, "50.00", inMinutes(15), UUID.randomUUID());
+            awaitPaymentStatus(incomplete, "FAILED");
+            // um pedido que vai à DLQ (erro de configuração): nem a mensagem de erro nem os cabeçalhos levam dados
+            for (int i = 0; i < 4; i++) {
+                STUB.failNext("GET /v3/customers", 401);
+            }
+            jdbc.sql("DELETE FROM asaas_customer").update();
             requestPayment(UUID.randomUUID(), "50.00", inMinutes(15), UUID.randomUUID());
             var dead = awaitDlq();
             publisher.publishPending();

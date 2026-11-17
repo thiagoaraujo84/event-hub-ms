@@ -56,9 +56,9 @@ class WebhookEdgeCasesIT extends IntegrationTestBase {
     void anUnhandledTypeIsIgnoredWithoutAskingTheProvider() {
         var payment = chargeCreated("50.00");
 
-        assertThat(send(webhookEvent("evt_overdue", "PAYMENT_OVERDUE", payment.asaasPaymentId())).status()).isEqualTo(200);
+        assertThat(send(webhookEvent("evt_created", "PAYMENT_CREATED", payment.asaasPaymentId())).status()).isEqualTo(200);
 
-        assertThat(result("evt_overdue")).isEqualTo("IGNORED");
+        assertThat(result("evt_created")).isEqualTo("IGNORED");
         assertThat(STUB.requests("GET /v3")).isZero();
         assertThat(payment(payment.registrationId()).orElseThrow().status()).isEqualTo("CHARGE_CREATED");
     }
@@ -73,13 +73,15 @@ class WebhookEdgeCasesIT extends IntegrationTestBase {
 
     @Test
     void aPaymentNoLongerChargeCreatedIsLeftAlone() {
+        // CANCELLED, REJECTED e EXPIRED aceitam a aprovação tardia (S5, WebhookLateApprovalIT); FAILED não tem cobrança
         var payment = chargeCreated("50.00");
-        jdbc.sql("UPDATE payment SET status = 'CANCELLED' WHERE id = ?").param(payment.id()).update();
+        jdbc.sql("UPDATE payment SET status = 'FAILED', failure_reason = 'PROVIDER_UNAVAILABLE' WHERE id = ?")
+                .param(payment.id()).update();
 
         assertThat(send(webhookEvent("evt_late", "PAYMENT_CONFIRMED", payment.asaasPaymentId())).status()).isEqualTo(200);
 
         assertThat(result("evt_late")).isEqualTo("NO_EFFECT");
-        assertThat(payment(payment.registrationId()).orElseThrow().status()).isEqualTo("CANCELLED");
+        assertThat(payment(payment.registrationId()).orElseThrow().status()).isEqualTo("FAILED");
         assertThat(outboxEnvelopes("payment.approved.v1")).isEmpty();
     }
 
@@ -145,11 +147,30 @@ class WebhookEdgeCasesIT extends IntegrationTestBase {
     @Test
     void theBodyIsReadAsJsonWhateverTheContentTypeAndUnknownFieldsAreIgnored() {
         var res = call("POST", "/api/webhooks/asaas", null,
-                "{\"id\":\"evt_text\",\"event\":\"PAYMENT_OVERDUE\",\"novidade\":{\"x\":1}}",
+                "{\"id\":\"evt_text\",\"event\":\"PAYMENT_CREATED\",\"novidade\":{\"x\":1}}",
                 "asaas-access-token", WEBHOOK_TOKEN, "Content-Type", "text/plain");
 
         assertThat(res.status()).isEqualTo(200);
         assertThat(result("evt_text")).isEqualTo("IGNORED");
+    }
+
+    @Test
+    void aDeletedChargeEventHasNoEffectAndNeedsNoChargeId(CapturedOutput output) {
+        var cancelled = chargeCreated("50.00");
+        jdbc.sql("UPDATE payment SET status = 'CANCELLED' WHERE id = ?").param(cancelled.id()).update();
+        var live = chargeCreated("50.00");
+
+        assertThat(send(webhookEvent("evt_del_cancelled", "PAYMENT_DELETED", cancelled.asaasPaymentId())).status())
+                .isEqualTo(200);
+        assertThat(send(webhookEvent("evt_del_live", "PAYMENT_DELETED", live.asaasPaymentId())).status()).isEqualTo(200);
+        assertThat(send("{\"id\":\"evt_del_noid\",\"event\":\"PAYMENT_DELETED\"}").status()).isEqualTo(200);
+
+        assertThat(result("evt_del_cancelled")).isEqualTo("IGNORED");
+        assertThat(result("evt_del_live")).isEqualTo("IGNORED");
+        assertThat(result("evt_del_noid")).isEqualTo("IGNORED");
+        assertThat(payment(live.registrationId()).orElseThrow().status()).isEqualTo("CHARGE_CREATED");
+        assertThat(STUB.requests("GET /v3")).isZero();
+        assertThat(output.getAll()).contains("charge_deleted_externally").contains(live.registrationId().toString());
     }
 
     @Test

@@ -46,6 +46,9 @@ export function EventDetail({ eventId }: { eventId: string }) {
         onPublished={published}
       />
       <ActivityList event={event} />
+      <Link className="text-sm underline" href={`/organizer/reports?id=${event.eventId}`}>
+        Ver relatório do evento
+      </Link>
     </section>
   );
 }

@@ -8,14 +8,16 @@ import { createCoreApi, type CoreApi } from "./core";
 import { createRegistrationsApi, type RegistrationsApi } from "./registrations";
 import { createPaymentsApi, type PaymentsApi } from "./payments";
 import { UnauthorizedError } from "./errors";
+import { createReportsApi, type ReportsApi } from "./reports";
 
 type AuthRef = { readonly current: AuthContextProps };
 
-/** Clientes do Núcleo, de Inscrições e de Pagamentos sobre a mesma sessão (S13 R2, S14 R1). */
+/** Clientes do Núcleo, de Inscrições, de Pagamentos e de Relatórios sobre a mesma sessão (S13 R2, S14 R1). */
 export interface SessionApi {
   core: CoreApi;
   registrations: RegistrationsApi;
   payments: PaymentsApi;
+  reports: ReportsApi;
 }
 
 /** Cliente estável: a sessão é lida da ref só quando uma chamada acontece, nunca no render. */
@@ -48,6 +50,7 @@ function createSessionApi(authRef: AuthRef): SessionApi {
     core: createCoreApi(withLogin),
     registrations: createRegistrationsApi(withLogin),
     payments: createPaymentsApi(withLogin),
+    reports: createReportsApi(withLogin),
   };
 }
 

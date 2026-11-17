@@ -83,6 +83,11 @@ class CoreEventsListener {
                 MDC.put("registrationId", registrationId.toString());
                 payments.approve(registrationId, uuid(payload, "paymentId"));
             }
+            case "payment.rejected.v1" -> {
+                var registrationId = uuid(payload, "registrationId");
+                MDC.put("registrationId", registrationId.toString());
+                payments.reject(registrationId, uuid(payload, "paymentId"));
+            }
             default -> {
                 log.info("Tipo de evento ignorado: type={} messageId={}", type, messageId);
                 return;

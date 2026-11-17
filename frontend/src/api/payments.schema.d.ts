@@ -16,7 +16,7 @@ export interface paths {
         /**
          * Pagamento de uma inscrição própria (papel PARTICIPANT)
          * @description Em PENDING_CREATION o pagamento está em preparação e não há link; em CHARGE_CREATED e APPROVED, `invoiceUrl` é o link
-         *     da fatura do Asaas (em APPROVED, o comprovante); em CANCELLED não há link (cobrança removida ou nunca criada). Uma inscrição de que Pagamentos ainda não tem notícia responde 404, como a de outro participante
+         *     da fatura do Asaas (em APPROVED, o comprovante); em CANCELLED, REJECTED, EXPIRED e FAILED não há link (cobrança removida ou nunca criada). Em REJECTED, EXPIRED e FAILED, `reason` traz o motivo. Uma inscrição de que Pagamentos ainda não tem notícia responde 404, como a de outro participante
          *     (a interface trata como "em preparação" e consulta de novo).
          *     Ordem das decisões: 401, 403 (papel), 400 (identificador não UUID), 404 (desconhecida ou de outro participante).
          */
@@ -42,12 +42,17 @@ export interface paths {
          * Webhook de eventos de cobrança do Asaas (sem JWT)
          * @description Autenticado pelo cabeçalho `asaas-access-token`, comparado em tempo constante a `ASAAS_WEBHOOK_TOKEN`, antes de ler o corpo.
          *     Deduplicado pelo `id` do evento; o resultado é persistido antes da resposta.
-         *     Tratados na S4: PAYMENT_CONFIRMED e PAYMENT_RECEIVED. Para pagamento CHARGE_CREATED, a cobrança é consultada no Asaas;
-         *     só com status CONFIRMED ou RECEIVED e valor igual ao do pagamento há CHARGE_CREATED -> APPROVED e `payment.approved.v1`.
-         *     Cobrança não paga, com outro valor ou não encontrada (404): 200 sem efeito. Asaas inacessível na consulta: 502, nada persistido.
-         *     Respondem 200 sem efeito: evento repetido, tipo não tratado (inclusive PAYMENT_OVERDUE, PAYMENT_CREDIT_CARD_CAPTURE_REFUSED
-         *     e PAYMENT_DELETED até a S5), cobrança desconhecida e pagamento fora de CHARGE_CREATED.
-         *     Corpo ilegível (não é JSON, sem `id` ou `event`, ou PAYMENT_CONFIRMED/PAYMENT_RECEIVED sem `payment.id`): 400, nada persistido,
+         *     Aprovação (PAYMENT_CONFIRMED, PAYMENT_RECEIVED), para pagamento CHARGE_CREATED, CANCELLED, REJECTED ou EXPIRED: a cobrança é
+         *     consultada no Asaas; só com status CONFIRMED ou RECEIVED e valor igual ao do pagamento há -> APPROVED e `payment.approved.v1`
+         *     (a partir de CANCELLED, REJECTED ou EXPIRED é aprovação tardia, que Inscrições não confirma). Cobrança não paga, com outro
+         *     valor ou não encontrada (404): 200 sem efeito.
+         *     Vencimento (PAYMENT_OVERDUE) e recusa (PAYMENT_CREDIT_CARD_CAPTURE_REFUSED), para pagamento CHARGE_CREATED: a cobrança é
+         *     consultada no Asaas; se não estiver CONFIRMED nem RECEIVED, ela é removida no Asaas e há -> EXPIRED ou -> REJECTED e
+         *     `payment.rejected.v1` (`EXPIRED` ou `REFUSED`); se estiver paga ou não for encontrada, 200 sem efeito.
+         *     PAYMENT_DELETED: 200 sem efeito em qualquer estado.
+         *     Asaas inacessível, 5xx ou tempo esgotado na consulta ou na remoção: 502, nada persistido.
+         *     Respondem 200 sem efeito: evento repetido, tipo não tratado, cobrança desconhecida e pagamento em estado em que o evento não se aplica.
+         *     Corpo ilegível (não é JSON, sem `id` ou `event`, ou aprovação, vencimento ou recusa sem `payment.id`): 400, nada persistido,
          *     log sem o corpo; o Asaas reenvia e, após 15 falhas consecutivas, pausa a fila, que guarda os eventos por até 14 dias.
          *     O corpo é lido como JSON seja qual for o Content-Type; `id` com mais de 200 caracteres ou `event` com mais de 100 também é 400.
          *     Campos desconhecidos são ignorados. O token é verificado antes do corpo: token ausente, vazio ou errado é sempre 401.
@@ -67,7 +72,7 @@ export interface components {
             /** Format: uuid */
             registrationId: string;
             /**
-             * @description Estados do PRD §8.2. A S4 produz PENDING_CREATION, CHARGE_CREATED, APPROVED e CANCELLED.
+             * @description Estados do PRD §8.2.
              * @enum {string}
              */
             status: "PENDING_CREATION" | "CHARGE_CREATED" | "APPROVED" | "REJECTED" | "EXPIRED" | "FAILED" | "CANCELLED";
@@ -80,9 +85,14 @@ export interface components {
             expiresAt?: string;
             /**
              * Format: uri
-             * @description Link da fatura; presente só em CHARGE_CREATED e APPROVED
+             * @description Link da fatura; presente só em CHARGE_CREATED e APPROVED, e nunca quando a cobrança foi removida no Asaas (aprovação tardia)
              */
             invoiceUrl?: string;
+            /**
+             * @description Motivo; presente só em REJECTED, EXPIRED e FAILED (o mesmo de `payment.rejected.v1`)
+             * @enum {string}
+             */
+            reason?: "REFUSED" | "EXPIRED" | "PROVIDER_UNAVAILABLE" | "PROFILE_INCOMPLETE";
         };
         /** @description Subconjunto lido do evento do Asaas; os demais campos são ignorados (o Asaas acrescenta campos sem aviso). */
         AsaasWebhookEvent: {
@@ -91,6 +101,8 @@ export interface components {
             /**
              * @example PAYMENT_CONFIRMED
              * @example PAYMENT_RECEIVED
+             * @example PAYMENT_OVERDUE
+             * @example PAYMENT_CREDIT_CARD_CAPTURE_REFUSED
              */
             event: string;
             payment?: {
@@ -249,7 +261,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description Falha ao consultar a cobrança no Asaas (inacessível, 5xx ou tempo esgotado); nada é persistido e o Asaas reenvia */
+            /** @description Falha ao consultar ou remover a cobrança no Asaas (inacessível, 5xx ou tempo esgotado); nada é persistido e o Asaas reenvia */
             502: {
                 headers: {
                     [name: string]: unknown;

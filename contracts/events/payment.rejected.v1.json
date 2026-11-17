@@ -1,0 +1,67 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://eventhub.local/contracts/events/payment.rejected.v1.json",
+  "title": "payment.rejected.v1",
+  "description": "Pagamento sem aprovação (S5): REFUSED (PAYMENT_CREDIT_CARD_CAPTURE_REFUSED) e EXPIRED (PAYMENT_OVERDUE), ambos só depois de o Asaas, consultado, não informar a cobrança como paga; PROVIDER_UNAVAILABLE (tentativas de criação esgotadas por indisponibilidade do Asaas ou do Keycloak) e PROFILE_INCOMPLETE (cadastro sem nome ou CPF/CNPJ, usuário inexistente ou dados recusados pelo Asaas). aggregateId = paymentId e aggregateVersion = versão do pagamento; correlationId é o do payment.requested.v1 que originou o pagamento. Produzido por Pagamentos, consumido por Inscrições (S5: PENDING_PAYMENT -> PAYMENT_REJECTED), Notificações e Relatórios. Envelope do ADR-008; consumidores ignoram campos desconhecidos.",
+  "type": "object",
+  "required": [
+    "messageId",
+    "type",
+    "occurredAt",
+    "correlationId",
+    "aggregateId",
+    "aggregateVersion",
+    "payload"
+  ],
+  "properties": {
+    "messageId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "type": {
+      "const": "payment.rejected.v1"
+    },
+    "occurredAt": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "correlationId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "aggregateId": {
+      "type": "string",
+      "minLength": 1
+    },
+    "aggregateVersion": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "payload": {
+      "type": "object",
+      "required": [
+        "registrationId",
+        "paymentId",
+        "reason"
+      ],
+      "properties": {
+        "registrationId": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "paymentId": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "reason": {
+          "enum": [
+            "REFUSED",
+            "EXPIRED",
+            "PROVIDER_UNAVAILABLE",
+            "PROFILE_INCOMPLETE"
+          ]
+        }
+      }
+    }
+  }
+}

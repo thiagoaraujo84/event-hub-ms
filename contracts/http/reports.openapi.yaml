@@ -1,0 +1,298 @@
+openapi: 3.1.0
+info:
+  title: EventHub Relatórios — indicadores do organizador
+  version: 0.1.0
+  description: |
+    Contrato proposto da spec 009 (S10), preparado antes da implementação.
+    Indicadores representam as projeções locais recebidas desde collectionStartedAt.
+    JWT do Keycloak e papel ORGANIZER são exigidos. O vínculo com a organização
+    do evento é autorizado novamente em Relatórios por réplica local versionada.
+    A API e a tela exibem cobertura parcial e o instante de atualização.
+servers:
+  - url: /api
+security:
+  - bearerAuth: []
+paths:
+  /reports/events/{eventId}:
+    get:
+      operationId: getEventReport
+      summary: Indicadores de um evento da organização do usuário
+      description: |
+        Autorização e dados são lidos no mesmo snapshot. A paginação afeta somente
+        activities; registrations e payments agregam o evento inteiro.
+        Sem token válido, 401; sem ORGANIZER, 403; identificador ou paginação
+        inválidos, 400; evento desconhecido ou de outra organização, 404.
+        Vínculo removido revoga consultas iniciadas após o commit de remoção.
+        Os dados são eventualmente consistentes. lastUpdatedAt informa a última
+        atualização persistida relevante ao evento e não certifica ausência de backlog.
+        Autenticação e role precedem a validação de parâmetros. As respostas incluem
+        X-Correlation-Id (UUID recebido, ou gerado quando ausente/inválido) e
+        Cache-Control: no-store. Falhas de autenticação incluem WWW-Authenticate: Bearer.
+        Pagamento anterior à inscrição é relacionado quando a projeção da inscrição chega.
+        O primeiro incremento fornece inscrições WAITLISTED/PENDING_PAYMENT/CONFIRMED/
+        CANCELLED, ocupação e pagamentos aprovados. As contagens dependentes de S5/S8
+        são null, com coverage=false. totalObserved conta inscrições observadas,
+        incluindo reinscrições com outro registrationId, sem contar participantes únicos.
+      parameters:
+        - name: X-Correlation-Id
+          in: header
+          description: UUID de correlação; entrada ausente ou inválida gera novo UUID.
+          schema: { type: string }
+        - name: eventId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 100, default: 50 }
+        - name: offset
+          in: query
+          schema: { type: integer, minimum: 0, default: 0 }
+      responses:
+        '200':
+          description: Indicadores e página de atividades ordenada por activityId
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/EventReport' }
+              example:
+                eventId: '20000000-0000-4000-8000-000000000001'
+                organizationId: '10000000-0000-4000-8000-000000000001'
+                collectionStartedAt: '2026-11-14T12:00:00Z'
+                lastUpdatedAt: '2026-11-14T12:10:00Z'
+                generatedAt: '2026-11-14T12:11:00Z'
+                coverage:
+                  history: OBSERVED_EVENTS
+                  registrationFailures: true
+                  paymentFailures: false
+                  attendance: false
+                registrations:
+                  totalObserved: 5
+                  byStatus:
+                    WAITLISTED: 1
+                    PENDING_PAYMENT: 1
+                    CONFIRMED: 2
+                    CANCELLED: 1
+                    EXPIRED: 0
+                    PAYMENT_REJECTED: 0
+                payments: { approved: 1, refused: null, expired: null, failed: null }
+                checkedIn: null
+                activities:
+                  - activityId: '30000000-0000-4000-8000-000000000001'
+                    declaredCapacity: 3
+                    occupiedSeats: 3
+                    waitlisted: 1
+                    exceedsDeclaredCapacity: false
+                page: { limit: 50, offset: 0, totalActivities: 1 }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+  /health:
+    servers:
+      - url: http://reports:8080
+    get:
+      operationId: getReportsHealth
+      summary: Prontidão interna de Relatórios
+      description: |
+        Verifica banco, revisão Alembic e conexão do consumidor com topologia pronta.
+        A rota é interna ao Compose. O Gateway expõe somente /api/reports/**.
+      security: []
+      responses:
+        '200':
+          description: Serviço pronto
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Healthy' }
+              example: { status: UP }
+        '503':
+          description: Serviço aguardando dependência ou migração
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Unhealthy' }
+              example: { status: DOWN }
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  responses:
+    BadRequest:
+      description: Identificador ou paginação inválidos
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    Unauthorized:
+      description: JWT ausente, inválido ou expirado
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    Forbidden:
+      description: Papel ORGANIZER ausente
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    NotFound:
+      description: Evento desconhecido ou sem vínculo ativo autorizado
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    Unavailable:
+      description: Leitura indisponível ou validação de credencial temporariamente indisponível
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+  schemas:
+    EventReport:
+      type: object
+      additionalProperties: false
+      required:
+        - eventId
+        - organizationId
+        - collectionStartedAt
+        - lastUpdatedAt
+        - generatedAt
+        - coverage
+        - registrations
+        - payments
+        - checkedIn
+        - activities
+        - page
+      properties:
+        eventId: { type: string, format: uuid }
+        organizationId: { type: string, format: uuid }
+        collectionStartedAt:
+          type: string
+          format: date-time
+          description: Início persistido da coleta local, preservado entre reinícios.
+        lastUpdatedAt:
+          type: [string, 'null']
+          format: date-time
+          description: Última atualização persistida relevante no snapshot, ou null se ausente.
+        generatedAt: { type: string, format: date-time }
+        coverage: { $ref: '#/components/schemas/Coverage' }
+        registrations: { $ref: '#/components/schemas/RegistrationCounts' }
+        payments: { $ref: '#/components/schemas/PaymentCounts' }
+        checkedIn:
+          type: [integer, 'null']
+          minimum: 0
+          description: Indisponível até a integração da S8, conforme coverage.attendance.
+        activities:
+          type: array
+          maxItems: 100
+          items: { $ref: '#/components/schemas/ActivityOccupancy' }
+        page: { $ref: '#/components/schemas/Page' }
+    Coverage:
+      type: object
+      additionalProperties: false
+      required: [history, registrationFailures, paymentFailures, attendance]
+      properties:
+        history:
+          type: string
+          const: OBSERVED_EVENTS
+          description: Indicadores limitados aos eventos recebidos pela projeção.
+        registrationFailures:
+          type: boolean
+          description: >-
+            EXPIRED e PAYMENT_REJECTED integrados com a S5 (`registration.expired.v1` e
+            `payment.rejected.v1`). Com true, os dois contadores são inteiros. PAYMENT_REJECTED é
+            derivado, porque a S5 não publica evento de inscrição para esse estado: conta a inscrição
+            ainda PENDING_PAYMENT cujo pagamento foi rejeitado, e ela não ocupa vaga. Uma aprovação
+            tardia do pagamento não desfaz a rejeição.
+        paymentFailures:
+          type: boolean
+          description: Suporte de recusa/expiração/falha integrado com S5. Inicialmente false.
+        attendance:
+          type: boolean
+          description: Suporte de presença integrado com S8. Inicialmente false.
+    RegistrationCounts:
+      type: object
+      additionalProperties: false
+      required: [totalObserved, byStatus]
+      properties:
+        totalObserved: { type: integer, minimum: 0 }
+        byStatus:
+          type: object
+          additionalProperties: false
+          required: [WAITLISTED, PENDING_PAYMENT, CONFIRMED, CANCELLED, EXPIRED, PAYMENT_REJECTED]
+          properties:
+            WAITLISTED: { type: integer, minimum: 0 }
+            PENDING_PAYMENT: { type: integer, minimum: 0 }
+            CONFIRMED: { type: integer, minimum: 0 }
+            CANCELLED: { type: integer, minimum: 0 }
+            EXPIRED: { type: [integer, 'null'], minimum: 0 }
+            PAYMENT_REJECTED: { type: [integer, 'null'], minimum: 0 }
+    PaymentCounts:
+      type: object
+      additionalProperties: false
+      required: [approved, refused, expired, failed]
+      properties:
+        approved: { type: integer, minimum: 0 }
+        refused:
+          type: [integer, 'null']
+          minimum: 0
+          description: reason REFUSED em payment.rejected, quando S5 estiver integrada.
+        expired:
+          type: [integer, 'null']
+          minimum: 0
+          description: reason EXPIRED em payment.rejected, quando S5 estiver integrada.
+        failed:
+          type: [integer, 'null']
+          minimum: 0
+          description: reason PROVIDER_UNAVAILABLE ou PROFILE_INCOMPLETE, quando S5 estiver integrada.
+    ActivityOccupancy:
+      type: object
+      additionalProperties: false
+      required: [activityId, declaredCapacity, occupiedSeats, waitlisted, exceedsDeclaredCapacity]
+      properties:
+        activityId: { type: string, format: uuid }
+        declaredCapacity:
+          type: integer
+          minimum: 1
+          description: Última capacidade declarada observada do Núcleo.
+        occupiedSeats:
+          type: integer
+          minimum: 0
+          description: Inscrições PENDING_PAYMENT + CONFIRMED observadas na projeção.
+        waitlisted: { type: integer, minimum: 0 }
+        exceedsDeclaredCapacity:
+          type: boolean
+          description: occupiedSeats maior que declaredCapacity no snapshot observado.
+    Page:
+      type: object
+      additionalProperties: false
+      required: [limit, offset, totalActivities]
+      properties:
+        limit: { type: integer, minimum: 1, maximum: 100 }
+        offset: { type: integer, minimum: 0 }
+        totalActivities: { type: integer, minimum: 0 }
+    Healthy:
+      type: object
+      additionalProperties: false
+      required: [status]
+      properties:
+        status: { type: string, const: UP }
+    Unhealthy:
+      type: object
+      additionalProperties: false
+      required: [status]
+      properties:
+        status: { type: string, const: DOWN }
+    Problem:
+      type: object
+      required: [type, title, status]
+      properties:
+        type: { type: string, format: uri }
+        title: { type: string }
+        status: { type: integer, minimum: 400, maximum: 599 }
+        detail: { type: string }
+        instance: { type: string }
+        errors:
+          type: array
+          items:
+            type: object
+            required: [field, message]
+            properties:
+              field: { type: string }
+              message: { type: string }

@@ -84,4 +84,46 @@ class PaymentSchemaIT extends IntegrationTestBase {
         assertThatThrownBy(() -> jdbc.sql("INSERT INTO asaas_customer (participant_id, asaas_customer_id) VALUES (?, 'cus_1')")
                 .param(UUID.randomUUID()).update()).isInstanceOf(DataIntegrityViolationException.class);
     }
+
+    @Test
+    void v2IsApplied() {
+        assertThat(jdbc.sql("SELECT success FROM flyway_schema_history WHERE version = '2'")
+                .query(Boolean.class).single()).isTrue();
+    }
+
+    @Test
+    void rejectedExpiredAndFailedNeedAKnownReason() {
+        var registration = UUID.randomUUID();
+        insert(registration, "PENDING_CREATION", "50.00", true, null, null);
+        assertThatThrownBy(() -> jdbc.sql("UPDATE payment SET status = 'FAILED' WHERE registration_id = ?")
+                .params(registration).update())
+                .isInstanceOf(DataIntegrityViolationException.class).hasMessageContaining("payment_failure_reason_ck");
+        assertThatThrownBy(() -> jdbc.sql(
+                "UPDATE payment SET status = 'FAILED', failure_reason = 'OTHER' WHERE registration_id = ?")
+                .params(registration).update())
+                .isInstanceOf(DataIntegrityViolationException.class);
+        jdbc.sql("UPDATE payment SET status = 'FAILED', failure_reason = 'PROVIDER_UNAVAILABLE' WHERE registration_id = ?")
+                .params(registration).update();
+    }
+
+    @Test
+    void theChargeRemovalIsRecordedAndEmptyByDefault() {
+        var registration = UUID.randomUUID();
+        insert(registration, "CHARGE_CREATED", "50.00", true, "pay_" + registration, "http://i/1");
+        assertThat(jdbc.sql("SELECT charge_removed_at IS NULL FROM payment WHERE registration_id = ?")
+                .params(registration).query(Boolean.class).single()).isTrue();
+        jdbc.sql("UPDATE payment SET charge_removed_at = now() WHERE registration_id = ?").params(registration).update();
+    }
+
+    @Test
+    void webhookResultsIncludeTheS5Outcomes() {
+        for (var result : new String[] {"REJECTED", "EXPIRED", "NOT_APPLIED"}) {
+            jdbc.sql("INSERT INTO webhook_event (event_id, event_type, result) VALUES (?, 'PAYMENT_OVERDUE', ?)")
+                    .params("evt_" + UUID.randomUUID(), result).update();
+        }
+        assertThatThrownBy(() -> jdbc.sql(
+                "INSERT INTO webhook_event (event_id, event_type, result) VALUES (?, 'PAYMENT_OVERDUE', 'WHATEVER')")
+                .params("evt_" + UUID.randomUUID()).update())
+                .isInstanceOf(DataIntegrityViolationException.class);
+    }
 }

@@ -51,6 +51,11 @@ public class ConsumerRetry {
         }
     }
 
+    /** Se esta entrega já é a última: falhando, iria à DLQ. O chamador pode dar outro destino final a ela. */
+    public boolean lastAttempt(Message message) {
+        return attempts(message) >= maxRetries;
+    }
+
     private static int attempts(Message message) {
         return message.getMessageProperties().getHeader(ATTEMPT_HEADER) instanceof Number n ? n.intValue() : 0;
     }

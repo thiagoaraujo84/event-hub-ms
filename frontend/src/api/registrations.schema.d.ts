@@ -70,7 +70,8 @@ export interface paths {
          *     pendente ao consumir `registration.cancelled.v1`.
          *     WAITLISTED -> CANCELLED só sai da fila. Não gera estorno.
          *     Ordem das decisões: 401, 403 (papel), 400 (identificador não UUID), 404 (inexistente ou de outro usuário),
-         *     200 se já CANCELLED (repetição, sem efeito), 422 `cancellation-closed` se a atividade já começou.
+         *     200 se já CANCELLED (repetição, sem efeito), 409 `registration-not-cancellable` se EXPIRED ou PAYMENT_REJECTED
+         *     (estados terminais, nada muda; S5), 422 `cancellation-closed` se a atividade já começou.
          */
         post: operations["cancelRegistration"];
         delete?: never;
@@ -112,7 +113,7 @@ export interface components {
             /** Format: uuid */
             activityId: string;
             /**
-             * @description Estados do PRD §8.1. A S4 produz CONFIRMED, PENDING_PAYMENT, WAITLISTED e CANCELLED.
+             * @description Estados do PRD §8.1; a partir da S5, todos são produzidos.
              * @enum {string}
              */
             status: "WAITLISTED" | "PENDING_PAYMENT" | "CONFIRMED" | "PAYMENT_REJECTED" | "EXPIRED" | "CANCELLED";
@@ -366,6 +367,15 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+            /** @description A inscrição já está EXPIRED ou PAYMENT_REJECTED e não pode ser cancelada (type .../problems/registration-not-cancellable) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
             /** @description A atividade já começou (type .../problems/cancellation-closed) */
             422: {
                 headers: {

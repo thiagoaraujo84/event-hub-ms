@@ -124,6 +124,31 @@ class AsaasStubTest {
     }
 
     @Test
+    void anyEventTypeIsDeliveredWithANewIdTheChargeAndTheToken() throws Exception {
+        var id = json(post("/payments", paymentBody("r-7"))).path("id").asString();
+
+        assertThat(stub.deliverEvent(id, "PAYMENT_OVERDUE")).isEqualTo(200);
+        var first = deliveries.poll(5, TimeUnit.SECONDS);
+        assertThat(first.token()).isEqualTo(TOKEN);
+        assertThat(first.body().path("event").asString()).isEqualTo("PAYMENT_OVERDUE");
+        assertThat(first.body().path("id").asString()).startsWith("evt_");
+        assertThat(first.body().path("payment").path("id").asString()).isEqualTo(id);
+
+        var control = HTTP.send(HttpRequest.newBuilder(URI.create(
+                stub.rootUrl() + "/__stub/payments/" + id + "/events/PAYMENT_CREDIT_CARD_CAPTURE_REFUSED"))
+                .POST(HttpRequest.BodyPublishers.noBody()).build(), HttpResponse.BodyHandlers.ofString());
+        assertThat(control.statusCode()).isEqualTo(200);
+        assertThat(json(control).path("webhookStatus").asInt()).isEqualTo(200);
+        var second = deliveries.poll(5, TimeUnit.SECONDS);
+        assertThat(second.body().path("event").asString()).isEqualTo("PAYMENT_CREDIT_CARD_CAPTURE_REFUSED");
+        assertThat(second.body().path("id").asString()).isNotEqualTo(first.body().path("id").asString());
+        assertThat(json(get("/payments/" + id)).path("status").asString()).as("o estado da cobrança não muda")
+                .isEqualTo("PENDING");
+
+        assertThat(stub.deliverEvent("pay_unknown", "PAYMENT_OVERDUE")).isEqualTo(404);
+    }
+
+    @Test
     void stateListsTheRequestsReceived() throws Exception {
         get("/customers?externalReference=p-9");
         post("/payments", paymentBody("r-9"));

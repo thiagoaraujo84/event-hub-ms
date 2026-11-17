@@ -240,6 +240,15 @@ public abstract class IntegrationTestBase {
                 payload, correlationId);
     }
 
+    protected UUID expireRegistration(UUID registrationId, UUID participantId, UUID correlationId) {
+        var payload = new LinkedHashMap<String, Object>();
+        payload.put("registrationId", registrationId.toString());
+        payload.put("activityId", UUID.randomUUID().toString());
+        payload.put("participantId", participantId.toString());
+        return publishRegistrationEvent(UUID.randomUUID(), "registration.expired.v1", registrationId.toString(), 2,
+                payload, correlationId);
+    }
+
     protected static Instant inMinutes(int minutes) {
         return Instant.now().plus(minutes, ChronoUnit.MINUTES).truncatedTo(ChronoUnit.MILLIS);
     }
