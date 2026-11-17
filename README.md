@@ -1,4 +1,4 @@
-# event-hub-ms
+# Event Hub - Grandes encontros começam aqui!
 
 EventHub — plataforma de gerenciamento de eventos acadêmicos e profissionais, baseada em microsserviços. Projeto da disciplina Arquitetura de Software (Trabalho 2, Wave 4).
 
