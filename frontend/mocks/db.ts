@@ -1,6 +1,13 @@
-// Estado em memória do dublê do Núcleo e de Inscrições (S12 research R6, S13 research R12).
+// Estado em memória do dublê do Núcleo, de Inscrições e de Pagamentos (S12 research R6,
+// S13 research R12, S14 research R8).
 // O seed usa os mesmos ids do realm (R10), para que o organizador de seed tenha uma organização.
-import type { Activity, Event, Organization, RegistrationStatus } from "../src/api/types";
+import type {
+  Activity,
+  Event,
+  Organization,
+  PaymentStatus,
+  RegistrationStatus,
+} from "../src/api/types";
 
 export const SEED_IDS = {
   participant: "00000000-0000-4000-8000-000000000001",
@@ -21,12 +28,26 @@ export interface StoredRegistration {
   idempotencyKey: string;
 }
 
+/**
+ * Pagamento no dublê. Enquanto `status` for PENDING_CREATION, a fase de criação é derivada do relógio:
+ * 404 até `readyAt - 1000`, PENDING_CREATION até `readyAt`, depois CHARGE_CREATED com o link.
+ */
+export interface StoredPayment {
+  registrationId: string;
+  participantId: string;
+  status: PaymentStatus;
+  amount: string;
+  expiresAt: string;
+  readyAt: number;
+}
+
 interface Db {
   organizations: Organization[];
   members: { organizationId: string; userId: string }[];
   events: Event[];
   activities: Activity[];
   registrations: StoredRegistration[];
+  payments: StoredPayment[];
 }
 
 // Vazio de eventos e inscrições: os testes criam os próprios dados (S13, análise I1).
@@ -40,6 +61,7 @@ function seed(): Db {
     events: [],
     activities: [],
     registrations: [],
+    payments: [],
   };
 }
 
@@ -57,7 +79,7 @@ const at = (offsetHours: number) =>
 
 /**
  * Programação de demonstração para o `next dev` com o dublê (só mocks/browser.ts):
- * um evento publicado com atividades gratuita, lotada, com fila e paga.
+ * um evento publicado com atividades gratuita, lotada, com fila, paga e paga lotada com fila.
  */
 export function seedDemo() {
   const eventId = "20000000-0000-4000-8000-000000000001";
@@ -100,7 +122,8 @@ export function seedDemo() {
   const full = activity(2, "Palestra lotada", "0.00", 1, false);
   const queue = activity(3, "Minicurso com fila", "0.00", 1, true);
   activity(4, "Workshop pago", "25.00", 20, false);
-  for (const activityId of [full, queue])
+  const paidQueue = activity(5, "Imersão paga com fila", "40.00", 1, true);
+  for (const activityId of [full, queue, paidQueue])
     db.registrations.push({
       id: crypto.randomUUID(),
       activityId,

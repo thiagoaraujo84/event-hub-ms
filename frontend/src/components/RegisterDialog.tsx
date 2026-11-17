@@ -5,6 +5,7 @@ import { useState } from "react";
 import { UnauthorizedError } from "@/api/errors";
 import type { Registration } from "@/api/types";
 import { useApi } from "@/api/use-api";
+import { formatPrice, isFree } from "@/lib/price";
 import { isDefinitive, registrationErrorMessage } from "@/lib/registration-errors";
 
 const LABEL = { register: "Inscrever-se", waitlist: "Entrar na lista de espera" } as const;
@@ -13,22 +14,28 @@ const LABEL = { register: "Inscrever-se", waitlist: "Entrar na lista de espera" 
  * Inscrição com confirmação (FR-008). A chave de idempotência nasce ao abrir a confirmação e
  * vale para todas as tentativas do mesmo pedido (FR-009, research R3): falha de rede ou 5xx
  * mantém o diálogo aberto e a chave; sucesso ou recusa definitiva a descartam.
+ * Em atividade paga, a confirmação mostra o preço e avisa que a vaga só é confirmada após o
+ * pagamento (S14 FR-002); a chave e as recusas são as mesmas (FR-003).
  */
 export function RegisterDialog({
   activityId,
   title,
   mode,
+  price,
   onRegistered,
   onRefused,
 }: {
   activityId: string;
   title: string;
   mode: "register" | "waitlist";
+  /** Preço da atividade no formato do contrato ("25.00"); ausente ou zero é gratuita. */
+  price?: string;
   onRegistered: (registration: Registration) => void;
   /** Recusa do backend: o card mostra a mensagem e recarrega (FR-011). */
   onRefused: (message: string) => void;
 }) {
   const { registrations } = useApi();
+  const paid = price !== undefined && !isFree(price);
   const [open, setOpen] = useState(false);
   const [key, setKey] = useState<string | null>(null);
   const [inFlight, setInFlight] = useState(false);
@@ -81,9 +88,24 @@ export function RegisterDialog({
             <AlertDialog.Body>
               <p>
                 {mode === "register"
-                  ? "Sua vaga é confirmada na hora, se ainda houver vaga."
-                  : "Você entra no fim da fila e é confirmado quando uma vaga for liberada."}
+                  ? paid
+                    ? "Sua vaga é reservada na hora, se ainda houver vaga."
+                    : "Sua vaga é confirmada na hora, se ainda houver vaga."
+                  : paid
+                    ? "Você entra no fim da fila e recebe a fatura quando uma vaga for liberada."
+                    : "Você entra no fim da fila e é confirmado quando uma vaga for liberada."}
               </p>
+              {paid && price && (
+                <>
+                  <p>
+                    Valor: <strong>{formatPrice(price)}</strong>
+                  </p>
+                  <p>
+                    A vaga fica reservada até o prazo de pagamento e só é confirmada após o
+                    pagamento aprovado.
+                  </p>
+                </>
+              )}
               {error && (
                 <p className="text-sm text-danger" role="alert">
                   {error}

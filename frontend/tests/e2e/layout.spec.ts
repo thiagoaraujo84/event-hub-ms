@@ -1,7 +1,7 @@
 // T061: telas utilizáveis em 360 px (sem rolagem horizontal da página) e formulário
 // navegável por teclado.
 import { expect, test } from "@playwright/test";
-import { apiAs, login, logout, USERS } from "./support";
+import { apiAs, createProgramme, login, logout, myRegistration, USERS } from "./support";
 
 const ORG = "10000000-0000-4000-8000-000000000001";
 
@@ -63,6 +63,57 @@ test("S13, 360 px: programação, evento e Minhas inscrições sem rolagem horiz
     );
     expect(overflow, `rolagem horizontal em ${path}`).toBeLessThanOrEqual(0);
   }
+});
+
+test("S14, 360 px: inscrição aguardando pagamento (prazo e link) e confirmada com Cancelar", async ({
+  page,
+}, info) => {
+  test.skip(info.project.name !== "integrated", "Precisa de Pagamentos e do stub (stack real).");
+  test.setTimeout(120_000);
+  await login(page, USERS.organizer);
+  const paidTitle = `Workshop pago com título comprido para quebrar a linha ${Date.now()}`;
+  const freeTitle = `Oficina gratuita com título comprido para quebrar a linha ${Date.now()}`;
+  const prog = await createProgramme(page, "Layout S14", [
+    { key: "paid", title: paidTitle, price: "25.00", capacity: 5 },
+    { key: "free", title: freeTitle, price: "0.00", capacity: 5 },
+  ]);
+  await logout(page);
+
+  await login(page, USERS.participant);
+  for (const key of ["paid", "free"])
+    expect(
+      (
+        await apiAs(
+          page,
+          "POST",
+          "/registrations",
+          { activityId: prog.ids[key] },
+          {
+            "Idempotency-Key": crypto.randomUUID(),
+          },
+        )
+      ).status,
+    ).toBe(201);
+  expect((await myRegistration(page, prog.ids.paid))?.status).toBe("PENDING_PAYMENT");
+
+  await page.goto("/registrations");
+  const paid = page.getByRole("article", { name: paidTitle, exact: true });
+  await expect(paid.getByRole("link", { name: "Pagar fatura" })).toBeVisible({ timeout: 30_000 });
+  await expect(paid.getByText(/^Pagar até /)).toBeVisible();
+  await expect(
+    page.getByRole("article", { name: freeTitle, exact: true }).getByRole("button", {
+      name: "Cancelar inscrição",
+    }),
+  ).toBeVisible();
+  for (const path of ["/registrations", `/event?id=${prog.eventId}`]) {
+    if (path !== "/registrations") await page.goto(path);
+    await expect(page.getByRole("button", { name: "Cancelar inscrição" }).first()).toBeVisible();
+    const overflow = await page.evaluate(
+      () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+    );
+    expect(overflow, `rolagem horizontal em ${path}`).toBeLessThanOrEqual(0);
+  }
+  await logout(page);
 });
 
 test("formulário de evento navegável por teclado, com rótulos acessíveis", async ({ page }) => {

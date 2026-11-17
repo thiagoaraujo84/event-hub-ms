@@ -1,6 +1,6 @@
 // Dados da S13 gravados direto no estado do dublê, com datas relativas a agora
 // (janelas abertas por padrão), para os testes não envelhecerem.
-import type { Activity, Event, Registration } from "../src/api/types";
+import type { Activity, Event, PaymentStatus, Registration } from "../src/api/types";
 import { db } from "../mocks/db";
 import { SEED } from "./helpers";
 
@@ -60,8 +60,36 @@ export function addRegistration(
     // a inserida por último é a mais recente (contrato: mais recente primeiro)
     createdAt: iso(-60_000 + db.registrations.length * 1000),
     idempotencyKey: crypto.randomUUID(),
+    // reserva paga: prazo de 15 min (RN08), como no dublê
+    ...(status === "PENDING_PAYMENT" && { expiresAt: iso(15 * 60_000) }),
   };
   db.registrations.push(registration);
-  const { id, activityId, createdAt } = registration;
-  return { id, activityId, status, createdAt };
+  const { id, activityId, createdAt, expiresAt } = registration as typeof registration & {
+    expiresAt?: string;
+  };
+  return { id, activityId, status, createdAt, ...(expiresAt && { expiresAt }) };
 }
+
+/**
+ * Pagamento gravado direto no dublê (S14). `PENDING_CREATION` com `readyAt` no passado aparece como
+ * CHARGE_CREATED com o link; `ready: false` o deixa em 404 por alguns segundos.
+ */
+export function addPayment(
+  registration: Registration,
+  participantId: string,
+  status: PaymentStatus = "PENDING_CREATION",
+  { ready = true, amount = "25.00" }: { ready?: boolean; amount?: string } = {},
+) {
+  db.payments.push({
+    registrationId: registration.id,
+    participantId,
+    status,
+    amount,
+    expiresAt: registration.expiresAt ?? iso(15 * 60_000),
+    readyAt: ready ? Date.now() - 1 : Date.now() + 10_000,
+  });
+}
+
+/** Link da fatura que o dublê devolve para a inscrição. */
+export const invoiceUrlOf = (registrationId: string) =>
+  `https://sandbox.asaas.com/i/mock-${registrationId}`;

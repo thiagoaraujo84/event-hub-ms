@@ -76,8 +76,37 @@ describe("participationView", () => {
     },
   );
 
-  it("paid: atividade paga não tem ação na S13 (FR-012)", () => {
-    expect(view(activity({ price: "25.00" }))).toEqual({ kind: "paid" });
+  describe("atividade paga segue a mesma árvore da gratuita (S14 research R2, FR-001)", () => {
+    const paid = (o: Partial<Activity> = {}) => activity({ price: "25.00", ...o });
+
+    it("com vaga: register, com paid", () => {
+      expect(view(paid(), ready({ reserved: 4 }))).toEqual({
+        kind: "register",
+        action: "register",
+        paid: true,
+      });
+    });
+
+    it("lotada com fila: waitlist, com paid", () => {
+      expect(view(paid({ waitlistEnabled: true }), ready({ reserved: 5 }))).toEqual({
+        kind: "waitlist",
+        action: "waitlist",
+        paid: true,
+      });
+    });
+
+    it("lotada sem fila: full", () => {
+      expect(view(paid(), ready({ reserved: 5 }))).toEqual({ kind: "full" });
+    });
+
+    it("fora da janela: notOpen e closed", () => {
+      expect(view(paid(), ready({ registrationOpensAt: at(2) })).kind).toBe("notOpen");
+      expect(view(paid(), ready({ registrationClosesAt: at(-1) })).kind).toBe("closed");
+    });
+
+    it("sem o papel PARTICIPANT: sem ação", () => {
+      expect(view(paid(), ready(), undefined, false)).toEqual({ kind: "register", paid: true });
+    });
   });
 
   it("pending: disponibilidade ainda não replicada (404)", () => {
@@ -106,6 +135,7 @@ describe("participationView", () => {
     expect(view(activity(), ready({ reserved: 4 }))).toEqual({
       kind: "register",
       action: "register",
+      paid: false,
     });
   });
 
@@ -113,6 +143,7 @@ describe("participationView", () => {
     expect(view(activity({ waitlistEnabled: true }), ready({ reserved: 5 }))).toEqual({
       kind: "waitlist",
       action: "waitlist",
+      paid: false,
     });
   });
 
@@ -121,10 +152,10 @@ describe("participationView", () => {
   });
 
   it("sem o papel PARTICIPANT: mesma situação, sem ação", () => {
-    expect(view(activity(), ready(), undefined, false)).toEqual({ kind: "register" });
+    expect(view(activity(), ready(), undefined, false)).toEqual({ kind: "register", paid: false });
     expect(
       view(activity({ waitlistEnabled: true }), ready({ reserved: 5 }), undefined, false),
-    ).toEqual({ kind: "waitlist" });
+    ).toEqual({ kind: "waitlist", paid: false });
   });
 });
 

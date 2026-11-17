@@ -1,12 +1,21 @@
-import { screen, within } from "@testing-library/react";
+import { act, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { EventActivities } from "@/components/EventActivities";
 import { db } from "../../mocks/db";
+import { approvePayment } from "../../mocks/handlers";
 import { server } from "../../mocks/node";
 import { renderWithAuth } from "../auth";
-import { addActivity, addEvent, addRegistration, hours, iso } from "../fixtures";
+import {
+  addActivity,
+  addEvent,
+  addPayment,
+  addRegistration,
+  hours,
+  invoiceUrlOf,
+  iso,
+} from "../fixtures";
 import { organizerToken, participantToken, SEED } from "../helpers";
 
 const card = (title: string) => screen.findByRole("article", { name: title });
@@ -25,8 +34,8 @@ describe("EventActivities — consulta (US1)", () => {
     expect(oficina.getByText(/Inscrições de .+ até .+/)).toBeInTheDocument();
     const workshop = within(await card("Workshop"));
     expect(workshop.getByText("R$ 25,00")).toBeInTheDocument();
-    expect(await workshop.findByText("Inscrição paga em breve pela interface")).toBeInTheDocument();
-    expect(workshop.queryByRole("button", { name: "Inscrever-se" })).not.toBeInTheDocument();
+    // S14: atividade paga oferece a inscrição como a gratuita (research R2)
+    expect(await workshop.findByRole("button", { name: "Inscrever-se" })).toBeInTheDocument();
   });
 
   it("lotada sem lista de espera aparece como Lotada, sem ação", async () => {
@@ -209,5 +218,117 @@ describe("EventActivities — lista de espera (US3)", () => {
     db.registrations.find((r) => r.participantId === SEED.participant)!.status = "CONFIRMED";
     renderWithAuth(<EventActivities eventId={event.eventId} />, { token: participantToken() });
     expect(await within(await card("Minicurso")).findByText("Confirmada")).toBeInTheDocument();
+  });
+});
+
+describe("EventActivities — inscrição paga (S14 US1)", () => {
+  afterEach(() => vi.useRealTimers());
+
+  it("inscreve-se, vê Aguardando pagamento, Gerando cobrança e depois o link, sem recarregar", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    const event = addEvent();
+    addActivity(event, { title: "Workshop", price: "25.00", capacity: 5 });
+    renderWithAuth(<EventActivities eventId={event.eventId} />, { token: participantToken() });
+
+    const workshop = within(await card("Workshop"));
+    await user.click(await workshop.findByRole("button", { name: "Inscrever-se" }));
+    await user.click(await screen.findByRole("button", { name: "Confirmar inscrição" }));
+
+    expect(await workshop.findByText("Aguardando pagamento")).toBeInTheDocument();
+    expect(await workshop.findByText("Gerando cobrança…")).toBeInTheDocument();
+    expect(workshop.getByText(/^Pagar até /)).toBeInTheDocument();
+    expect(await workshop.findByText("4 de 5 vagas livres")).toBeInTheDocument();
+
+    await act(() => vi.advanceTimersByTimeAsync(3_500));
+    const reg = db.registrations.find((r) => r.participantId === SEED.participant)!;
+    expect(await workshop.findByRole("link", { name: "Pagar fatura" })).toHaveAttribute(
+      "href",
+      invoiceUrlOf(reg.id),
+    );
+  });
+});
+
+describe("EventActivities — confirmação pelo resultado (S14 US2)", () => {
+  afterEach(() => vi.useRealTimers());
+  const tick = (ms = 3_100) => act(() => vi.advanceTimersByTimeAsync(ms));
+
+  it("aprovação vira Confirmada e Ver fatura sem recarregar", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const event = addEvent();
+    const paid = addActivity(event, { title: "Workshop", price: "25.00" });
+    const reg = addRegistration(paid, SEED.participant, "PENDING_PAYMENT");
+    addPayment(reg, SEED.participant);
+    renderWithAuth(<EventActivities eventId={event.eventId} />, { token: participantToken() });
+    const workshop = within(await card("Workshop"));
+    await workshop.findByRole("link", { name: "Pagar fatura" });
+    approvePayment(reg.id);
+    await tick();
+    expect(await workshop.findByText("Confirmada")).toBeInTheDocument();
+    expect(await workshop.findByRole("link", { name: "Ver fatura" })).toBeInTheDocument();
+  });
+
+  it("expiração libera a vaga: a disponibilidade é recarregada e a atividade volta a oferecer a inscrição", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const event = addEvent();
+    const paid = addActivity(event, { title: "Workshop", price: "25.00", capacity: 5 });
+    const reg = addRegistration(paid, SEED.participant, "PENDING_PAYMENT");
+    addPayment(reg, SEED.participant);
+    renderWithAuth(<EventActivities eventId={event.eventId} />, { token: participantToken() });
+    const workshop = within(await card("Workshop"));
+    expect(await workshop.findByText("4 de 5 vagas livres")).toBeInTheDocument();
+    db.registrations.find((r) => r.id === reg.id)!.status = "EXPIRED";
+    await tick();
+    expect(await workshop.findByText("5 de 5 vagas livres")).toBeInTheDocument();
+    expect(workshop.queryByRole("link", { name: "Pagar fatura" })).not.toBeInTheDocument();
+    expect(await workshop.findByRole("button", { name: "Inscrever-se" })).toBeInTheDocument();
+  });
+
+  it("promoção da fila aparece sem recarregar (WAITLISTED também é consultada)", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const event = addEvent();
+    const queue = addActivity(event, { title: "Oficina", capacity: 1, waitlistEnabled: true });
+    const reg = addRegistration(queue, SEED.participant, "WAITLISTED");
+    renderWithAuth(<EventActivities eventId={event.eventId} />, { token: participantToken() });
+    const oficina = within(await card("Oficina"));
+    expect(await oficina.findByText("Na lista de espera")).toBeInTheDocument();
+    db.registrations.find((r) => r.id === reg.id)!.status = "CONFIRMED";
+    await tick();
+    expect(await oficina.findByText("Confirmada")).toBeInTheDocument();
+  });
+});
+
+describe("EventActivities — cancelamento (S14 US3, FR-013, FR-015)", () => {
+  it("cancelar libera a vaga e a atividade volta a oferecer Inscrever-se", async () => {
+    const event = addEvent();
+    const activity = addActivity(event, { title: "Oficina", capacity: 1 });
+    addRegistration(activity, SEED.participant, "CONFIRMED");
+    renderWithAuth(<EventActivities eventId={event.eventId} />, { token: participantToken() });
+    const oficina = within(await card("Oficina"));
+    expect(await oficina.findByText("0 de 1 vagas livres")).toBeInTheDocument();
+    await userEvent.click(await oficina.findByRole("button", { name: "Cancelar inscrição" }));
+    const dialog = await screen.findByRole("alertdialog", { name: /Oficina/ });
+    expect(dialog).toHaveTextContent("Sua vaga será liberada.");
+    await userEvent.click(screen.getByRole("button", { name: "Confirmar cancelamento" }));
+    expect(await oficina.findByText("1 de 1 vagas livres")).toBeInTheDocument();
+    expect(await oficina.findByRole("button", { name: "Inscrever-se" })).toBeInTheDocument();
+    expect(oficina.queryByRole("button", { name: "Cancelar inscrição" })).not.toBeInTheDocument();
+  });
+
+  it("sair da fila: Você sairá da lista de espera, e a atividade volta a oferecer a fila", async () => {
+    const event = addEvent();
+    const queue = addActivity(event, { title: "Com fila", capacity: 1, waitlistEnabled: true });
+    addRegistration(queue, SEED.participant2, "CONFIRMED");
+    addRegistration(queue, SEED.participant, "WAITLISTED");
+    renderWithAuth(<EventActivities eventId={event.eventId} />, { token: participantToken() });
+    const item = within(await card("Com fila"));
+    await userEvent.click(await item.findByRole("button", { name: "Cancelar inscrição" }));
+    expect(await screen.findByRole("alertdialog", { name: /Com fila/ })).toHaveTextContent(
+      "Você sairá da lista de espera.",
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Confirmar cancelamento" }));
+    expect(
+      await item.findByRole("button", { name: "Entrar na lista de espera" }),
+    ).toBeInTheDocument();
   });
 });

@@ -6,15 +6,17 @@ import { currentLocation } from "@/auth/oidc-config";
 import { createApiFetch, type ApiFetch } from "./api-fetch";
 import { createCoreApi, type CoreApi } from "./core";
 import { createRegistrationsApi, type RegistrationsApi } from "./registrations";
+import { createPaymentsApi, type PaymentsApi } from "./payments";
 import { UnauthorizedError } from "./errors";
 import { createReportsApi, type ReportsApi } from "./reports";
 
 type AuthRef = { readonly current: AuthContextProps };
 
-/** Clientes do Núcleo, de Inscrições e de Relatórios sobre a mesma sessão (S13 research R2). */
+/** Clientes do Núcleo, de Inscrições, de Pagamentos e de Relatórios sobre a mesma sessão (S13 R2, S14 R1). */
 export interface SessionApi {
   core: CoreApi;
   registrations: RegistrationsApi;
+  payments: PaymentsApi;
   reports: ReportsApi;
 }
 
@@ -47,6 +49,7 @@ function createSessionApi(authRef: AuthRef): SessionApi {
   return {
     core: createCoreApi(withLogin),
     registrations: createRegistrationsApi(withLogin),
+    payments: createPaymentsApi(withLogin),
     reports: createReportsApi(withLogin),
   };
 }

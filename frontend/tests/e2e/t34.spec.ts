@@ -134,10 +134,10 @@ test("T34: participante consulta, inscreve-se em gratuita e vê Confirmada; lota
   await expect(B.getByText("0 de 1 vagas livres")).toBeVisible();
   await expect(B.getByRole("button")).toHaveCount(0);
 
-  // D: paga -> preço, sem ação (FR-012)
+  // D: paga -> preço e, desde a S14, a ação de inscrição (sem clicar; o fluxo pago é o T35)
   const D = card(page, p.D.title);
   await expect(D.getByText(/R\$\s25,00/)).toBeVisible();
-  await expect(D.getByRole("button")).toHaveCount(0);
+  await expect(D.getByRole("button", { name: "Inscrever-se" })).toBeVisible();
 
   // C: lotada com lista de espera -> entra na fila (US3)
   const C = card(page, p.C.title);

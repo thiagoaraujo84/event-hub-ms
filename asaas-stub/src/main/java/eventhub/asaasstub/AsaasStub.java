@@ -29,6 +29,9 @@ import tools.jackson.databind.node.ObjectNode;
  * controles para os testes e o smoke na raiz (`/__stub/...`). Não é contrato público: segue a documentação do Asaas
  * (`{ data: [...] }` nas listas, chave no cabeçalho `access_token`, webhook com `asaas-access-token`). Não registra
  * corpo de pedido em log nenhum.
+ *
+ * <p>A página de fatura (`GET /i/{id}`, S14 research R6) é o equivalente local do link público de fatura do Asaas:
+ * mostra valor, vencimento e o botão "Pagar". É infraestrutura de teste, não contrato.
  */
 public final class AsaasStub {
 
@@ -45,6 +48,8 @@ public final class AsaasStub {
     private final String apiKey;
     private volatile String webhookUrl;
     private final String webhookToken;
+    /** Base do `invoiceUrl` vista pelo navegador (`STUB_PUBLIC_URL`); nula usa {@link #rootUrl()}. */
+    private final String publicUrl;
     private final HttpClient http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build();
 
     private final Map<String, ObjectNode> customers = new LinkedHashMap<>();
@@ -55,17 +60,24 @@ public final class AsaasStub {
     private final List<String> requests = new ArrayList<>();
     private final List<Fault> faults = new ArrayList<>();
 
-    private AsaasStub(HttpServer server, String apiKey, String webhookUrl, String webhookToken) {
+    private AsaasStub(HttpServer server, String apiKey, String webhookUrl, String webhookToken, String publicUrl) {
         this.server = server;
         this.apiKey = apiKey;
         this.webhookUrl = webhookUrl;
         this.webhookToken = webhookToken;
+        this.publicUrl = publicUrl == null || publicUrl.isBlank() ? null : publicUrl.replaceAll("/+$", "");
     }
 
     /** Porta 0 escolhe uma livre. */
     public static AsaasStub start(int port, String apiKey, String webhookUrl, String webhookToken) throws IOException {
+        return start(port, apiKey, webhookUrl, webhookToken, null);
+    }
+
+    /** Com `publicUrl`, o `invoiceUrl` usa esse endereço (o que o navegador alcança) em vez de {@link #rootUrl()}. */
+    public static AsaasStub start(int port, String apiKey, String webhookUrl, String webhookToken, String publicUrl)
+            throws IOException {
         var server = HttpServer.create(new InetSocketAddress(port), 0);
-        var stub = new AsaasStub(server, apiKey, webhookUrl, webhookToken);
+        var stub = new AsaasStub(server, apiKey, webhookUrl, webhookToken, publicUrl);
         server.createContext("/", stub::handle);
         server.setExecutor(Executors.newVirtualThreadPerTaskExecutor());
         server.start();
@@ -210,6 +222,10 @@ public final class AsaasStub {
                 control(exchange, method, path);
                 return;
             }
+            if (path.startsWith("/i/")) {
+                invoice(exchange, method, path);
+                return;
+            }
             if (!path.startsWith("/v3/")) {
                 send(exchange, 404, error("not_found"));
                 return;
@@ -275,7 +291,7 @@ public final class AsaasStub {
             var id = newId("pay_");
             var charge = new Charge(id, request.path("customer").asString(), request.path("externalReference").asString(),
                     request.path("billingType").asString(), request.path("dueDate").asString(),
-                    rootUrl() + "/i/" + id);
+                    (publicUrl != null ? publicUrl : rootUrl()) + "/i/" + id);
             charges.put(id, charge);
             chargeStatus.put(id, "PENDING");
             chargeValue.put(id, request.path("value").decimalValue());
@@ -324,6 +340,104 @@ public final class AsaasStub {
             return;
         }
         send(exchange, 404, error("not_found"));
+    }
+
+    // ---- página de fatura (S14 research R6, FR-021a) ----
+
+    private void invoice(HttpExchange exchange, String method, String path) throws IOException {
+        var id = path.substring("/i/".length());
+        if (method.equals("GET") && !id.contains("/")) {
+            Charge charge;
+            String status;
+            BigDecimal value;
+            synchronized (this) {
+                charge = charges.get(id);
+                if (charge == null || deleted.getOrDefault(id, false)) {
+                    sendHtml(exchange, 404, page("Fatura inexistente", "<p>Fatura inexistente.</p>"));
+                    return;
+                }
+                status = chargeStatus.get(id);
+                value = chargeValue.get(id);
+            }
+            var paid = "CONFIRMED".equals(status) || "RECEIVED".equals(status);
+            var body = new StringBuilder()
+                    .append("<p>Valor: <strong>").append(html(brl(value))).append("</strong></p>")
+                    .append("<p>Vencimento: ").append(html(charge.dueDate())).append("</p>");
+            if (paid) {
+                body.append("<p><strong>Fatura paga</strong></p>");
+            } else {
+                body.append("<form method=\"post\" action=\"/i/").append(html(id)).append("/pay\">")
+                        .append("<button type=\"submit\" style=\"padding:8px 16px\">Pagar</button></form>");
+            }
+            sendHtml(exchange, 200, page("Fatura " + id, body.toString()));
+            return;
+        }
+        if (method.equals("POST") && id.endsWith("/pay") && id.indexOf('/') == id.length() - "/pay".length()) {
+            id = id.substring(0, id.length() - "/pay".length());
+            boolean alreadyPaid;
+            synchronized (this) {
+                var charge = charges.get(id);
+                if (charge == null || deleted.getOrDefault(id, false)) {
+                    sendHtml(exchange, 404, page("Fatura inexistente", "<p>Fatura inexistente.</p>"));
+                    return;
+                }
+                var status = chargeStatus.get(id);
+                alreadyPaid = "CONFIRMED".equals(status) || "RECEIVED".equals(status);
+            }
+            // o mesmo efeito de /__stub/payments/{id}/pay; um segundo envio do formulário não repete o aviso
+            if (!alreadyPaid) {
+                try {
+                    pay(id);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    return;
+                }
+            }
+            exchange.getResponseHeaders().set("Location", "/i/" + id);
+            exchange.sendResponseHeaders(303, -1);
+            return;
+        }
+        sendHtml(exchange, 404, page("Fatura inexistente", "<p>Fatura inexistente.</p>"));
+    }
+
+    private static String page(String title, String body) {
+        return "<!doctype html><html lang=\"pt-BR\"><head><meta charset=\"utf-8\">"
+                + "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">"
+                + "<title>" + html(title) + "</title></head>"
+                + "<body style=\"font-family:sans-serif;max-width:480px;margin:32px auto;padding:0 16px\">"
+                + "<p style=\"color:#666\">Stub do Asaas (ambiente local)</p>"
+                + "<h1>" + html(title) + "</h1>" + body + "</body></html>";
+    }
+
+    /** "50.00" -> "R$ 50,00" (sem separador de milhar: o stub só exibe). */
+    private static String brl(BigDecimal value) {
+        return value == null ? "" : "R$ " + value.setScale(2, java.math.RoundingMode.HALF_UP).toPlainString()
+                .replace('.', ',');
+    }
+
+    private static String html(String text) {
+        if (text == null) {
+            return "";
+        }
+        var out = new StringBuilder(text.length());
+        for (var c : text.toCharArray()) {
+            switch (c) {
+                case '<' -> out.append("&lt;");
+                case '>' -> out.append("&gt;");
+                case '&' -> out.append("&amp;");
+                case '"' -> out.append("&quot;");
+                case '\'' -> out.append("&#39;");
+                default -> out.append(c);
+            }
+        }
+        return out.toString();
+    }
+
+    private static void sendHtml(HttpExchange exchange, int status, String html) throws IOException {
+        var bytes = html.getBytes(StandardCharsets.UTF_8);
+        exchange.getResponseHeaders().set("Content-Type", "text/html; charset=utf-8");
+        exchange.sendResponseHeaders(status, bytes.length);
+        exchange.getResponseBody().write(bytes);
     }
 
     private synchronized Fault takeFault(String route) {
