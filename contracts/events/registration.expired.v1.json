@@ -1,0 +1,63 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://eventhub.local/contracts/events/registration.expired.v1.json",
+  "title": "registration.expired.v1",
+  "description": "Inscrição PENDING_PAYMENT expirada pelo job de Inscrições (S5): expiresAt vencido sem resultado de pagamento; a vaga foi liberada na mesma transação. aggregateId = registrationId; correlationId é o da inscrição (pedido original ou causa da promoção). Consumido por Pagamentos (cancela o pagamento e remove a cobrança, como em registration.cancelled.v1), Notificações e Relatórios. Envelope do ADR-008; consumidores ignoram campos desconhecidos.",
+  "type": "object",
+  "required": [
+    "messageId",
+    "type",
+    "occurredAt",
+    "correlationId",
+    "aggregateId",
+    "aggregateVersion",
+    "payload"
+  ],
+  "properties": {
+    "messageId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "type": {
+      "const": "registration.expired.v1"
+    },
+    "occurredAt": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "correlationId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "aggregateId": {
+      "type": "string",
+      "minLength": 1
+    },
+    "aggregateVersion": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "payload": {
+      "type": "object",
+      "required": [
+        "registrationId",
+        "activityId",
+        "participantId"
+      ],
+      "properties": {
+        "registrationId": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "activityId": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "participantId": {
+          "type": "string",
+          "format": "uuid"
+        }
+      }
+    }
+  }
+}

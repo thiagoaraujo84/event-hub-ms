@@ -74,6 +74,7 @@ class PaidRegistrationCreateIT extends IntegrationTestBase {
         assertThat(request.get("correlationId").asString()).isEqualTo(correlation);
     }
 
+    /** T22, RN08: o prazo da reserva nunca passa do encerramento da janela. */
     @Test
     void aWindowClosingBeforeTheTtlCapsTheDeadline() {
         var now = now();
@@ -121,5 +122,23 @@ class PaidRegistrationCreateIT extends IntegrationTestBase {
         assertThat(again.status()).isEqualTo(409);
         assertThat(again.json().get("type").asString()).endsWith("/already-registered");
         assertThat(reserved(activity)).isEqualTo(1);
+    }
+
+    /** T22, RN08: a partir do encerramento da janela, a inscrição paga é recusada sem reservar nem pedir cobrança. */
+    @Test
+    void aPaidRegistrationAtOrAfterTheWindowCloseIs422() {
+        var now = now();
+        var closesAt = now.plus(5, ChronoUnit.MINUTES);
+        var activity = paidActivity(10, now, closesAt, false);
+
+        for (var at : new Instant[] {closesAt, closesAt.plusSeconds(1)}) {
+            clock.set(at);
+            var res = register(token("participant"), activity);
+
+            assertThat(res.status()).isEqualTo(422);
+            assertThat(res.json().get("type").asString()).endsWith("/registration-closed");
+        }
+        assertThat(reserved(activity)).isZero();
+        assertThat(outboxEnvelopes("payment.requested.v1")).isEmpty();
     }
 }

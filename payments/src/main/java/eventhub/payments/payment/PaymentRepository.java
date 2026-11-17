@@ -16,18 +16,19 @@ public class PaymentRepository {
 
     public record Payment(UUID id, UUID registrationId, UUID participantId, BigDecimal amount, Instant expiresAt,
                           PaymentStatus status, String asaasPaymentId, String invoiceUrl, long version,
-                          UUID correlationId) {
+                          UUID correlationId, String failureReason, Instant chargeRemovedAt) {
     }
 
     private static final String COLUMNS = """
             id, registration_id, participant_id, amount, expires_at, status, asaas_payment_id, invoice_url, version,
-            correlation_id""";
+            correlation_id, failure_reason, charge_removed_at""";
 
     private static final RowMapper<Payment> MAPPER = (rs, n) -> new Payment(rs.getObject("id", UUID.class),
             rs.getObject("registration_id", UUID.class), rs.getObject("participant_id", UUID.class),
             rs.getBigDecimal("amount"), instant(rs.getObject("expires_at", OffsetDateTime.class)),
             PaymentStatus.valueOf(rs.getString("status")), rs.getString("asaas_payment_id"),
-            rs.getString("invoice_url"), rs.getLong("version"), rs.getObject("correlation_id", UUID.class));
+            rs.getString("invoice_url"), rs.getLong("version"), rs.getObject("correlation_id", UUID.class),
+            rs.getString("failure_reason"), instant(rs.getObject("charge_removed_at", OffsetDateTime.class)));
 
     private final JdbcClient jdbc;
 
@@ -84,9 +85,25 @@ public class PaymentRepository {
                 .param("p", asaasPaymentId).param("u", invoiceUrl).param("id", id).update();
     }
 
-    void markCancelled(UUID id) {
-        jdbc.sql("UPDATE payment SET status = 'CANCELLED', version = version + 1, updated_at = now() WHERE id = :id")
-                .param("id", id).update();
+    /** `chargeRemoved`: a cobrança foi removida no provedor agora (a consulta deixa de mostrar o link). */
+    void markCancelled(UUID id, boolean chargeRemoved) {
+        jdbc.sql("""
+                UPDATE payment SET status = 'CANCELLED', version = version + 1, updated_at = now(),
+                    charge_removed_at = CASE WHEN :removed THEN now() ELSE charge_removed_at END
+                WHERE id = :id
+                """)
+                .param("removed", chargeRemoved).param("id", id).update();
+    }
+
+    /** REJECTED, EXPIRED ou FAILED com o motivo (data-model); devolve a nova versão. */
+    public long markRejected(UUID id, PaymentStatus status, String reason, boolean chargeRemoved) {
+        return jdbc.sql("""
+                UPDATE payment SET status = :status, failure_reason = :reason, version = version + 1, updated_at = now(),
+                    charge_removed_at = CASE WHEN :removed THEN now() ELSE charge_removed_at END
+                WHERE id = :id RETURNING version
+                """)
+                .param("status", status.name()).param("reason", reason).param("removed", chargeRemoved)
+                .param("id", id).query(Long.class).single();
     }
 
     /** Devolve a nova versão. */

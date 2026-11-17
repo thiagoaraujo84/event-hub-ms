@@ -1,9 +1,9 @@
 openapi: 3.1.0
 info:
   title: EventHub Inscrições — inscrição gratuita e paga, cancelamento e lista de espera
-  version: 0.3.0
+  version: 0.4.0
   description: |
-    Contrato HTTP de Inscrições (S2, S3 e S4): solicitar, consultar e cancelar inscrição em atividade gratuita ou paga, entrar na lista de espera e consultar a disponibilidade.
+    Contrato HTTP de Inscrições (S2, S3, S4 e S5): solicitar, consultar e cancelar inscrição em atividade gratuita ou paga, entrar na lista de espera e consultar a disponibilidade.
     Todas as rotas passam por Nginx -> Gateway (`/api/`) e exigem JWT do Keycloak (ADR-004).
     Inscrições valida o token de novo e nunca confia em cabeçalhos de identidade; o participante é o `sub` do token.
     A disponibilidade vem da réplica local da atividade e pode atrasar em relação ao Núcleo logo após uma alteração, no máximo 30 segundos em operação normal (RF04).
@@ -106,7 +106,8 @@ paths:
         pendente ao consumir `registration.cancelled.v1`.
         WAITLISTED -> CANCELLED só sai da fila. Não gera estorno.
         Ordem das decisões: 401, 403 (papel), 400 (identificador não UUID), 404 (inexistente ou de outro usuário),
-        200 se já CANCELLED (repetição, sem efeito), 422 `cancellation-closed` se a atividade já começou.
+        200 se já CANCELLED (repetição, sem efeito), 409 `registration-not-cancellable` se EXPIRED ou PAYMENT_REJECTED
+        (estados terminais, nada muda; S5), 422 `cancellation-closed` se a atividade já começou.
       responses:
         '200':
           description: A inscrição, em CANCELLED (também na repetição do cancelamento)
@@ -117,6 +118,11 @@ paths:
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
+        '409':
+          description: A inscrição já está EXPIRED ou PAYMENT_REJECTED e não pode ser cancelada (type .../problems/registration-not-cancellable)
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
         '422':
           description: A atividade já começou (type .../problems/cancellation-closed)
           content:
@@ -217,7 +223,7 @@ components:
         activityId: { type: string, format: uuid }
         status:
           type: string
-          description: Estados do PRD §8.1. A S4 produz CONFIRMED, PENDING_PAYMENT, WAITLISTED e CANCELLED.
+          description: Estados do PRD §8.1; a partir da S5, todos são produzidos.
           enum: [WAITLISTED, PENDING_PAYMENT, CONFIRMED, PAYMENT_REJECTED, EXPIRED, CANCELLED]
         createdAt: { type: string, format: date-time }
         expiresAt:

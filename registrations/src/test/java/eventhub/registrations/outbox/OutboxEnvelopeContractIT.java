@@ -29,6 +29,9 @@ class OutboxEnvelopeContractIT extends IntegrationTestBase {
     @Autowired
     OutboxPublisher publisher;
 
+    @Autowired
+    eventhub.registrations.registration.ExpirationJob expirationJob;
+
     private final String queue = "it." + UUID.randomUUID();
 
     @BeforeEach
@@ -97,6 +100,24 @@ class OutboxEnvelopeContractIT extends IntegrationTestBase {
                 .containsExactlyInAnyOrder("registrationId", "activityId", "participantId", "reason");
         assertThat(cancelled.get("aggregateId").asString()).isEqualTo(id);
         assertThat(cancelled.get("aggregateVersion").asLong()).isEqualTo(3L);
+    }
+
+    @Test
+    void theExpiryEventHasTheEnvelopeTheSchemaAndOnlyIdentifiers() {
+        var activity = replicateActivity(10, "50.00");
+        var id = call("POST", "/api/registrations", token("participant"), "{\"activityId\":\"" + activity + "\"}",
+                "Idempotency-Key", "k-contract").json().get("id").asString();
+        clock.set(java.time.Instant.now().plus(16, java.time.temporal.ChronoUnit.MINUTES));
+        expirationJob.expireDue();
+
+        publisher.publishPending();
+
+        receiveAndCheck("registration.created.v1");
+        receiveAndCheck("payment.requested.v1");
+        var expired = receiveAndCheck("registration.expired.v1");
+        assertThat(keys(expired.get("payload"))).containsExactlyInAnyOrder("registrationId", "activityId", "participantId");
+        assertThat(expired.get("aggregateId").asString()).isEqualTo(id);
+        assertThat(expired.get("aggregateVersion").asLong()).isEqualTo(2L);
     }
 
     @Test

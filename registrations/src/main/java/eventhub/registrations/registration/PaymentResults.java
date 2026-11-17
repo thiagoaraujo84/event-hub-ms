@@ -14,11 +14,14 @@ import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 import eventhub.common.outbox.OutboxWriter;
+import eventhub.registrations.waitlist.WaitlistPromotion;
 
 /**
- * Resultado da Saga de pagamento (ADR-005, FR-006 a FR-008): `payment.approved.v1` confirma a inscrição PENDING_PAYMENT
- * dentro do prazo, sem mudar a ocupação. Bloqueia só a linha da inscrição (não mexe em vagas); o cancelamento bloqueia a
- * atividade e depois a inscrição, então não há ciclo, e quem bloqueia a inscrição primeiro vence (R5).
+ * Resultado da Saga de pagamento (ADR-005, FR-006 a FR-008; FR-005 e FR-006 da S5). `payment.approved.v1` confirma a
+ * inscrição PENDING_PAYMENT dentro do prazo, sem mudar a ocupação, e bloqueia só a linha da inscrição.
+ * `payment.rejected.v1` leva PENDING_PAYMENT a PAYMENT_REJECTED, liberando a vaga e promovendo a fila, e por isso bloqueia
+ * a atividade e depois a inscrição, como o cancelamento e a expiração. Não há ciclo: quem bloqueia a inscrição primeiro
+ * vence e os demais encontram outro estado (R5).
  */
 @Component
 public class PaymentResults {
@@ -32,11 +35,37 @@ public class PaymentResults {
     private final JdbcClient jdbc;
     private final OutboxWriter outbox;
     private final Clock clock;
+    private final RegistrationRepository repository;
+    private final WaitlistPromotion promotion;
 
-    PaymentResults(JdbcClient jdbc, OutboxWriter outbox, Clock clock) {
+    PaymentResults(JdbcClient jdbc, OutboxWriter outbox, Clock clock, RegistrationRepository repository,
+                   WaitlistPromotion promotion) {
         this.jdbc = jdbc;
         this.outbox = outbox;
         this.clock = clock;
+        this.repository = repository;
+        this.promotion = promotion;
+    }
+
+    /**
+     * Recusa, vencimento ou falha do pagamento, com qualquer motivo e mesmo depois do prazo. Sem evento de inscrição
+     * (PRD §9); a versão cresce mesmo assim. Inscrição desconhecida sobe exceção, para o retry e a DLQ.
+     */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void reject(UUID registrationId, UUID paymentId) {
+        var activityId = repository.activityOf(registrationId)
+                .orElseThrow(() -> new IllegalStateException("payment.rejected.v1 de inscrição desconhecida"));
+        repository.lockActivity(activityId);
+        var current = repository.lockForSettling(registrationId);
+        if (current.status() != RegistrationStatus.PENDING_PAYMENT) {
+            log.info("payment_rejected_ignored: recusa sem efeito registrationId={} paymentId={} status={}",
+                    registrationId, paymentId, current.status());
+            return;
+        }
+        repository.markStatus(registrationId, RegistrationStatus.PAYMENT_REJECTED);
+        repository.releaseSeat(activityId);
+        log.info("Inscrição com pagamento recusado: vaga liberada activityId={} paymentId={}", activityId, paymentId);
+        promotion.promote(activityId);
     }
 
     @Transactional(propagation = Propagation.MANDATORY)

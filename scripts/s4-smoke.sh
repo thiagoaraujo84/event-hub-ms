@@ -2,6 +2,8 @@
 # T03/T04/T05/T26/T11/T12: executa o roteiro do quickstart da S4 (passos 3 e 4) contra o Compose já no ar, com o stub do
 # Asaas, e depois as regressões da S2 e da S3.
 set -euo pipefail
+# grep -q em pipeline sai no primeiro acerto e o pipefail transforma o SIGPIPE de quem escreve em falha: use grep >/dev/null
+
 cd "$(dirname "$0")/.."
 set -a; source "${ENV_FILE:-.env}"; set +a
 
@@ -195,7 +197,7 @@ check "sem token e cabeçalho forjado" 401 "$(code "$PAY/api/registrations/$R1/p
 echo "13) correlação e dados pessoais (quickstart, passo 4)"
 logs=$(docker compose logs --no-color gateway registrations payments 2>/dev/null)
 for svc in gateway registrations payments; do
-  check "correlationId nos logs de $svc" yes "$(grep -F "$CORR" <<<"$logs" | grep -q "\"service\":\"$svc\"" && echo yes || echo no)"
+  check "correlationId nos logs de $svc" yes "$(grep -F "$CORR" <<<"$logs" | grep "\"service\":\"$svc\"" >/dev/null && echo yes || echo no)"
 done
 check "mesmo correlationId em payment.requested, approved e confirmed" "$CORR $CORR $CORR" \
   "$(echo $(messages registrations "$R1" | jq -r '[.[]|select(.type=="payment.requested.v1")][0].correlationId') \
@@ -204,9 +206,9 @@ check "mesmo correlationId em payment.requested, approved e confirmed" "$CORR $C
 dump=$(docker compose exec -T postgres pg_dump -U postgres payments 2>/dev/null)
 check "banco de Pagamentos sem dado pessoal" nenhum "$(grep -Eiq '52998224725|Rua A|Paulista|Smoke|@eventhub' <<<"$dump" && echo achou || echo nenhum)"
 check "logs sem CPF nem endereço" nenhum \
-  "$(docker compose logs --no-color 2>/dev/null | grep -Eiq '52998224725|Rua A|Avenida Paulista' && echo achou || echo nenhum)"
+  "$(docker compose logs --no-color 2>/dev/null | grep -Ei '52998224725|Rua A|Avenida Paulista' >/dev/null && echo achou || echo nenhum)"
 check "mensagens sem dado pessoal" nenhum "$( (messages registrations "$R1"; messages payments "$R1") \
-  | grep -Eiq '52998224725|Rua A|Paulista|@eventhub' && echo achou || echo nenhum)"
+  | grep -Ei '52998224725|Rua A|Paulista|@eventhub' >/dev/null && echo achou || echo nenhum)"
 
 [ "$fails" -eq 0 ] || { echo "$fails falha(s)"; exit 1; }
 echo "S4 OK; regressão da S2 e da S3"
