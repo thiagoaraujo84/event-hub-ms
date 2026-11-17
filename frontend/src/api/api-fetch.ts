@@ -1,5 +1,6 @@
-import type { paths } from "./core.schema";
-import type { paths as ReportPaths } from "./reports.schema";
+import type { paths as CorePaths } from "./core.schema";
+import type { paths as RegistrationsPaths } from "./registrations.schema";
+import type { paths as ReportsPaths } from "./reports.schema";
 import {
   ForbiddenError,
   NetworkError,
@@ -11,8 +12,11 @@ import type { Problem } from "./types";
 
 export type Method = "get" | "post";
 
+/** Caminhos dos contratos consumidos pela UI (Núcleo, Inscrições e Relatórios). */
+export type Paths = CorePaths & RegistrationsPaths & ReportsPaths;
+
 /** Só combinações de caminho e método que existem no contrato compilam. */
-export type Route<P extends keyof paths, M extends Method> = paths[P][M] extends undefined
+export type Route<P extends keyof Paths, M extends Method> = Paths[P][M] extends undefined
   ? never
   : P;
 
@@ -24,27 +28,31 @@ export interface ApiFetchOptions {
 
 export interface RequestOptions {
   params?: Record<string, string>;
+  /** Query string; valores `undefined` são omitidos. */
+  query?: Record<string, string | undefined>;
   body?: unknown;
-  query?: Record<string, string | number>;
+  /** Único cabeçalho extra permitido: nada de cabeçalhos de identidade (FR-004 da S12). */
+  headers?: { "Idempotency-Key"?: string };
 }
 
 export type ApiFetch = <T>(
   method: Method,
-  path: keyof paths | keyof ReportPaths,
+  path: keyof Paths,
   options?: RequestOptions,
 ) => Promise<T>;
 
 function buildUrl(
   path: string,
   params: Record<string, string> = {},
-  query: Record<string, string | number> = {},
+  query: Record<string, string | undefined> = {},
 ): string {
   const filled = path.replace(/\{(\w+)\}/g, (_, name: string) => {
     if (!(name in params)) throw new Error(`Parâmetro ausente: ${name}`);
     return encodeURIComponent(params[name]);
   });
   const url = new URL(`/api${filled}`, window.location.origin);
-  for (const [key, value] of Object.entries(query)) url.searchParams.set(key, String(value));
+  for (const [name, value] of Object.entries(query))
+    if (value !== undefined) url.searchParams.set(name, value);
   return url.toString();
 }
 
@@ -76,8 +84,16 @@ async function toError(response: Response): Promise<ProblemError> {
  * nunca cabeçalhos de identidade (FR-004). Em 401, renova a sessão uma vez e repete.
  */
 export function createApiFetch({ getAccessToken, renew }: ApiFetchOptions): ApiFetch {
-  async function send(url: string, method: Method, body: unknown, token: string | undefined) {
+  async function send(
+    url: string,
+    method: Method,
+    body: unknown,
+    token: string | undefined,
+    extra: RequestOptions["headers"] = {},
+  ) {
     const headers: Record<string, string> = { Accept: "application/json" };
+    const key = extra["Idempotency-Key"];
+    if (key) headers["Idempotency-Key"] = key;
     if (token) headers.Authorization = `Bearer ${token}`;
     if (body !== undefined) headers["Content-Type"] = "application/json";
     try {
@@ -93,11 +109,11 @@ export function createApiFetch({ getAccessToken, renew }: ApiFetchOptions): ApiF
 
   return async function apiFetch<T>(
     method: Method,
-    path: keyof paths | keyof ReportPaths,
+    path: keyof Paths,
     options: RequestOptions = {},
   ) {
     const url = buildUrl(path, options.params, options.query);
-    let response = await send(url, method, options.body, getAccessToken());
+    let response = await send(url, method, options.body, getAccessToken(), options.headers);
 
     if (response.status === 401) {
       let token: string | undefined;
@@ -107,7 +123,8 @@ export function createApiFetch({ getAccessToken, renew }: ApiFetchOptions): ApiF
         token = undefined;
       }
       if (!token) throw await toError(response);
-      response = await send(url, method, options.body, token);
+      // Mesma Idempotency-Key na repetição: o pedido é o mesmo (S13 research R3).
+      response = await send(url, method, options.body, token, options.headers);
     }
 
     if (!response.ok) throw await toError(response);

@@ -137,4 +137,20 @@ class PaymentApprovalIT extends IntegrationTestBase {
         Awaitility.await().atMost(Duration.ofSeconds(20)).until(() -> rabbit.receive(DLQ) != null);
         assertThat(outboxEnvelopes("registration.confirmed.v1")).isEmpty();
     }
+
+    @Test
+    void anApprovalForAnExpiredOrRejectedRegistrationIsIgnored(CapturedOutput output) {
+        var activity = replicateActivity(5, "50.00");
+        for (var terminal : new String[] {"EXPIRED", "PAYMENT_REJECTED"}) {
+            var registration = pendingPayment(activity);
+            jdbc.sql("UPDATE registration SET status = ?, version = 2 WHERE id = ?").params(terminal, registration)
+                    .update();
+
+            awaitConsumed(approve(registration, UUID.randomUUID(), UUID.randomUUID()));
+
+            assertThat(status(registration)).as(terminal).isEqualTo(terminal);
+            assertThat(outboxEnvelopes("registration.confirmed.v1")).isEmpty();
+            assertThat(output.getAll()).contains("late_payment_ignored").contains(registration.toString());
+        }
+    }
 }

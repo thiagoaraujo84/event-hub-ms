@@ -155,6 +155,7 @@ services:
       RABBITMQ_USER: registrations
       RABBITMQ_PASSWORD: ${REGISTRATIONS_RABBITMQ_PASSWORD:?defina no .env}
       REGISTRATION_TTL: ${REGISTRATION_TTL:-15m}
+      REGISTRATION_EXPIRATION_INTERVAL: ${REGISTRATION_EXPIRATION_INTERVAL:-10s}
       JWK_SET_URI: http://keycloak:8080/auth/realms/eventhub/protocol/openid-connect/certs
       JWT_ISSUER_URI: http://localhost:${PUBLIC_PORT:-8080}/auth/realms/eventhub
     ports:
@@ -199,6 +200,7 @@ services:
       ASAAS_BASE_URL: ${ASAAS_BASE_URL:?defina no .env}
       ASAAS_API_KEY: ${ASAAS_API_KEY:?defina no .env}
       ASAAS_WEBHOOK_TOKEN: ${ASAAS_WEBHOOK_TOKEN:?defina no .env}
+      PAYMENTS_RETRY_DELAYS: ${PAYMENTS_RETRY_DELAYS:-5s,30s,2m}
     ports:
       - "127.0.0.1:${PAYMENTS_PORT:-8083}:8080"
     healthcheck:

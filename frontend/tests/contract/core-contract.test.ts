@@ -68,13 +68,11 @@ describe("cliente usa só operações do contrato", () => {
         .filter((m) => ["get", "post", "put", "patch", "delete"].includes(m))
         .map((m) => `${m} ${path}`),
     );
-    // getActivity existe no contrato para a S13 e para chamada direta à API.
-    // Consulta pública e edição vieram da S1 e ainda não têm tela.
+    // getActivity existe para chamada direta à API; edição veio da S1 e ainda não tem tela.
+    // A consulta pública (GET /events e GET /activities) é usada pela S13.
     expect(declared.filter((d) => !used.has(d)).sort()).toEqual(
       [
         "get /activities/{activityId}",
-        "get /events",
-        "get /activities",
         "put /events/{eventId}",
         "put /activities/{activityId}",
       ].sort(),
@@ -93,6 +91,67 @@ describe("validador", () => {
     expect(() =>
       validateResponse("get", "/me/organizations", 200, [{ organizationId: 1 }]),
     ).toThrow();
+  });
+});
+
+describe("consulta pública do dublê x contrato (S13)", () => {
+  async function publishedWithActivity() {
+    const { eventId } = await createEvent();
+    const created = await call(
+      "POST",
+      `/events/${eventId}/activities`,
+      "/events/{eventId}/activities",
+      organizerToken(),
+      ACTIVITY_INPUT,
+    );
+    const draft = await call(
+      "POST",
+      `/events/${eventId}/activities`,
+      "/events/{eventId}/activities",
+      organizerToken(),
+      { ...ACTIVITY_INPUT, title: "Rascunho" },
+    );
+    await call("POST", `/events/${eventId}/publish`, "/events/{eventId}/publish", organizerToken());
+    await call(
+      "POST",
+      `/activities/${created.json.activityId}/publish`,
+      "/activities/{activityId}/publish",
+      organizerToken(),
+    );
+    return {
+      eventId,
+      activityId: created.json.activityId as string,
+      draftId: draft.json.activityId as string,
+    };
+  }
+
+  it("listPublishedEvents: 200 só com PUBLISHED, 401", async () => {
+    const { eventId } = await publishedWithActivity();
+    const draft = await createEvent();
+    const list = await call("GET", "/events", "/events", participantToken());
+    const ids = (list.json as { eventId: string }[]).map((e) => e.eventId);
+    expect(ids).toContain(eventId);
+    expect(ids).not.toContain(draft.eventId);
+    expect((await call("GET", "/events", "/events")).status).toBe(401);
+  });
+
+  it("listPublishedActivities: 200 só com PUBLISHED de evento PUBLISHED, filtro eventId, 401", async () => {
+    const { eventId, activityId, draftId } = await publishedWithActivity();
+    const other = await publishedWithActivity();
+    const all = await call("GET", "/activities", "/activities", participantToken());
+    const allIds = (all.json as { activityId: string }[]).map((a) => a.activityId);
+    expect(allIds).toEqual(expect.arrayContaining([activityId, other.activityId]));
+    expect(allIds).not.toContain(draftId);
+    const filtered = await call(
+      "GET",
+      `/activities?eventId=${eventId}`,
+      "/activities",
+      participantToken(),
+    );
+    expect((filtered.json as { activityId: string }[]).map((a) => a.activityId)).toEqual([
+      activityId,
+    ]);
+    expect((await call("GET", "/activities", "/activities")).status).toBe(401);
   });
 });
 

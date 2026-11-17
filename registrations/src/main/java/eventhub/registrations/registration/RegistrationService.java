@@ -126,11 +126,16 @@ public class RegistrationService {
                 log.info("Cancelamento repetido: nada a fazer");
                 return current;
             }
+            if (current.status() == RegistrationStatus.EXPIRED || current.status() == RegistrationStatus.PAYMENT_REJECTED) {
+                // estados terminais (PRD §8.1, FR-023 da S5)
+                throw refuse(HttpStatus.CONFLICT, "registration-not-cancellable",
+                        "A inscrição já expirou ou teve o pagamento recusado e não pode ser cancelada");
+            }
             if (!clock.instant().isBefore(activity.startsAt())) {
                 throw new ProblemException(HttpStatus.UNPROCESSABLE_CONTENT, "cancellation-closed",
                         "A atividade já começou; o cancelamento não é mais permitido");
             }
-            var version = repository.markCancelled(registrationId);
+            var version = repository.markStatus(registrationId, RegistrationStatus.CANCELLED);
             var cancelled = event(registrationId, current.activityId(), participantId);
             cancelled.put("reason", "PARTICIPANT_REQUEST");
             // o cancelamento é a causa: o evento dele vem antes dos da promoção na outbox

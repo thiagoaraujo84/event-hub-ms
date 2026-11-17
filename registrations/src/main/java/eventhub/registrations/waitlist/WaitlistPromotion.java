@@ -89,16 +89,18 @@ public class WaitlistPromotion {
         if (paid) {
             jdbc.sql("""
                     UPDATE registration SET status = 'PENDING_PAYMENT', waitlist_seq = NULL, expires_at = :e,
-                        version = version + 1, updated_at = now()
+                        version = version + 1, correlation_id = COALESCE(:correlation, correlation_id), updated_at = now()
                     WHERE id IN (:ids)
                     """)
-                    .param("e", java.sql.Timestamp.from(expiresAt)).param("ids", ids).update();
+                    .param("e", java.sql.Timestamp.from(expiresAt)).param("correlation", causeCorrelation())
+                    .param("ids", ids).update();
         } else {
             jdbc.sql("""
-                    UPDATE registration SET status = 'CONFIRMED', waitlist_seq = NULL, version = version + 2, updated_at = now()
+                    UPDATE registration SET status = 'CONFIRMED', waitlist_seq = NULL, version = version + 2,
+                        correlation_id = COALESCE(:correlation, correlation_id), updated_at = now()
                     WHERE id IN (:ids)
                     """)
-                    .param("ids", ids).update();
+                    .param("correlation", causeCorrelation()).param("ids", ids).update();
         }
         jdbc.sql("UPDATE activity_capacity SET reserved = reserved + :k, updated_at = now() WHERE activity_id = :id")
                 .param("k", ids.size()).param("id", activityId).update();
@@ -130,6 +132,12 @@ public class WaitlistPromotion {
             }
         }
         return ids;
+    }
+
+    /** O `correlationId` da causa da promoção, guardado na promovida para o job de expiração (R2 da S5). */
+    private static UUID causeCorrelation() {
+        var correlation = MDC.get("correlationId");
+        return correlation == null ? null : UUID.fromString(correlation);
     }
 
     private static LinkedHashMap<String, Object> payload(Waiting w, UUID activityId) {

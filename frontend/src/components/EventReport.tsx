@@ -24,7 +24,7 @@ export function EventReport({ eventId }: { eventId: string }) {
   const api = useApi();
   const [offset, setOffset] = useState(0);
   const { state, reload } = useLoad(
-    () => api.getEventReport(eventId, 50, offset),
+    () => api.reports.getEventReport(eventId, 50, offset),
     [api, eventId, offset],
   );
   if (state.status === "loading") return <LoadingState label="Carregando relatório…" />;

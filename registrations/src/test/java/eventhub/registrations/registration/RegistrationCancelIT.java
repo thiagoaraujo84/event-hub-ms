@@ -209,4 +209,26 @@ class RegistrationCancelIT extends IntegrationTestBase {
         assertThat(list.get(0).get("status").asString()).isEqualTo("CANCELLED");
         assertThat(call("GET", "/api/registrations/" + id, Participants.token(0), null).status()).isEqualTo(404);
     }
+
+    @Test
+    void anExpiredOrRejectedRegistrationCannotBeCancelled() {
+        var activity = replicateActivity(5, "50.00");
+        for (var terminal : new String[] {"EXPIRED", "PAYMENT_REJECTED"}) {
+            var id = registered(token("participant"), activity);
+            jdbc.sql("UPDATE registration SET status = ?, version = 2 WHERE id = ?").params(terminal, id).update();
+            jdbc.sql("UPDATE activity_capacity SET reserved = reserved - 1 WHERE activity_id = ?").param(activity).update();
+            var outboxBefore = jdbc.sql("SELECT count(*) FROM outbox").query(Long.class).single();
+
+            var res = cancel(token("participant"), id);
+
+            assertThat(res.status()).as(terminal).isEqualTo(409);
+            assertThat(res.json().get("type").asString()).endsWith("/registration-not-cancellable");
+            ContractValidators.assertValidResponse("POST", "/api/registrations/" + id + "/cancel", 409,
+                    "application/problem+json", res.body());
+            assertThat(row(id).get("status")).isEqualTo(terminal);
+            assertThat(row(id).get("version")).isEqualTo(2L);
+            assertThat(reserved(activity)).isZero();
+            assertThat(jdbc.sql("SELECT count(*) FROM outbox").query(Long.class).single()).isEqualTo(outboxBefore);
+        }
+    }
 }

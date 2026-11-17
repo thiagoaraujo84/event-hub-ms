@@ -89,4 +89,36 @@ class PaymentQueryIT extends IntegrationTestBase {
         assertThat(res.status()).isEqualTo(400);
         assertThat(res.json().path("type").asString()).endsWith("/validation");
     }
+
+    @Test
+    void rejectedExpiredAndFailedShowTheReasonWithoutALink() {
+        for (var c : new String[][] {{"REJECTED", "REFUSED"}, {"EXPIRED", "EXPIRED"}, {"FAILED", "PROFILE_INCOMPLETE"}}) {
+            var registration = insert(PARTICIPANT, "PENDING_CREATION", "50.00", c[0].equals("FAILED") ? null : "pay_" + c[0],
+                    c[0].equals("FAILED") ? null : "http://stub/i/" + c[0]);
+            jdbc.sql("UPDATE payment SET status = ?, failure_reason = ? WHERE registration_id = ?")
+                    .params(c[0], c[1], registration).update();
+
+            var body = get(registration.toString(), token("participant")).json();
+
+            assertThat(body.path("status").asString()).isEqualTo(c[0]);
+            assertThat(body.path("reason").asString()).isEqualTo(c[1]);
+            assertThat(body.has("invoiceUrl")).isFalse();
+            assertThat(body.path("amount").asString()).isEqualTo("50.00");
+        }
+    }
+
+    @Test
+    void aLateApprovalOfARemovedChargeHasNoLinkNorReason() {
+        var late = insert(PARTICIPANT, "APPROVED", "50.00", "pay_late", "http://stub/i/pay_late");
+        jdbc.sql("UPDATE payment SET charge_removed_at = now(), failure_reason = 'REFUSED' WHERE registration_id = ?")
+                .params(late).update();
+        var normal = insert(PARTICIPANT, "APPROVED", "50.00", "pay_ok", "http://stub/i/pay_ok");
+
+        var lateBody = get(late.toString(), token("participant")).json();
+        assertThat(lateBody.path("status").asString()).isEqualTo("APPROVED");
+        assertThat(lateBody.has("invoiceUrl")).isFalse();
+        assertThat(lateBody.has("reason")).isFalse();
+        assertThat(get(normal.toString(), token("participant")).json().path("invoiceUrl").asString())
+                .isEqualTo("http://stub/i/pay_ok");
+    }
 }

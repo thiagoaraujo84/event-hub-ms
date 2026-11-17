@@ -13,7 +13,7 @@ import { StatusChip } from "./StatusChip";
 
 /** Detalhe do evento com publicação (FR-011) e suas atividades (FR-012 a FR-014). */
 export function EventDetail({ eventId }: { eventId: string }) {
-  const api = useApi();
+  const api = useApi().core;
   const { state, setState, reload } = useLoad(() => api.getEvent(eventId), [api, eventId]);
 
   if (state.status === "loading") return <LoadingState />;

@@ -18,6 +18,7 @@ import org.springframework.web.client.RestClient;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
+import eventhub.payments.payment.ProfileIncompleteException;
 import eventhub.payments.profile.PayerProfile;
 
 /**
@@ -59,8 +60,22 @@ public class AsaasClient {
         return data.isEmpty() ? Optional.empty() : Optional.of(data.get(0).path("id").asString());
     }
 
-    /** O participante (`sub`, pseudônimo) é a referência externa; o provedor não notifica o pagador (S6 notifica). */
+    /**
+     * O participante (`sub`, pseudônimo) é a referência externa; o provedor não notifica o pagador (S6 notifica). Dados
+     * recusados pelo provedor (400) são cadastro incompleto, sem nova tentativa (FR-014 da S5).
+     */
     public String createCustomer(PayerProfile profile, UUID participantId) {
+        try {
+            return postCustomer(profile, participantId);
+        } catch (AsaasException e) {
+            if (e.status() == 400) {
+                throw new ProfileIncompleteException("o Asaas recusou os dados do cliente: " + e.getMessage());
+            }
+            throw e;
+        }
+    }
+
+    private String postCustomer(PayerProfile profile, UUID participantId) {
         var body = new LinkedHashMap<String, Object>();
         body.put("name", profile.name());
         body.put("cpfCnpj", profile.cpfCnpj());

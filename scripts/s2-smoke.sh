@@ -140,7 +140,7 @@ check "cabeçalho forjado sem token" 401 "$(code "$REG/api/registrations" -H 'X-
 
 echo "13) o Nginx não encaminha o actuator (FR-027)"
 # desde a S12, rotas desconhecidas caem no app web (200 com HTML); o que não pode sair é o JSON do actuator
-check "actuator não exposto pelo Nginx" no "$(body "$BASE/actuator/health" | grep -q '"status"' && echo yes || echo no)"
+check "actuator não exposto pelo Nginx" no "$(body "$BASE/actuator/health" | grep '"status"' >/dev/null && echo yes || echo no)"
 
 echo "correlationId ponta a ponta"
 sleep 1

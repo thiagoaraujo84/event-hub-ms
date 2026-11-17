@@ -9,6 +9,7 @@ import org.springframework.http.HttpStatusCode;
 import org.springframework.http.client.JdkClientHttpRequestFactory;
 import org.springframework.http.converter.FormHttpMessageConverter;
 import org.springframework.security.oauth2.client.AuthorizedClientServiceOAuth2AuthorizedClientManager;
+import org.springframework.security.oauth2.client.OAuth2AuthorizedClient;
 import org.springframework.security.oauth2.client.OAuth2AuthorizeRequest;
 import org.springframework.security.oauth2.client.OAuth2AuthorizedClientManager;
 import org.springframework.security.oauth2.client.OAuth2AuthorizedClientProviderBuilder;
@@ -16,16 +17,21 @@ import org.springframework.security.oauth2.client.OAuth2AuthorizedClientService;
 import org.springframework.security.oauth2.client.endpoint.RestClientClientCredentialsTokenResponseClient;
 import org.springframework.security.oauth2.client.http.OAuth2ErrorResponseErrorHandler;
 import org.springframework.security.oauth2.client.registration.ClientRegistrationRepository;
+import org.springframework.security.oauth2.core.OAuth2AuthorizationException;
 import org.springframework.security.oauth2.core.http.converter.OAuth2AccessTokenResponseHttpMessageConverter;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
 import tools.jackson.databind.JsonNode;
 
+import eventhub.payments.payment.ProfileIncompleteException;
+import eventhub.payments.payment.ProviderUnavailableException;
+
 /**
  * Lê o cadastro do participante na Admin API do Keycloak, com o token de client credentials da service account
  * somente leitura `payments-service` (R10). O token é obtido e renovado pelo cliente OAuth2 do Spring Security. Uma
  * falha sobe só com o status HTTP: o corpo do Keycloak pode repetir dados do usuário. O pedido do token e a leitura têm
- * timeouts explícitos: um Keycloak travado não pode prender o consumidor único, a falha segue retry e DLQ (FR-019).
+ * timeouts explícitos: um Keycloak travado não pode prender o consumidor único. Usuário inexistente é cadastro
+ * incompleto; 5xx e 429 são indisponibilidade; os demais erros seguem retry e DLQ (FR-013 e FR-014 da S5).
  */
 @Component
 public class PayerProfiles {
@@ -59,15 +65,20 @@ public class PayerProfiles {
         this.rest = RestClient.builder().baseUrl(adminUrl)
                 .requestFactory(factory)
                 .defaultStatusHandler(HttpStatusCode::isError, (request, response) -> {
-                    throw new IllegalStateException("Keycloak respondeu " + response.getStatusCode().value()
-                            + " ao ler o cadastro");
+                    var status = response.getStatusCode().value();
+                    if (status == 404) {
+                        throw new ProfileIncompleteException("participante inexistente no Keycloak");
+                    }
+                    if (status >= 500 || status == 429) {
+                        throw new ProviderUnavailableException("Keycloak respondeu " + status + " ao ler o cadastro", null);
+                    }
+                    throw new IllegalStateException("Keycloak respondeu " + status + " ao ler o cadastro");
                 })
                 .build();
     }
 
     public PayerProfile load(UUID participantId) {
-        var client = clients.authorize(OAuth2AuthorizeRequest.withClientRegistrationId(REGISTRATION)
-                .principal(REGISTRATION).build());
+        var client = authorize();
         if (client == null) {
             throw new IllegalStateException("Sem token da service account " + REGISTRATION);
         }
@@ -78,6 +89,24 @@ public class PayerProfiles {
         var name = (user.path("firstName").asString("") + " " + user.path("lastName").asString("")).trim();
         return new PayerProfile(name, first(attributes, "cpfCnpj"), first(attributes, "postalCode"),
                 first(attributes, "address"), first(attributes, "addressNumber"), first(attributes, "province"));
+    }
+
+    /**
+     * Token da service account. Falha de conexão ou tempo esgotado chega aqui com a `ResourceAccessException` como
+     * causa e é indisponibilidade (`ChargeFailure.unavailable`); erro do servidor de tokens também. Credencial errada
+     * (`invalid_client`) não é: segue retry e DLQ (FR-013 da S5).
+     */
+    private OAuth2AuthorizedClient authorize() {
+        try {
+            return clients.authorize(OAuth2AuthorizeRequest.withClientRegistrationId(REGISTRATION)
+                    .principal(REGISTRATION).build());
+        } catch (OAuth2AuthorizationException e) {
+            var code = e.getError().getErrorCode();
+            if ("server_error".equals(code) || "temporarily_unavailable".equals(code)) {
+                throw new ProviderUnavailableException("servidor de tokens indisponível (" + code + ")", e);
+            }
+            throw e;
+        }
     }
 
     private static String first(JsonNode attributes, String name) {

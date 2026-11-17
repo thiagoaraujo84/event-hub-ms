@@ -70,7 +70,7 @@ Os papéis são realm roles do Keycloak (ADR-004).
 - O Gateway valida o JWT; cada serviço DEVE validá-lo novamente e aplicar a autorização de negócio. Cabeçalhos de identidade enviados pelo cliente NÃO DEVEM ser confiados.
 - O identificador do usuário é o claim `sub`. Papéis gerais vêm do token; o vínculo organizador↔organização é dado do **Núcleo** (`organization_member`) e é replicado por evento para os serviços que precisam autorizar organizadores (Inscrições e Relatórios; §9).
 - A rota do webhook do Asaas é a única rota pública que **não** exige JWT; ela é autenticada pelo token de webhook (§16).
-- O realm do Keycloak é versionado como JSON, com usuários de seed para cada papel, sem credenciais reais, e configurado para usar o **e-mail como login** (username). Os usuários de seed têm `id` (o `sub`) fixo, para que o seed do Núcleo vincule o organizador a uma organização: `participant@eventhub.local` = `00000000-0000-4000-8000-000000000001`, `organizer@eventhub.local` = `00000000-0000-4000-8000-000000000002`, `admin@eventhub.local` = `00000000-0000-4000-8000-000000000003`. Um segundo organizador, `organizer2@eventhub.local` = `00000000-0000-4000-8000-000000000004`, é membro da organização "Outra Organização" (`10000000-0000-4000-8000-000000000002`), para provar o isolamento entre organizações (T12). O seed do Núcleo cria a organização "Organização Demo" (`10000000-0000-4000-8000-000000000001`) com o organizador de seed como membro.
+- O realm do Keycloak é versionado como JSON, com usuários de seed para cada papel, sem credenciais reais, e configurado para usar o **e-mail como login** (username). Os usuários de seed têm `id` (o `sub`) fixo, para que o seed do Núcleo vincule o organizador a uma organização: `participant@eventhub.local` = `00000000-0000-4000-8000-000000000001`, `organizer@eventhub.local` = `00000000-0000-4000-8000-000000000002`, `admin@eventhub.local` = `00000000-0000-4000-8000-000000000003`. Um segundo organizador, `organizer2@eventhub.local` = `00000000-0000-4000-8000-000000000004`, é membro da organização "Outra Organização" (`10000000-0000-4000-8000-000000000002`), para provar o isolamento entre organizações (T12). Um segundo participante, `participant2@eventhub.local` = `00000000-0000-4000-8000-000000000005`, permite ao T34 lotar uma atividade e provar o isolamento entre participantes (S13). O seed do Núcleo cria a organização "Organização Demo" (`10000000-0000-4000-8000-000000000001`) com o organizador de seed como membro.
 - Notificações usa um cliente confidencial com service account (client credentials) e a role `view-users`, para resolver o e-mail por `sub`. O segredo vem de variável de ambiente.
 - O perfil do usuário no Keycloak (User Profile) tem como atributos obrigatórios no cadastro: nome, CPF/CNPJ e endereço. Pagamentos usa um cliente confidencial próprio, também com service account e role `view-users`, para ler esses dados por `sub` no momento de criar a cobrança. O segredo vem de variável de ambiente. Cada serviço usa credenciais distintas, e a role NÃO DEVE conceder escrita.
 - Pagamentos NÃO DEVE persistir nome, CPF/CNPJ nem endereço: guarda somente o vínculo `participantId` → identificador do cliente no Asaas.
@@ -159,6 +159,7 @@ Para atividades pagas, iniciar uma cobrança pelo serviço Pagamentos, integrado
 - O vencimento da cobrança (`dueDate`) corresponde à data de `expiresAt` no fuso `America/Sao_Paulo` e nunca ultrapassa o limite da atividade (RN08).
 - Ao expirar ou cancelar a inscrição, Pagamentos vai a `CANCELLED`: aborta a criação da cobrança se ela ainda não ocorreu, ou a remove no Asaas (§8.2).
 - Timeouts, webhooks repetidos e indisponibilidade do provedor são tratados sem estados contraditórios (§16).
+- Na recusa, no vencimento e na falha (`REJECTED`, `EXPIRED`, `FAILED`), a consulta do pagamento traz `reason` (`REFUSED`, `EXPIRED`, `PROVIDER_UNAVAILABLE`, `PROFILE_INCOMPLETE`) e não traz link; o link também some na aprovação tardia de cobrança removida (S5).
 - O participante obtém o link de pagamento (`invoiceUrl`) por `GET /api/registrations/{id}/payment`, servido por Pagamentos (o Gateway roteia esse caminho para ele, e Pagamentos autoriza pelo `participantId`). Fica disponível quando Pagamentos concluir a criação da cobrança; antes disso a resposta indica pagamento em preparação.
 - Credenciais vêm de variáveis de ambiente e nunca são versionadas.
 
@@ -281,7 +282,7 @@ Estados: `WAITLISTED`, `PENDING_PAYMENT`, `CONFIRMED`, `PAYMENT_REJECTED`, `EXPI
 | `CONFIRMED` | `CANCELLED` | cancelamento até o início da atividade | libera vaga |
 | `WAITLISTED`, `PENDING_PAYMENT` ou `CONFIRMED` | `CANCELLED` | atividade cancelada (`activity.cancelled.v1`), motivo `ACTIVITY_CANCELLED` (§8.8) | libera vaga, sem promoção |
 
-`PAYMENT_REJECTED`, `EXPIRED` e `CANCELLED` são terminais. Qualquer outra transição DEVE ser recusada. Toda liberação de vaga ocorre na mesma transação da mudança de estado (ADR-007) e dispara a promoção do primeiro da fila, exceto no cancelamento da atividade e em atividade paga a partir de `registrationClosesAt` (a vaga fica livre; RF06, S4). Vagas ocupadas são as inscrições `PENDING_PAYMENT` e `CONFIRMED`.
+`PAYMENT_REJECTED`, `EXPIRED` e `CANCELLED` são terminais. Qualquer outra transição DEVE ser recusada: o cancelamento pelo participante de uma inscrição `EXPIRED` ou `PAYMENT_REJECTED` responde 409 `registration-not-cancellable` (S5). `PAYMENT_REJECTED` não tem evento de inscrição; consumidores acompanham pelo `payment.rejected.v1`. Toda liberação de vaga ocorre na mesma transação da mudança de estado (ADR-007) e dispara a promoção do primeiro da fila, exceto no cancelamento da atividade e em atividade paga a partir de `registrationClosesAt` (a vaga fica livre; RF06, S4). Vagas ocupadas são as inscrições `PENDING_PAYMENT` e `CONFIRMED`.
 
 ### 8.2 Estados do pagamento
 
@@ -291,16 +292,17 @@ Estados no serviço Pagamentos: `PENDING_CREATION`, `CHARGE_CREATED`, `APPROVED`
 |---|---|---|
 | (novo) | `PENDING_CREATION` | consumo de `payment.requested.v1` |
 | `PENDING_CREATION` | `CHARGE_CREATED` | cobrança criada no Asaas; identificador externo persistido |
-| `PENDING_CREATION` | `FAILED` | tentativas esgotadas por timeout ou indisponibilidade do provedor |
+| `PENDING_CREATION` | `FAILED` | tentativas esgotadas por indisponibilidade do provedor ou do Keycloak (falha de conexão, tempo esgotado, 5xx ou 429), ou cadastro incompleto (sem nome ou CPF/CNPJ, usuário inexistente ou dados recusados pelo Asaas), este sem novas tentativas |
 | `CHARGE_CREATED` | `APPROVED` | webhook de aprovação autenticado e deduplicado |
-| `CHARGE_CREATED` | `REJECTED` | webhook de recusa |
-| `CHARGE_CREATED` | `EXPIRED` | webhook de expiração da cobrança |
+| `CHARGE_CREATED` | `REJECTED` | webhook de recusa, depois de o Asaas, consultado, não informar a cobrança como paga; a cobrança é removida no Asaas na mesma operação |
+| `CHARGE_CREATED` | `EXPIRED` | webhook de expiração da cobrança, nas mesmas condições da recusa |
 | `PENDING_CREATION` | `CANCELLED` | `registration.expired.v1` ou `registration.cancelled.v1`; a criação é abortada, sem chamar o Asaas |
 | `CHARGE_CREATED` | `CANCELLED` | `registration.expired.v1` ou `registration.cancelled.v1`; cobrança removida no Asaas (`DELETE /v3/payments/{id}`) |
 | (novo) | `CANCELLED` | `registration.expired.v1` ou `registration.cancelled.v1` para um `registrationId` desconhecido (mensagem fora de ordem); o `payment.requested.v1` atrasado é ignorado |
-| `CANCELLED` | `APPROVED` | webhook de aprovação recebido depois do cancelamento (corrida); publica `payment.approved.v1`, que Inscrições ignora e registra (§8.4, item 9) |
+| `CANCELLED`, `REJECTED` ou `EXPIRED` | `APPROVED` | webhook de aprovação recebido depois do cancelamento, da recusa ou do vencimento (corrida), conferido no Asaas como na aprovação normal; publica `payment.approved.v1`, que Inscrições ignora e registra (§8.4, item 9) |
+| `CHARGE_CREATED` | `CHARGE_CREATED` | `registration.expired.v1` ou `registration.cancelled.v1` com a remoção recusada pelo Asaas e a cobrança já paga: nada muda (log `charge_already_paid`); o webhook de aprovação leva depois a `APPROVED` |
 
-`APPROVED` publica `payment.approved.v1`; `REJECTED`, `EXPIRED` e `FAILED` publicam `payment.rejected.v1` com `reason` (`REFUSED`, `EXPIRED`, `PROVIDER_UNAVAILABLE`, `PROFILE_INCOMPLETE`). Falha ao ler o perfil no Keycloak (indisponibilidade) segue o regime de `PROVIDER_UNAVAILABLE`: retry limitado e, ao esgotar, `FAILED`. Webhook repetido ou de estado já terminal não altera o estado, exceto a corrida `CANCELLED` → `APPROVED` acima. `CANCELLED` não publica evento, pois a inscrição já está terminal. O resultado `APPROVED` é definitivo e não é sobrescrito por webhook posterior.
+`APPROVED` publica `payment.approved.v1`; `REJECTED`, `EXPIRED` e `FAILED` publicam `payment.rejected.v1` com `reason` (`REFUSED`, `EXPIRED`, `PROVIDER_UNAVAILABLE`, `PROFILE_INCOMPLETE`). Falha ao ler o perfil no Keycloak (indisponibilidade) segue o regime de `PROVIDER_UNAVAILABLE`: retry limitado e, ao esgotar, `FAILED`. Webhook repetido ou de estado já terminal não altera o estado, exceto a aprovação tardia acima. Erros de configuração (credencial errada, outros 4xx) não levam a `FAILED`: seguem retry e DLQ, e a expiração libera a vaga. A consulta do pagamento traz `reason` em `REJECTED`, `EXPIRED` e `FAILED`, e só mostra o link da fatura em `CHARGE_CREATED` e `APPROVED` com a cobrança não removida no Asaas (a aprovação tardia não traz link). `CANCELLED` não publica evento, pois a inscrição já está terminal. O resultado `APPROVED` é definitivo e não é sobrescrito por webhook posterior.
 
 ### 8.3 Consulta e inscrição gratuita
 1. O participante autentica-se e consulta eventos e atividades publicados.
@@ -317,9 +319,9 @@ Estados no serviço Pagamentos: `PENDING_CREATION`, `CHARGE_CREATED`, `APPROVED`
 6. Inscrições consome o resultado idempotentemente: aprovado dentro do prazo → `CONFIRMED` e `registration.confirmed.v1`; recusado/falho → `PAYMENT_REJECTED`; sem resultado até `expiresAt` → `EXPIRED` por job de expiração, que publica `registration.expired.v1`; Pagamentos então vai a `CANCELLED` (aborta a criação ou remove a cobrança, §8.2). Recusa e expiração liberam a vaga e promovem o primeiro da fila.
 7. Timeout ou indisponibilidade: a inscrição permanece `PENDING_PAYMENT` e recuperável; se Pagamentos esgotar as tentativas, publica `payment.rejected.v1` (`PROVIDER_UNAVAILABLE`); se nada acontecer, o prazo expira. Nunca se presume aprovação.
 8. Notificações e Relatórios consomem os eventos fora da transação crítica.
-A S4 implementou os itens 1 a 6 no caminho aprovado (cobrança, consulta, webhook conferido no provedor, confirmação) e o cancelamento da cobrança (§8.5, item 4); recusa, expiração, falha do provedor e o tratamento do item 9 são da S5.
+A S4 implementou os itens 1 a 6 no caminho aprovado (cobrança, consulta, webhook conferido no provedor, confirmação) e o cancelamento da cobrança (§8.5, item 4). A S5 (`specs/011-payment-failures-expiration/`) implementou a recusa e o vencimento pelo webhook (com consulta e remoção da cobrança), o job de expiração, o esgotamento das tentativas (`FAILED`, `PROVIDER_UNAVAILABLE`), o cadastro incompleto (`PROFILE_INCOMPLETE`) e o item 9.
 
-9. **Pagamento tardio (risco residual).** O `dueDate` do Asaas tem precisão de dia, enquanto `expiresAt` tem precisão de minutos; por isso a cobrança pode continuar pagável depois que a reserva expira, até Pagamentos cancelá-la ao consumir `registration.expired.v1` ou `registration.cancelled.v1`. Resta uma janela de corrida entre o pagamento e o cancelamento. Se `payment.approved.v1` chegar para uma inscrição já `EXPIRED` ou `CANCELLED`, Inscrições NÃO a confirma (a vaga pode ter sido liberada), registra um log estruturado de nível WARN (`late_payment_ignored`, com `registrationId` e `paymentId`), e o pagamento permanece `APPROVED` em Pagamentos para tratamento manual (estorno é fora de escopo, §4).
+9. **Pagamento tardio (risco residual).** O `dueDate` do Asaas tem precisão de dia, enquanto `expiresAt` tem precisão de minutos; por isso a cobrança pode continuar pagável depois que a reserva expira, até Pagamentos cancelá-la ao consumir `registration.expired.v1` ou `registration.cancelled.v1`. Resta uma janela de corrida entre o pagamento e o cancelamento. Se `payment.approved.v1` chegar para uma inscrição já `EXPIRED`, `PAYMENT_REJECTED` ou `CANCELLED`, Inscrições NÃO a confirma (a vaga pode ter sido liberada), registra um log estruturado de nível WARN (`late_payment_ignored`, com `registrationId` e `paymentId`), e o pagamento permanece `APPROVED` em Pagamentos para tratamento manual (estorno é fora de escopo, §4). Do lado de Pagamentos, a aprovação conferida no Asaas de um pagamento `CANCELLED`, `REJECTED` ou `EXPIRED` vira `APPROVED` com log WARN `late_payment_recorded` (§8.2). Se o Asaas recusar remover a cobrança porque ela já foi paga, o pagamento fica `CHARGE_CREATED` (`charge_already_paid`) e o webhook de aprovação segue o mesmo caminho.
 
 ### 8.5 Cancelamento e promoção
 1. O participante cancela (`POST /api/registrations/{id}/cancel`) até o início da atividade.
@@ -380,7 +382,7 @@ Inscrições e Certificados mantêm réplicas locais construídas por estes even
 
 ### 9.1 Contratos HTTP
 
-As operações HTTP expostas pelo Gateway são descritas em OpenAPI 3.1 em `contracts/http/` (ADR-008), com erros no formato RFC 9457 (Problem Details, `application/problem+json`) e, em erros de validação, a lista `errors[{field, message}]`. Os nomes de campos seguem o catálogo acima. O primeiro contrato é `contracts/http/core.openapi.yaml` (Núcleo: organizações do usuário, eventos e atividades do organizador), validado nos testes do consumidor (UI, S12) e do produtor (Núcleo, S1).
+As operações HTTP expostas pelo Gateway são descritas em OpenAPI 3.1 em `contracts/http/` (ADR-008), com erros no formato RFC 9457 (Problem Details, `application/problem+json`) e, em erros de validação, a lista `errors[{field, message}]`. Os nomes de campos seguem o catálogo acima. O primeiro contrato é `contracts/http/core.openapi.yaml` (Núcleo: organizações do usuário, eventos e atividades do organizador), validado nos testes do consumidor (UI, S12) e do produtor (Núcleo, S1). A UI consome também `contracts/http/registrations.openapi.yaml` (Inscrições: disponibilidade, inscrição e consulta das próprias inscrições), validado nos testes do consumidor (UI, S13) e do produtor (Inscrições, S2 a S4).
 
 ## 10. Requisitos de qualidade
 
@@ -550,28 +552,28 @@ Os testes automatizados de pagamento usam um **stub do Asaas** que dispara o web
 | RF01 | Keycloak, Gateway, todos | 004 | T11, T12, T25 | S1, S11 |
 | RF02 | Núcleo | 001, 004, 008 | T12, T33 | S1, S7, S12 |
 | RF03 | Núcleo, Inscrições (capacidade) | 001, 007, 008, 009 | T01, T27, T30, T33 | S1, S2, S7, S12 |
-| RF04 | Núcleo, Inscrições (disponibilidade) | 001, 009 | T01 | S1, S2 |
-| RF05 | Inscrições | 005, 007 | T02, T16 | S2, S3 |
-| RF06 | Inscrições | 007, 009 | T08, T18, T27 | S2, S3, S4 |
-| RF07 | Inscrições, Pagamentos, Keycloak | 004, 005, 006 | T03–T07, T15, T17, T22, T23, T25, T26, T31 | S4, S5 |
+| RF04 | Núcleo, Inscrições (disponibilidade) | 001, 009 | T01, T34 | S1, S2, S13 |
+| RF05 | Inscrições | 005, 007 | T02, T16, T34 | S2, S3, S13 |
+| RF06 | Inscrições | 007, 009 | T08, T18, T27, T34 | S2, S3, S4, S13 |
+| RF07 | Inscrições, Pagamentos, Keycloak | 004, 005, 006, 011 | T03–T07, T15, T17, T22, T23, T25, T26, T31 | S4, S5 |
 | RF08 | Notificações, Keycloak | 003, 004, 008 | T09, T10, T24 | S6 (parcial: specs 006 e 007; pagamentos e demais avisos pendentes) |
 | RF09 | Inscrições | 009 | T19 | S8 |
 | RF10 | Certificados | 009 | T20 | S9 |
 | RF11 | Relatórios | 003, 004, 008, 009 | T09 (isolamento), T10, T11, T12, T13, T28 | S10 (spec 009, backend parcial; integração e tela pendentes) |
 | RI01 | Frontend | 004, 008, 010 | T33, T34, T35 (e os fluxos via API, T13) | S12, S13, S14 |
 | RN01 | Inscrições | 007 | T08 | S2 |
-| RN02, RN03 | Inscrições, Pagamentos | 005 | T04, T06, T07 | S4, S5 |
+| RN02, RN03 | Inscrições, Pagamentos | 005, 011 | T04, T06, T07 | S4, S5 |
 | RN04 | Inscrições | 007, 009 | T18 | S3 |
 | RN05 | Inscrições, Notificações | 003, 005 | T09 | S6 |
 | RN06 | Certificados | 009 | T20 | S9 |
 | RN07 | Todos | 004 | T11, T12 | S1, S8, S10 |
-| RN08 | Inscrições, Pagamentos | 005 | T22, T23 | S5 |
+| RN08 | Inscrições, Pagamentos | 005, 011 | T22, T23 | S5 |
 | RQ01 | Notificações, Certificados | 001 | T14 | — (evidência) |
 | RQ02 | Inscrições, Núcleo | 001, 009 | evidência de arquitetura | — (evidência) |
 | RQ03 | Notificações, Relatórios | 003 | T09 | S6 |
-| RQ04 | Núcleo, Inscrições, Pagamentos | 003, 005, 006, 007, 008 | T04–T08, T15, T28, T29, T31 | S2, S4, S5 |
+| RQ04 | Núcleo, Inscrições, Pagamentos | 003, 005, 006, 007, 011 | T04–T08, T15, T28, T29, T31 | S2, S4, S5 |
 | RQ05 | Todos | 003, 008 | T13 | S6 |
-| RQ06 | Todos | 008, 011 | T13, T32 | Todas (verificação em S5) |
+| RQ06 | Todos | 011 | T13, T32 | Todas (verificação em S5) |
 | RQ07 | Todos | 003, 004 | T11, T12, T21, T26 | Todas (base em S1; credencial do broker por serviço em S4) |
 | RQ08 | Infraestrutura | 002 | T14 | S1 |
 
