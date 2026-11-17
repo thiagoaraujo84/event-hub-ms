@@ -58,3 +58,20 @@ scripts/check-secrets.sh
 ```
 
 Resultado esperado: sem ocorrência, inclusive nos logs gerados pelos caminhos de falha (T21).
+
+## 5. Evidências da validação final (T056)
+
+Execução de 2026-11-17, sobre o commit `5d07210`, com `ASAAS_BASE_URL` apontando para o stub.
+
+| Verificação | Resultado |
+|---|---|
+| `docker compose down && ./mvnw verify` | `BUILD SUCCESS` em 6 min 59 s; common, gateway, core, registrations, asaas-stub e payments verdes; 433 testes nas linhas "Tests run" dos módulos, sem falha nem erro |
+| `docker compose up -d --build --wait` | 11 serviços saudáveis (o Nginx não tem healthcheck) |
+| `scripts/s5-smoke.sh` (roda antes o da S4, com os da S2 e da S3) | 182 verificações `ok`, 0 `FALHA`, `S5 OK`, saída 0 |
+| `scripts/check-secrets.sh` | gitleaks sem vazamento no histórico (108 commits) nem nos arquivos; logs do Compose: nenhuma ocorrência |
+
+Limites:
+
+- Os logs `charge_already_paid`, `webhook_not_applied`, `late_payment_recorded` e `payment_rejected_ignored` não apareceram nos logs do Compose durante o smoke (0 ocorrências); esses caminhos ficam provados pelos testes de integração, e o `check-secrets.sh` não os viu em contêiner.
+- O smoke usa o stub: a recusa de cartão e o comportamento real do Asaas ficam para a demonstração com o Sandbox (PRD §16.3).
+- O log de acesso do Nginx passou a registrar o caminho sem a query string (`infra/nginx/default.conf`): as consultas do smoke ao admin do Keycloak levavam o e-mail de teste na URL e o `check-secrets.sh` as apontava.
