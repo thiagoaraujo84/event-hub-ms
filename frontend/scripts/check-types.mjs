@@ -1,5 +1,5 @@
 // Falha se os tipos gerados em src/api/ não corresponderem aos contratos atuais
-// (S12 research R5; S13 research R1): core.schema.d.ts e registrations.schema.d.ts.
+// (S12 research R5; S13 research R1): core.schema.d.ts, registrations.schema.d.ts e reports.schema.d.ts.
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -8,6 +8,7 @@ import { join } from "node:path";
 const PAIRS = [
   ["../contracts/http/core.openapi.yaml", "src/api/core.schema.d.ts"],
   ["../contracts/http/registrations.openapi.yaml", "src/api/registrations.schema.d.ts"],
+  ["../contracts/http/reports.openapi.yaml", "src/api/reports.schema.d.ts"],
 ];
 
 const normalize = (s) => s.replace(/\r\n/g, "\n");

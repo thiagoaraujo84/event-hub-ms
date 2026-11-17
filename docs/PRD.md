@@ -219,8 +219,22 @@ Emitir certificados, após a atividade, para participantes elegíveis.
 - Como não há evento de término de atividade, um job agendado (intervalo configurável) avalia as atividades encerradas e emite os certificados de forma idempotente (ADR-009).
 - O participante consulta apenas os próprios certificados.
 
-### RF11 — Relatórios · P2 · Planejado
+### RF11 — Relatórios · P2 · Implementação parcial
 Disponibilizar aos organizadores indicadores de inscrições, pagamentos, ocupação e comparecimento.
+
+Planejamento iniciado em 2026-11-14 na spec `009-organizer-reports` (S10, issue #17).
+O primeiro incremento proposto cobre inscrições, ocupação e pagamentos aprovados,
+com tela do organizador. O contrato `contracts/http/reports.openapi.yaml` informa
+o início da coleta, a atualização das projeções e a cobertura de cada métrica.
+Com a S5 integrada, `EXPIRED` (`registration.expired.v1`) e `PAYMENT_REJECTED` são contagens reais;
+esta é derivada de `payment.rejected.v1` sobre a inscrição ainda `PENDING_PAYMENT`, porque a S5 não
+publica evento de inscrição para esse estado, e não ocupa vaga. As contagens de pagamentos recusados,
+expirados e falhos dependem da interpretação de `reason`, e o comparecimento depende da S8.
+O backend Python possui projeções, consumo RabbitMQ e API protegida por JWT,
+com validação em PostgreSQL, RabbitMQ e Keycloak reais. Compose e rota do Gateway
+estão configurados. A tela possui testes locais, paginação e cobertura parcial.
+O fluxo com produtores Java, Gateway e interface foi validado em stack isolada,
+incluindo retomada do backlog. Cenários complementares e CI permanecem na spec.
 
 **Critérios de aceite**
 - Organizador autorizado consulta indicadores apenas dos eventos de suas organizações.
@@ -548,7 +562,7 @@ Os testes automatizados de pagamento usam um **stub do Asaas** que dispara o web
 | RF08 | Notificações, Keycloak | 003, 004, 008 | T09, T10, T24 | S6 (parcial: specs 006 e 007; pagamentos e demais avisos pendentes) |
 | RF09 | Inscrições | 009 | T19 | S8 |
 | RF10 | Certificados | 009 | T20 | S9 |
-| RF11 | Relatórios | 003, 008 | T09 (isolamento), T13 | S10 |
+| RF11 | Relatórios | 003, 004, 008, 009 | T09 (isolamento), T10, T11, T12, T13, T28 | S10 (spec 009, parcial: inscrições por estado, ocupação, pagamentos aprovados e tela; falhas de pagamento e comparecimento pendentes) |
 | RI01 | Frontend | 004, 008, 010 | T33, T34, T35 (e os fluxos via API, T13) | S12, S13, S14 |
 | RN01 | Inscrições | 007 | T08 | S2 |
 | RN02, RN03 | Inscrições, Pagamentos | 005, 011 | T04, T06, T07 | S4, S5 |

@@ -55,6 +55,7 @@ services:
       REGISTRATIONS_RABBITMQ_PASSWORD: ${REGISTRATIONS_RABBITMQ_PASSWORD:?defina no .env}
       PAYMENTS_RABBITMQ_PASSWORD: ${PAYMENTS_RABBITMQ_PASSWORD:?defina no .env}
       NOTIFICATIONS_RABBITMQ_PASSWORD: ${NOTIFICATIONS_RABBITMQ_PASSWORD:?defina no .env}
+      REPORTS_RABBITMQ_PASSWORD: ${REPORTS_RABBITMQ_PASSWORD:?defina no .env}
     volumes:
       - ./infra/rabbitmq/provision.sh:/provision.sh:ro
     restart: "no"
@@ -247,6 +248,34 @@ services:
       retries: 15
       start_period: 30s
 
+  reports:
+    build:
+      context: .
+      dockerfile: reports/Dockerfile
+    depends_on:
+      postgres:
+        condition: service_healthy
+      rabbitmq-init:
+        condition: service_completed_successfully
+    environment:
+      DB_HOST: postgres
+      DB_PORT: "5432"
+      DB_NAME: reports
+      DB_USER: reports
+      DB_PASSWORD: ${REPORTS_DB_PASSWORD:?defina no .env}
+      RABBITMQ_HOST: rabbitmq
+      RABBITMQ_USER: reports
+      RABBITMQ_PASSWORD: ${REPORTS_RABBITMQ_PASSWORD:?defina no .env}
+      JWT_ISSUER: http://localhost:${PUBLIC_PORT:-8080}/auth/realms/eventhub
+      JWT_JWK_SET_URI: http://keycloak:8080/auth/realms/eventhub/protocol/openid-connect/certs
+      RETRY_DELAYS_MS: ${REPORTS_RETRY_DELAYS_MS:-5000,30000,120000}
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8080/health', timeout=4)"]
+      interval: 10s
+      timeout: 5s
+      retries: 15
+      start_period: 30s
+
   # Stub do Asaas (research R12): testes de ponta a ponta e smoke, nunca o Asaas real
   asaas-stub:
     build:
@@ -289,6 +318,7 @@ services:
       CORE_URL: http://core:8080
       REGISTRATIONS_URL: http://registrations:8080
       PAYMENTS_URL: http://payments:8080
+      REPORTS_URL: http://reports:8080
       JWK_SET_URI: http://keycloak:8080/auth/realms/eventhub/protocol/openid-connect/certs
       JWT_ISSUER_URI: http://localhost:${PUBLIC_PORT:-8080}/auth/realms/eventhub
     healthcheck:

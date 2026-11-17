@@ -357,6 +357,13 @@ Todo evento usa um **envelope JSON**:
 | Pagamento | `paymentId` | Pagamentos |
 
 Relatórios guarda o **último estado por inscrição** e calcula os indicadores por agregação em consulta, sem contadores incrementais, que seriam corrompidos por eventos fora de ordem.
+
+O backend da S10 em `specs/009-organizer-reports/` implementa uma projeção de
+pagamento separada por paymentId e versão própria, relacionada à inscrição por
+registrationId. Informa também o início da coleta e a cobertura dos
+indicadores no contrato HTTP, com valores null para integrações ainda pendentes.
+Essas definições estão implementadas na API Python e validadas em banco real.
+Integração pública e tela permanecem nas tarefas da spec.
 - O catálogo de eventos e seus payloads é mantido no PRD §9.
 - O contrato executável de cada tipo de evento é um **JSON Schema** em `contracts/events/<type>.json` (por exemplo, `registration.confirmed.v1.json`). Produtores e consumidores, em Java e em Python, DEVEM validar seus payloads contra o mesmo arquivo nos testes. Não há geração de código a partir dos schemas.
 - **Contratos HTTP.** As APIs expostas pelo Gateway são descritas em OpenAPI 3.1 em `contracts/http/<serviço>.openapi.yaml` (primeiro: `core.openapi.yaml`, do Núcleo), com erros RFC 9457 (Problem Details) e `errors[{field, message}]` em validação. O produtor valida suas respostas e o consumidor valida o que recebe contra o mesmo arquivo nos testes. O frontend gera seus tipos TypeScript a partir do contrato (`openapi-typescript`) e confere no CI que estão atualizados.
@@ -540,6 +547,14 @@ sem migração. Cancelamento por ACTIVITY_CANCELLED é aceito conforme contrato,
 com demonstração do produtor correspondente dependente da S7.
 
 **Frontend:** Next.js 16.x (ADR-010) com exportação estática; Node.js 24 LTS no build (`node:24-alpine`) e npm com lockfile; HeroUI v3 sobre Tailwind CSS v4; `oidc-client-ts` + `react-oidc-context` (PKCE); testes com Vitest, Testing Library, MSW e Playwright (spec S12).
+
+**S10, primeiro incremento (2026-11-14, spec 009):** Relatórios usa
+`jsonschema[format]` também na entrada do consumidor para validar os arquivos
+compartilhados de `contracts/events/` em runtime. Validadores Draft 2020-12 são
+carregados uma vez com verificação de formatos, evitando manter uma segunda
+definição dos payloads. Essa dependência auxiliar preserva FastAPI/Pydantic na
+API HTTP e a stack Python acima. PostgreSQL aplica deduplicação e upserts
+condicionais por versão na mesma transação, com testes contra banco real.
 
 **Bibliotecas de teste do Núcleo e do Gateway (S1, aprovadas):** `testcontainers-keycloak` 4.4.0 (Keycloak real nos testes de integração), `com.networknt:json-schema-validator` 2.0.1 (payloads de eventos contra `contracts/events/`; a 3.x usa Jackson 3 e conflita com o validador de OpenAPI), `swagger-request-validator-core` 3.0.0 (respostas HTTP contra `contracts/http/`, publicado hoje como `openapi-request-validator-core`) e o contêiner `zricethezav/gitleaks` em `scripts/check-secrets.sh`. Spring Boot 4.1.2 com Spring Cloud 2025.1.4 (a linha Spring Cloud ainda é construída sobre o Boot 4.0; o Gateway WebMVC foi verificado com os testes da S1).
 

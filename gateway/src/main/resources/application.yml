@@ -9,6 +9,10 @@ spring:
       server:
         webmvc:
           routes:
+            - id: reports
+              uri: ${REPORTS_URL:http://reports:8080}
+              predicates:
+                - Path=/api/reports/**
             # antes de Inscrições: o pagamento da inscrição e o webhook do Asaas são de Pagamentos (S4)
             - id: payments
               uri: ${PAYMENTS_URL}

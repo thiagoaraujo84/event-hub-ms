@@ -7,13 +7,15 @@ import { createApiFetch, type ApiFetch } from "./api-fetch";
 import { createCoreApi, type CoreApi } from "./core";
 import { createRegistrationsApi, type RegistrationsApi } from "./registrations";
 import { UnauthorizedError } from "./errors";
+import { createReportsApi, type ReportsApi } from "./reports";
 
 type AuthRef = { readonly current: AuthContextProps };
 
-/** Clientes do Núcleo e de Inscrições sobre a mesma sessão (S13 research R2). */
+/** Clientes do Núcleo, de Inscrições e de Relatórios sobre a mesma sessão (S13 research R2). */
 export interface SessionApi {
   core: CoreApi;
   registrations: RegistrationsApi;
+  reports: ReportsApi;
 }
 
 /** Cliente estável: a sessão é lida da ref só quando uma chamada acontece, nunca no render. */
@@ -42,7 +44,11 @@ function createSessionApi(authRef: AuthRef): SessionApi {
       throw error;
     }
   };
-  return { core: createCoreApi(withLogin), registrations: createRegistrationsApi(withLogin) };
+  return {
+    core: createCoreApi(withLogin),
+    registrations: createRegistrationsApi(withLogin),
+    reports: createReportsApi(withLogin),
+  };
 }
 
 /**

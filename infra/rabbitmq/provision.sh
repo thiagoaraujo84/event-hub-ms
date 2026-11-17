@@ -36,4 +36,11 @@ user payments "$PAYMENTS_RABBITMQ_PASSWORD" '^payments\..*' '^payments\..*' '^pa
 user notifications "$NOTIFICATIONS_RABBITMQ_PASSWORD" '^notifications\..*' '^notifications\..*' \
   '^notifications\..*|^registrations\.events$'
 
+# Permite rodar testes dos serviços existentes sem provisionar Relatórios.
+# O Compose de Relatórios deve fornecer esta variável obrigatoriamente.
+if [ -n "${REPORTS_RABBITMQ_PASSWORD:-}" ]; then
+  user reports "$REPORTS_RABBITMQ_PASSWORD" '^reports\..*' '^reports\..*' \
+    '^reports\..*|^core\.events$|^registrations\.events$|^payments\.events$'
+fi
+
 echo "broker provisionado: exchanges e usuários core, registrations, payments e notifications"

@@ -1,0 +1,132 @@
+name: Reports CI
+
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/reports-ci.yml'
+      - 'reports/**'
+      - 'frontend/**'
+      - 'gateway/**'
+      - 'contracts/**'
+      - 'infra/rabbitmq/provision.sh'
+      - 'scripts/s10-smoke.py'
+      - 'scripts/s10_event_replay.py'
+      - 'docker-compose.yml'
+      - '.env.example'
+      - '.dockerignore'
+      - '.gitleaks.toml'
+  push:
+    branches: [develop, main]
+    paths:
+      - '.github/workflows/reports-ci.yml'
+      - 'reports/**'
+      - 'frontend/**'
+      - 'gateway/**'
+      - 'contracts/**'
+      - 'infra/rabbitmq/provision.sh'
+      - 'scripts/s10-smoke.py'
+      - 'scripts/s10_event_replay.py'
+      - 'docker-compose.yml'
+      - '.env.example'
+      - '.dockerignore'
+      - '.gitleaks.toml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: reports-ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  python:
+    name: Reports contracts, image and real-dependency tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - name: Install uv and Python
+        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        with:
+          version: '0.13.6'
+          python-version: '3.13'
+          enable-cache: false
+      - name: Install locked dependencies
+        working-directory: reports
+        run: uv sync --locked
+      - name: Check style and formatting
+        working-directory: reports
+        run: |
+          uv run --frozen ruff check . ../scripts/s10-smoke.py ../scripts/s10_event_replay.py
+          uv run --frozen ruff format --check . ../scripts/s10-smoke.py ../scripts/s10_event_replay.py
+      - name: Validate OpenAPI
+        run: uv tool run --from openapi-spec-validator==0.9.0 openapi-spec-validator contracts/http/reports.openapi.yaml
+      - name: Validate Compose configuration
+        run: docker compose --env-file .env.example config --quiet
+      - name: Build Reports production image
+        run: docker build -f reports/Dockerfile -t eventhub-reports:ci .
+      - name: Run tests with real dependencies and packaged service
+        working-directory: reports
+        env:
+          REPORTS_TEST_IMAGE: eventhub-reports:ci
+        run: uv run --frozen pytest --integration -q --tb=short
+      - name: Scan tracked files for secrets
+        shell: bash
+        run: |
+          scan_dir="$(mktemp -d)"
+          git archive HEAD | tar -x -C "$scan_dir"
+          docker run --rm --mount "type=bind,src=$scan_dir,dst=/repo,readonly" zricethezav/gitleaks:latest dir /repo --config /repo/.gitleaks.toml --redact --no-banner
+  frontend:
+    name: Organizer reports UI
+    runs-on: ubuntu-24.04
+    container: node:24-bookworm
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - name: Use Node 24
+        run: |
+          test "$(node -p 'process.versions.node.split(".")[0]')" = 24
+      - name: Install locked dependencies
+        run: npm ci
+      - name: Check contracts, lint and tests
+        run: |
+          npm run check:types
+          npm run lint
+          npm test
+      - name: Build production UI
+        run: npm run build && npm run check:no-mock
+  acceptance:
+    name: Java to Python acceptance and backlog recovery
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      COMPOSE_PROJECT_NAME: eventhub-reports-acceptance
+      COMPOSE_ENV_FILES: .env.example
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - name: Install uv and Python
+        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        with:
+          version: '0.13.6'
+          python-version: '3.13'
+          enable-cache: false
+      - name: Install acceptance dependencies
+        run: uv sync --project reports --locked
+      - name: Start Reports before the Java producers
+        run: docker compose up -d --build --wait --wait-timeout 180 reports keycloak
+      - name: Start public application and local payment stub
+        run: docker compose up -d --build --wait --wait-timeout 240 core registrations payments asaas-stub gateway frontend nginx
+      - name: Run real API flow and stop-resume scenario
+        run: uv run --project reports --frozen python scripts/s10-smoke.py --env-file .env.example --recovery-project eventhub-reports-acceptance --reorder
