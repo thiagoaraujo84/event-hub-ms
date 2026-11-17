@@ -474,8 +474,9 @@ A implementação é organizada por **spec**, isto é, por fatia vertical que en
 | **S12** | Interface web A: login, logout e área do organizador (criar e publicar evento e atividade) | RI01 | T33 | P1 | S1 |
 | **S13** | Interface web B: jornada do participante (consulta, disponibilidade, inscrição gratuita e estado) | RI01 | T34 | P1 | S2 |
 | **S14** | Interface web C: pagamento e cancelamento pelo participante | RI01 | T35 | P1 | S3, S4 |
+| **S15** | Proteção do cadastro aberto contra abuso: limite de cadastros e de tentativas de login por origem e outras defesas contra criação em massa de contas e organizações (proposta; achado na spec 012, ainda sem spec) | RQ07, RF01 | (a definir na spec) | P2 | S11 |
 
-- **Ordem sugerida:** S1; depois S2 e S12 **em paralelo** (a UI A depende só da S1); S13; S6; S4; S5; S3; S14; e em seguida S7 a S11. A primeira fatia da UI (S12) valida cedo o fluxo OIDC com PKCE atrás do Nginx (ADR-010), e o Python (S6) entra cedo para provar a interoperabilidade Java e Python (RQ05).
+- **Ordem sugerida:** S1; depois S2 e S12 **em paralelo** (a UI A depende só da S1); S13; S6; S4; S5; S3; S14; e em seguida S7 a S11 (a S15, proposta, depois da S11). A primeira fatia da UI (S12) valida cedo o fluxo OIDC com PKCE atrás do Nginx (ADR-010), e o Python (S6) entra cedo para provar a interoperabilidade Java e Python (RQ05).
 - **UI por fatias:** a UI é entregue junto com o backend de cada fluxo (S12 a S14), não no fim. As telas de check-in e de indicadores fazem parte das specs S8 e S10.
 - **Ordem de corte (§12):** Relatórios (S10, com a tela de indicadores) → Certificados (S9) → Check-in (S8, com a tela) → lista de espera (parte da S3) → Notificações (S6, exceto a demonstração do RQ03). As specs S12 a S14 são P1 e não entram no corte. Cortar uma spec é remover uma linha desta tabela e declarar o corte no relatório.
 - **Testes transversais** (T11, T12, T21, T26, T32) valem como critério de aceite em toda spec que os toca, além da primeira em que aparecem.
@@ -536,6 +537,7 @@ Os testes automatizados de pagamento usam um **stub do Asaas** que dispara o web
 - **Duplicidade:** consumidores e comandos DEVEM ser idempotentes.
 - **Consistência eventual:** Relatórios, Notificações, réplicas de atividade e vínculo de organização podem atrasar em relação à origem.
 - **Segredos:** chave de API e token do webhook ficam em variáveis de ambiente, nunca versionados.
+- **Cadastro aberto sem proteção contra abuso:** com o auto-cadastro e o papel de organizador concedido sem aprovação (S11), um script pode criar contas e organizações em massa. No protótipo o risco é aceito; a mitigação proposta é a S15 (limite de taxa, captcha ou equivalente no Keycloak).
 
 - **Pagamento tardio:** mitigado por RN08 (vencimento = prazo da reserva) e pelo cancelamento da cobrança na expiração. Persiste uma janela residual de corrida e a diferença de precisão entre `dueDate` (dia) e `expiresAt` (minutos); o tratamento está em §8.4, item 9.
 - **Dependência do Keycloak em Notificações:** a resolução do e-mail depende da Admin API; falhas seguem o regime de retry e DLQ, sem impacto nas inscrições.
@@ -577,7 +579,7 @@ Os testes automatizados de pagamento usam um **stub do Asaas** que dispara o web
 | RQ04 | Núcleo, Inscrições, Pagamentos | 003, 005, 006, 007, 011 | T04–T08, T15, T28, T29, T31 | S2, S4, S5 |
 | RQ05 | Todos | 003, 008 | T13 | S6 |
 | RQ06 | Todos | 011 | T13, T32 | Todas (verificação em S5) |
-| RQ07 | Todos | 003, 004 | T11, T12, T21, T26 | Todas (base em S1; credencial do broker por serviço em S4) |
+| RQ07 | Todos | 003, 004 | T11, T12, T21, T26 | Todas (base em S1; credencial do broker por serviço em S4; proteção do cadastro em S15, proposta) |
 | RQ08 | Infraestrutura | 002 | T14 | S1 |
 
 ## 16. Integração com Asaas Sandbox
