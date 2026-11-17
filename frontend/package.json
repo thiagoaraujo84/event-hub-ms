@@ -21,7 +21,7 @@
     "@heroui/react": "^3.2.6",
     "@heroui/styles": "^3.2.6",
     "@internationalized/date": "^3.12.4",
-    "next": "16.4.3",
+    "next": "16.4.5",
     "oidc-client-ts": "^3.5.0",
     "react": "19.3.0",
     "react-dom": "19.3.0",
