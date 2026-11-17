@@ -69,3 +69,7 @@ O acompanhamento da equipe permanece em P04.
 P04 é revisão normal do planejamento. O desenvolvimento autorizado pode avançar
 pelas decisões propostas enquanto a equipe acompanha o diff, ajustando decisões
 quando houver retorno. Aceite integral de RF11 exige as integrações previstas.
+
+## Phase 1: Convergence
+
+- [x] T001 Atualizar `docs/PRD.md` (RF11 e, se citado, §12.1/§15 para a S10) para dizer que `EXPIRED` e `PAYMENT_REJECTED` já são contagens reais, derivadas de `registration.expired.v1` e `payment.rejected.v1`, e que só as contagens de falha de pagamento e o comparecimento seguem pendentes, conferindo que o diagrama C4 e o ADR não contradizem o texto per PRD §15, constituição I (partial)

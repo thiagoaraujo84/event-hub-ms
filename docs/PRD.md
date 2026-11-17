@@ -226,7 +226,10 @@ Planejamento iniciado em 2026-11-14 na spec `009-organizer-reports` (S10, issue 
 O primeiro incremento proposto cobre inscrições, ocupação e pagamentos aprovados,
 com tela do organizador. O contrato `contracts/http/reports.openapi.yaml` informa
 o início da coleta, a atualização das projeções e a cobertura de cada métrica.
-Recusas e expirações dependem da integração da S5, e comparecimento depende da S8.
+Com a S5 integrada, `EXPIRED` (`registration.expired.v1`) e `PAYMENT_REJECTED` são contagens reais;
+esta é derivada de `payment.rejected.v1` sobre a inscrição ainda `PENDING_PAYMENT`, porque a S5 não
+publica evento de inscrição para esse estado, e não ocupa vaga. As contagens de pagamentos recusados,
+expirados e falhos dependem da interpretação de `reason`, e o comparecimento depende da S8.
 O backend Python possui projeções, consumo RabbitMQ e API protegida por JWT,
 com validação em PostgreSQL, RabbitMQ e Keycloak reais. Compose e rota do Gateway
 estão configurados. A tela possui testes locais, paginação e cobertura parcial.
@@ -559,7 +562,7 @@ Os testes automatizados de pagamento usam um **stub do Asaas** que dispara o web
 | RF08 | Notificações, Keycloak | 003, 004, 008 | T09, T10, T24 | S6 (parcial: specs 006 e 007; pagamentos e demais avisos pendentes) |
 | RF09 | Inscrições | 009 | T19 | S8 |
 | RF10 | Certificados | 009 | T20 | S9 |
-| RF11 | Relatórios | 003, 004, 008, 009 | T09 (isolamento), T10, T11, T12, T13, T28 | S10 (spec 009, backend parcial; integração e tela pendentes) |
+| RF11 | Relatórios | 003, 004, 008, 009 | T09 (isolamento), T10, T11, T12, T13, T28 | S10 (spec 009, parcial: inscrições por estado, ocupação, pagamentos aprovados e tela; falhas de pagamento e comparecimento pendentes) |
 | RI01 | Frontend | 004, 008, 010 | T33, T34, T35 (e os fluxos via API, T13) | S12, S13, S14 |
 | RN01 | Inscrições | 007 | T08 | S2 |
 | RN02, RN03 | Inscrições, Pagamentos | 005, 011 | T04, T06, T07 | S4, S5 |
