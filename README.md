@@ -1,6 +1,7 @@
 # Event Hub - Seu evento, novas conexões!
 
-EventHub — plataforma de gerenciamento de eventos acadêmicos e profissionais, baseada em microsserviços. Projeto da disciplina Arquitetura de Software (Trabalho 2, Wave 4).
+EventHub — plataforma de gerenciamento de eventos acadêmicos e profissionais, baseada em microsserviços. 
+Projeto da disciplina Arquitetura de Software (Trabalho 2, Wave 4).
 
 **Status:** a S1 (Núcleo: eventos e atividades publicáveis, e Gateway), a S2 (Inscrições: inscrição gratuita com reserva atômica), a S3 (cancelamento e lista de espera), a S4 (inscrição paga: Pagamentos, cobrança no Asaas, webhook e cancelamento da cobrança) e a S12 (Frontend Web: login, logout e área do organizador) estão implementadas. A S6 tem uma primeira entrega de confirmação simulada validada; os demais avisos e serviços continuam pendentes. Os documentos abaixo são a especificação normativa do sistema.
 
