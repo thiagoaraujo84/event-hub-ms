@@ -247,6 +247,8 @@ Implementar **Transactional Outbox** em **Núcleo, Inscrições e Pagamentos**:
 
 - **Garantia de entrega ao broker.** O publicador DEVE usar *publisher confirms*, mensagens persistentes (`delivery_mode=2`), exchanges e filas duráveis, e `mandatory=true`. Uma linha só é marcada como publicada **depois do confirm** do broker. Nack, timeout ou mensagem não roteável (devolvida pelo broker) mantêm a linha pendente e geram log de nível ERROR.
 
+- **`correlationId` fora de uma requisição (S5).** O job de expiração e o consumo de eventos não têm requisição HTTP; o `correlationId` vem da linha de origem. O job coloca em `registration.correlation_id` no MDC antes de logar e de gravar `registration.expired.v1`. Na inscrição promovida da fila de espera, a promoção grava nessa coluna o `correlationId` da causa (o mesmo que vai no `payment.requested.v1`), de modo que as duas pontas, Inscrições e Pagamentos, registram o mesmo valor (T32).
+
 ### Alternativas consideradas
 1. Publicar diretamente após o commit, sem outbox.
 2. Publicar antes do commit.
