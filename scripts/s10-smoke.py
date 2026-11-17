@@ -280,7 +280,9 @@ def run(env_file: Path, recovery_project=None, reorder=False):
             ),
         )
         assert final["registrations"]["totalObserved"] == 3
-        assert final["registrations"]["byStatus"]["EXPIRED"] is None
+        assert final["registrations"]["byStatus"]["EXPIRED"] == 0
+        assert final["registrations"]["byStatus"]["PAYMENT_REJECTED"] == 0
+        assert final["coverage"]["registrationFailures"] is True
         assert all(item["occupiedSeats"] == 1 for item in final["activities"])
         if recovery_project:
             executable = shutil.which("docker")
